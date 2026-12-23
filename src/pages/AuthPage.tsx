@@ -41,6 +41,36 @@ interface AuthPageProps {
 
 type AuthMode = 'login' | 'register' | 'reset';
 
+const PENDING_GOOGLE_REDIRECT_KEY = 'hifz_pending_google_redirect';
+
+function consumePendingGoogleRedirectFlag(): boolean {
+  try {
+    if (window.sessionStorage.getItem(PENDING_GOOGLE_REDIRECT_KEY) === '1') {
+      window.sessionStorage.removeItem(PENDING_GOOGLE_REDIRECT_KEY);
+      return true;
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsers
+  }
+  return false;
+}
+
+function markPendingGoogleRedirect(): void {
+  try {
+    window.sessionStorage.setItem(PENDING_GOOGLE_REDIRECT_KEY, '1');
+  } catch {
+    // Ignore storage access errors in restricted browsers
+  }
+}
+
+function clearPendingGoogleRedirect(): void {
+  try {
+    window.sessionStorage.removeItem(PENDING_GOOGLE_REDIRECT_KEY);
+  } catch {
+    // Ignore storage access errors in restricted browsers
+  }
+}
+
 function GoogleMark() {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
@@ -90,7 +120,8 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [authErrorInfo, setAuthErrorInfo] = useState<AuthErrorInfo | null>(null);
+  const [googleFeedback, setGoogleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [googleErrorInfo, setGoogleErrorInfo] = useState<AuthErrorInfo | null>(null);
 
   // Profile editor state
   const [editName, setEditName] = useState('');
@@ -137,20 +168,28 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  // Complete Google Sign-In if returning from a redirect flow on mobile/Android
+  // Complete Google Sign-In ONLY when returning from an explicit user-initiated redirect flow
   useEffect(() => {
+    if (!consumePendingGoogleRedirectFlag()) {
+      return;
+    }
     let active = true;
+    setGoogleBusy(true);
     getRedirectResult(auth)
       .then((cred) => {
         if (!active || !cred?.user) return;
-        setAuthErrorInfo(null);
+        setGoogleErrorInfo(null);
+        setGoogleFeedback(null);
         setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
       })
       .catch((err) => {
         if (!active) return;
         const info = getAuthErrorInfo(err, 'google');
-        setAuthErrorInfo(info);
-        setFeedback({ type: 'err', text: info.message });
+        setGoogleErrorInfo(info);
+        setGoogleFeedback({ type: 'err', text: info.message });
+      })
+      .finally(() => {
+        if (active) setGoogleBusy(false);
       });
     return () => {
       active = false;
@@ -161,7 +200,8 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     setMode(next);
     setFieldErrors({});
     setFeedback(null);
-    setAuthErrorInfo(null);
+    setGoogleFeedback(null);
+    setGoogleErrorInfo(null);
     if (next === 'reset') {
       setPassword('');
       setConfirmPassword('');
@@ -171,15 +211,16 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const handleGoogleLogin = async () => {
     setGoogleBusy(true);
     setFeedback(null);
-    setAuthErrorInfo(null);
+    setGoogleFeedback(null);
+    setGoogleErrorInfo(null);
     setFieldErrors({});
     try {
       await signInWithPopup(auth, googleProvider);
       setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
     } catch (err) {
       const info = getAuthErrorInfo(err, 'google');
-      setAuthErrorInfo(info);
-      setFeedback({ type: 'err', text: info.message });
+      setGoogleErrorInfo(info);
+      setGoogleFeedback({ type: 'err', text: info.message });
     } finally {
       setGoogleBusy(false);
     }
@@ -188,13 +229,16 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const handleGoogleRedirectLogin = async () => {
     setGoogleBusy(true);
     setFeedback(null);
-    setAuthErrorInfo(null);
+    setGoogleFeedback(null);
+    setGoogleErrorInfo(null);
+    markPendingGoogleRedirect();
     try {
       await signInWithRedirect(auth, googleProvider);
     } catch (err) {
+      clearPendingGoogleRedirect();
       const info = getAuthErrorInfo(err, 'google');
-      setAuthErrorInfo(info);
-      setFeedback({ type: 'err', text: info.message });
+      setGoogleErrorInfo(info);
+      setGoogleFeedback({ type: 'err', text: info.message });
       setGoogleBusy(false);
     }
   };
@@ -202,7 +246,8 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
-    setAuthErrorInfo(null);
+    setGoogleFeedback(null);
+    setGoogleErrorInfo(null);
 
     if (mode === 'register') {
       const errs = validateRegisterForm({ name, email, password, confirmPassword });
@@ -235,14 +280,26 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
       } else if (mode === 'register') {
         const cleanName = name.trim().slice(0, 80);
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        await updateProfile(cred.user, { displayName: cleanName });
-        await sendEmailVerification(cred.user);
-        setResendCooldown(60);
+        try {
+          await updateProfile(cred.user, { displayName: cleanName });
+        } catch {
+          // Profile name can still be edited later inside account settings
+        }
+        let verificationSent = false;
+        try {
+          await sendEmailVerification(cred.user);
+          verificationSent = true;
+          setResendCooldown(60);
+        } catch {
+          verificationSent = false;
+        }
         setPassword('');
         setConfirmPassword('');
         setFeedback({
           type: 'ok',
-          text: 'تم إنشاء حسابك بنجاح وإرسال رابط تفعيل إلى بريدك الإلكتروني. يرجى فتح الرسالة وتأكيد بريدك ثم الضغط على زر «تحقّق الآن».',
+          text: verificationSent
+            ? 'تم إنشاء حسابك بنجاح وإرسال رابط تفعيل إلى بريدك الإلكتروني. يرجى فتح الرسالة وتأكيد بريدك ثم الضغط على زر «تحقّق الآن».'
+            : 'تم إنشاء حسابك بنجاح. يمكنك الضغط على «إعادة إرسال رابط التفعيل» لتأكيد بريدك الإلكتروني وتفعيل المزامنة السحابية.',
         });
       } else {
         await sendPasswordResetEmail(auth, email.trim());
@@ -253,7 +310,6 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
       }
     } catch (err: unknown) {
       const info = getAuthErrorInfo(err, mode === 'reset' ? 'reset' : 'email');
-      setAuthErrorInfo(info);
       setFeedback({ type: 'err', text: info.message });
     } finally {
       setBusy(false);
@@ -306,7 +362,8 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const handleLogout = async () => {
     setBusy(true);
     setFeedback(null);
-    setAuthErrorInfo(null);
+    setGoogleFeedback(null);
+    setGoogleErrorInfo(null);
     try {
       await signOut(auth);
       setMode('login');
@@ -415,16 +472,6 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
           }`}
         >
           <p>{feedback.text}</p>
-          {feedback.type === 'err' && authErrorInfo?.canOfferRedirectFallback && (
-            <button
-              type="button"
-              disabled={googleBusy}
-              onClick={() => void handleGoogleRedirectLogin()}
-              className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
-            >
-              المتابعة بإعادة التوجيه عبر Google
-            </button>
-          )}
         </div>
       )}
 
@@ -646,7 +693,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
 
             <button
               type="submit"
-              disabled={busy || googleBusy}
+              disabled={busy}
               className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
@@ -676,6 +723,29 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
             {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
             <span>المتابعة بحساب Google (اختياري)</span>
           </button>
+
+          {googleFeedback && (
+            <div
+              role={googleFeedback.type === 'err' ? 'alert' : 'status'}
+              className={`mt-3 rounded-xl border px-4 py-3 text-xs leading-6 ${
+                googleFeedback.type === 'ok'
+                  ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                  : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:border-[#D97706]/40 dark:bg-[#241B12] dark:text-[#FCD34D]'
+              }`}
+            >
+              <p>{googleFeedback.text}</p>
+              {googleFeedback.type === 'err' && googleErrorInfo?.canOfferRedirectFallback && (
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={() => void handleGoogleRedirectLogin()}
+                  className="mt-2.5 inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-3.5 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
+                >
+                  المتابعة بإعادة التوجيه عبر Google
+                </button>
+              )}
+            </div>
+          )}
 
           <p className="mt-5 text-center text-[11px] leading-6 text-[#6B746F] dark:text-[#86948C]">
             تبقى جلستك محفوظة تلقائيًا على هذا الجهاز لتسهيل المتابعة دون الحاجة لإعادة الدخول في كل زيارة، ولا يتم تخزين
