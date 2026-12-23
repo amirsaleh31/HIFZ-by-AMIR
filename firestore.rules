@@ -1,0 +1,530 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        request.auth.token.email == 'amirsaleh3174520@gmail.com';
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'ageGroup', 'role', 'dailyAyahGoal', 'guardianConsent', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'ageGroup', 'role', 'dailyAyahGoal', 'reminderTime', 'guardianEmail', 'guardianConsent', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == uid && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.ageGroup in ['kids', 'adults'] &&
+        data.role in ['user', 'parent'] &&
+        data.dailyAyahGoal is int && data.dailyAyahGoal >= 1 && data.dailyAyahGoal <= 100 &&
+        isOptString(data, 'reminderTime', 10) &&
+        isOptString(data, 'guardianEmail', 160) &&
+        data.guardianConsent is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data, uid) {
+      return data.keys().hasAll(['uid', 'theme', 'preferredReciter', 'playbackRate', 'weeklyPlanDays', 'monthlyTargetAyahs', 'kidsMinimalMode', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'theme', 'preferredReciter', 'playbackRate', 'weeklyPlanDays', 'monthlyTargetAyahs', 'kidsMinimalMode', 'updatedAt']) &&
+        data.uid is string && data.uid == uid && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.theme in ['light', 'dark'] &&
+        data.preferredReciter is string && data.preferredReciter.size() >= 1 && data.preferredReciter.size() <= 80 &&
+        (data.playbackRate is int || data.playbackRate is float) && data.playbackRate >= 0.5 && data.playbackRate <= 2.0 &&
+        data.weeklyPlanDays is int && data.weeklyPlanDays >= 1 && data.weeklyPlanDays <= 7 &&
+        data.monthlyTargetAyahs is int && data.monthlyTargetAyahs >= 1 && data.monthlyTargetAyahs <= 6236 &&
+        data.kidsMinimalMode is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemorizationProgress(data, uid) {
+      return data.keys().hasAll(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'masteryLevel', 'status', 'memorizedCount', 'mistakeCount', 'lastPracticedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'masteryLevel', 'status', 'memorizedCount', 'mistakeCount', 'lastPracticedAt', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.startAyah is int && data.startAyah >= 1 && data.startAyah <= 286 &&
+        data.endAyah is int && data.endAyah >= data.startAyah && data.endAyah <= 286 &&
+        data.masteryLevel is int && data.masteryLevel >= 0 && data.masteryLevel <= 5 &&
+        data.status in ['learning', 'needs_review', 'memorized'] &&
+        data.memorizedCount is int && data.memorizedCount >= 0 && data.memorizedCount <= 286 &&
+        data.mistakeCount is int && data.mistakeCount >= 0 && data.mistakeCount <= 10000 &&
+        data.lastPracticedAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRevisionRecord(data, uid) {
+      return data.keys().hasAll(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'intervalDays', 'easeFactor', 'qualityScore', 'dueDateIso', 'needsHardReview', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'intervalDays', 'easeFactor', 'qualityScore', 'dueDateIso', 'needsHardReview', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.startAyah is int && data.startAyah >= 1 && data.startAyah <= 286 &&
+        data.endAyah is int && data.endAyah >= data.startAyah && data.endAyah <= 286 &&
+        data.intervalDays is int && data.intervalDays >= 0 && data.intervalDays <= 3650 &&
+        (data.easeFactor is int || data.easeFactor is float) && data.easeFactor >= 1.3 && data.easeFactor <= 3.5 &&
+        data.qualityScore is int && data.qualityScore >= 0 && data.qualityScore <= 5 &&
+        data.dueDateIso is string && data.dueDateIso.size() >= 10 && data.dueDateIso.size() <= 40 &&
+        data.needsHardReview is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecitationSession(data, uid) {
+      return data.keys().hasAll(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'recognizedTextPreview', 'matchRatio', 'wordsToReviewCount', 'storedLocallyOnly', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'surahNumber', 'startAyah', 'endAyah', 'recognizedTextPreview', 'matchRatio', 'wordsToReviewCount', 'storedLocallyOnly', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.startAyah is int && data.startAyah >= 1 && data.startAyah <= 286 &&
+        data.endAyah is int && data.endAyah >= data.startAyah && data.endAyah <= 286 &&
+        data.recognizedTextPreview is string && data.recognizedTextPreview.size() <= 2000 &&
+        (data.matchRatio is int || data.matchRatio is float) && data.matchRatio >= 0 && data.matchRatio <= 1 &&
+        data.wordsToReviewCount is int && data.wordsToReviewCount >= 0 && data.wordsToReviewCount <= 5000 &&
+        data.storedLocallyOnly is bool && data.storedLocallyOnly == true &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidQuizAttempt(data, uid) {
+      return data.keys().hasAll(['ownerId', 'lessonId', 'score', 'totalQuestions', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'lessonId', 'score', 'totalQuestions', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 64 &&
+        data.score is int && data.score >= 0 && data.score <= data.totalQuestions &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAchievement(data, uid) {
+      return data.keys().hasAll(['ownerId', 'badgeKey', 'titleAr', 'unlockedAt']) &&
+        data.keys().hasOnly(['ownerId', 'badgeKey', 'titleAr', 'unlockedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.badgeKey is string && data.badgeKey.size() >= 1 && data.badgeKey.size() <= 64 &&
+        data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 100 &&
+        data.unlockedAt is timestamp;
+    }
+
+    function isValidFamilyAccount(data, uid) {
+      return data.keys().hasAll(['parentUid', 'childNickname', 'dailySmallGoal', 'parentalConsentConfirmed', 'privacyRestricted', 'memorizedAyahs', 'badgesCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['parentUid', 'childNickname', 'dailySmallGoal', 'parentalConsentConfirmed', 'privacyRestricted', 'memorizedAyahs', 'badgesCount', 'createdAt', 'updatedAt']) &&
+        data.parentUid is string && data.parentUid == uid && data.parentUid.size() <= 128 &&
+        data.childNickname is string && data.childNickname.size() >= 1 && data.childNickname.size() <= 60 &&
+        data.dailySmallGoal is int && data.dailySmallGoal >= 1 && data.dailySmallGoal <= 30 &&
+        data.parentalConsentConfirmed is bool && data.parentalConsentConfirmed == true &&
+        data.privacyRestricted is bool && data.privacyRestricted == true &&
+        data.memorizedAyahs is int && data.memorizedAyahs >= 0 && data.memorizedAyahs <= 6236 &&
+        data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, uid) {
+      return data.keys().hasAll(['ownerId', 'title', 'body', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'body', 'read', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTajweedLesson(data) {
+      return data.keys().hasAll(['title', 'summary', 'sourceRef', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'summary', 'sourceRef', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600 &&
+        data.sourceRef is string && data.sourceRef.size() >= 1 && data.sourceRef.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSystemLog(data, uid) {
+      return data.keys().hasAll(['ownerId', 'eventType', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'eventType', 'message', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTafsirFavorite(data, uid) {
+      return data.keys().hasAll(['ownerId', 'surahNumber', 'ayahNumber', 'surahName', 'sourceSlug', 'sourceName', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'surahNumber', 'ayahNumber', 'surahName', 'sourceSlug', 'sourceName', 'excerpt', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+        data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 80 &&
+        data.sourceSlug is string && data.sourceSlug.size() >= 1 && data.sourceSlug.size() <= 80 &&
+        data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 160 &&
+        isOptString(data, 'excerpt', 600) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSeerahProgress(data, uid) {
+      return data.keys().hasAll(['ownerId', 'lessonId', 'lessonOrder', 'lessonTitle', 'completed', 'isFavorite', 'lastReadAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'lessonId', 'lessonOrder', 'lessonTitle', 'completed', 'isFavorite', 'lastReadAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 80 &&
+        data.lessonOrder is int && data.lessonOrder >= 1 && data.lessonOrder <= 50 &&
+        data.lessonTitle is string && data.lessonTitle.size() >= 1 && data.lessonTitle.size() <= 180 &&
+        data.completed is bool &&
+        data.isFavorite is bool &&
+        data.lastReadAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeerahQuiz(data, uid) {
+      return data.keys().hasAll(['ownerId', 'lessonId', 'lessonOrder', 'score', 'totalQuestions', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'lessonId', 'lessonOrder', 'score', 'totalQuestions', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 80 &&
+        data.lessonOrder is int && data.lessonOrder >= 1 && data.lessonOrder <= 50 &&
+        data.score is int && data.score >= 0 && data.score <= data.totalQuestions &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHadithFavorite(data, uid) {
+      return data.keys().hasAll(['ownerId', 'collectionId', 'collectionName', 'hadithNumber', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'collectionId', 'collectionName', 'hadithNumber', 'excerpt', 'createdAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.collectionId is string && data.collectionId.size() >= 1 && data.collectionId.size() <= 40 &&
+        data.collectionName is string && data.collectionName.size() >= 1 && data.collectionName.size() <= 120 &&
+        data.hadithNumber is int && data.hadithNumber >= 1 && data.hadithNumber <= 20000 &&
+        isOptString(data, 'excerpt', 600) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHadithProgress(data, uid) {
+      return data.keys().hasAll(['ownerId', 'collectionId', 'hadithNumber', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'collectionId', 'hadithNumber', 'status', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.collectionId is string && data.collectionId.size() >= 1 && data.collectionId.size() <= 40 &&
+        data.hadithNumber is int && data.hadithNumber >= 1 && data.hadithNumber <= 20000 &&
+        data.status in ['read', 'memorized'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDifficultWord(data, uid) {
+      return data.keys().hasAll(['ownerId', 'surahNumber', 'ayahNumber', 'wordIndex', 'wordText', 'errorCount', 'sessionCount', 'lastErrorType', 'resolved', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'surahNumber', 'ayahNumber', 'wordIndex', 'wordText', 'errorCount', 'sessionCount', 'lastErrorType', 'resolved', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() <= 128 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+        data.wordIndex is int && data.wordIndex >= 0 && data.wordIndex <= 200 &&
+        data.wordText is string && data.wordText.size() >= 1 && data.wordText.size() <= 80 &&
+        data.errorCount is int && data.errorCount >= 1 && data.errorCount <= 1000 &&
+        data.sessionCount is int && data.sessionCount >= 1 && data.sessionCount <= 1000 &&
+        data.lastErrorType in ['substitution', 'omission', 'repetition', 'order_swap', 'ayah_jump', 'incomplete_ayah', 'pause_forgotten'] &&
+        data.resolved is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Users (PII isolated per owner or admin) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isSignedIn() && request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming(), request.auth.uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ageGroup', 'role', 'dailyAyahGoal', 'reminderTime', 'guardianEmail', 'guardianConsent', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // ---- User Settings ----
+    match /user_settings/{userId} {
+      allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserSettings(incoming(), request.auth.uid) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserSettings(incoming(), request.auth.uid) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'preferredReciter', 'playbackRate', 'weeklyPlanDays', 'monthlyTargetAyahs', 'kidsMinimalMode', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // ---- Memorization Progress ----
+    match /memorization_progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(progressId) &&
+        isValidMemorizationProgress(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastPracticedAt == request.time;
+      allow update: if isVerified() && isValidId(progressId) &&
+        isValidMemorizationProgress(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().surahNumber == existing().surahNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['startAyah', 'endAyah', 'masteryLevel', 'status', 'memorizedCount', 'mistakeCount', 'lastPracticedAt', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(progressId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Revision Records (Spaced Repetition) ----
+    match /revision_records/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(recordId) &&
+        isValidRevisionRecord(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(recordId) &&
+        isValidRevisionRecord(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().surahNumber == existing().surahNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['startAyah', 'endAyah', 'intervalDays', 'easeFactor', 'qualityScore', 'dueDateIso', 'needsHardReview', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Recitation Sessions (Metadata only; audio remains local) ----
+    match /recitation_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(sessionId) &&
+        isValidRecitationSession(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(sessionId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Tajweed Quiz Attempts ----
+    match /quiz_attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(attemptId) &&
+        isValidQuizAttempt(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(attemptId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Achievements ----
+    match /achievements/{achievementId} {
+      allow get: if isValidId(achievementId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(achievementId) &&
+        isValidAchievement(incoming(), request.auth.uid) &&
+        incoming().unlockedAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(achievementId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Family Accounts (Guardian-managed children) ----
+    match /family_accounts/{familyId} {
+      allow get: if isValidId(familyId) && isSignedIn() && (existing().parentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().parentUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(familyId) &&
+        isValidFamilyAccount(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(familyId) &&
+        isValidFamilyAccount(incoming(), existing().parentUid) &&
+        (existing().parentUid == request.auth.uid || isAdmin()) &&
+        incoming().parentUid == existing().parentUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['childNickname', 'dailySmallGoal', 'memorizedAyahs', 'badgesCount', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(familyId) && (existing().parentUid == request.auth.uid || isAdmin());
+    }
+
+    // ---- Notifications ----
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(notifId) &&
+        isValidNotification(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(notifId) &&
+        isValidNotification(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isVerified() && isValidId(notifId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Tajweed Lessons (Public read, verified admin write) ----
+    match /tajweed_lessons/{lessonId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(lessonId) && isValidTajweedLesson(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(lessonId) && isValidTajweedLesson(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(lessonId);
+    }
+
+    // ---- Content Sources (Strictly read-only for ALL clients, including admins) ----
+    match /content_sources/{sourceId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // ---- System Logs (Authenticated write, admin read) ----
+    match /system_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isVerified() && isValidId(logId) &&
+        isValidSystemLog(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // ---- Tafsir Sources & Content (Strictly read-only for ALL clients, including admins) ----
+    match /tafsir_sources/{sourceId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    match /tafsir_content/{entryId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // ---- Tafsir Favorites (Owner-only verified CRUD) ----
+    match /tafsir_favorites/{favoriteId} {
+      allow get: if isValidId(favoriteId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(favoriteId) &&
+        isValidTafsirFavorite(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(favoriteId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Seerah Sources, Chapters & Lessons (Strictly read-only for ALL clients, including admins) ----
+    match /seerah_sources/{sourceId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    match /seerah_chapters/{chapterId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    match /seerah_lessons/{lessonId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // ---- Seerah Progress & Bookmarks (Owner-only verified CRUD) ----
+    match /seerah_progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(progressId) &&
+        isValidSeerahProgress(incoming(), request.auth.uid) &&
+        incoming().lastReadAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(progressId) &&
+        isValidSeerahProgress(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().lessonId == existing().lessonId &&
+        incoming().lessonOrder == existing().lessonOrder &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lessonTitle', 'completed', 'isFavorite', 'lastReadAt', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(progressId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Seerah Quiz Attempts (Owner-only immutable create/delete) ----
+    match /seerah_quizzes/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(attemptId) &&
+        isValidSeerahQuiz(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(attemptId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Hadith Favorites (Owner-only immutable create/delete) ----
+    match /hadith_favorites/{favoriteId} {
+      allow get: if isValidId(favoriteId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(favoriteId) &&
+        isValidHadithFavorite(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(favoriteId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Hadith Progress (Owner-only verified CRUD) ----
+    match /hadith_progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(progressId) &&
+        isValidHadithProgress(incoming(), request.auth.uid) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(progressId) &&
+        isValidHadithProgress(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().collectionId == existing().collectionId &&
+        incoming().hadithNumber == existing().hadithNumber &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(progressId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Difficult Words (Owner-only verified CRUD for Smart Recitation) ----
+    match /difficult_words/{wordId} {
+      allow get: if isValidId(wordId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(wordId) &&
+        isValidDifficultWord(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(wordId) &&
+        isValidDifficultWord(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().surahNumber == existing().surahNumber &&
+        incoming().ayahNumber == existing().ayahNumber &&
+        incoming().wordIndex == existing().wordIndex &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['wordText', 'errorCount', 'sessionCount', 'lastErrorType', 'resolved', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(wordId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

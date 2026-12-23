@@ -1,0 +1,10 @@
+<svg viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" fill="#1B5E4A"/>
+  <rect x="172" y="138" width="168" height="168" rx="28" fill="#144838" stroke="#E2C98A" stroke-width="10"/>
+  <rect x="172" y="138" width="168" height="168" rx="28" transform="rotate(45 256 222)" fill="#144838" stroke="#E2C98A" stroke-width="10"/>
+  <path d="M256 184V262" stroke="#F4E3B8" stroke-width="11" stroke-linecap="round"/>
+  <path d="M256 196C244 187 226 184 210 187V256C226 253 244 256 256 265" stroke="#F4E3B8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M256 196C268 187 286 184 302 187V256C286 253 268 256 256 265" stroke="#F4E3B8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="256" y="388" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="48" letter-spacing="8">HIFZ</text>
+  <text x="256" y="420" text-anchor="middle" fill="#E2C98A" font-family="Arial, sans-serif" font-weight="600" font-size="18" letter-spacing="6">BY AMIR</text>
+</svg>

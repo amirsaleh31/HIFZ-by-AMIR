@@ -1,0 +1,501 @@
+import type { QuranAyah } from './quran-loader';
+
+export type RecitationMode = 'memorize' | 'test';
+
+export type AudioQualityLevel = 'good' | 'fair' | 'low';
+
+export type RecitationErrorType =
+  | 'substitution'
+  | 'omission'
+  | 'repetition'
+  | 'order_swap'
+  | 'ayah_jump'
+  | 'incomplete_ayah'
+  | 'pause_forgotten';
+
+export interface QuranWordToken {
+  globalIndex: number;
+  surahNumber: number;
+  ayahNumber: number;
+  wordIndexInAyah: number;
+  /** Exact unmodified text from the verified Tanzil v1.1 Quran bundle. */
+  originalText: string;
+  /** Normalized skeletal representation used ONLY for ASR comparison. */
+  normalized: string;
+  /** Stripped consonant letters (diacritics removed) for hints without altering display text. */
+  plainLetters: string;
+}
+
+export interface EscalationConfig {
+  alertAfterAttempts: number;
+  hintAfterAttempts: number;
+  replayWordAfterAttempts: number;
+  repeatAyahAfterAttempts: number;
+}
+
+export const DEFAULT_ESCALATION_CONFIG: EscalationConfig = {
+  alertAfterAttempts: 1,
+  hintAfterAttempts: 2,
+  replayWordAfterAttempts: 3,
+  repeatAyahAfterAttempts: 4,
+};
+
+export interface ErrorEvent {
+  id: string;
+  type: RecitationErrorType;
+  surahNumber: number;
+  ayahNumber: number;
+  wordIndex: number;
+  expectedWord: string;
+  spokenWord: string;
+  attemptNumber: number;
+  messageAr: string;
+  timestampMs: number;
+}
+
+export interface EngineState {
+  cursorIndex: number;
+  status: 'listening' | 'locked_error' | 'uncertain' | 'paused_forgotten' | 'completed';
+  activeError: ErrorEvent | null;
+  lastUncertainMessage: string | null;
+  /** Number of failed attempts on the current locked word. */
+  currentWordAttempts: number;
+  /** Progressive hint level (0 = none, 1..5). */
+  hintLevel: number;
+  /** Total matched words in order. */
+  matchedCount: number;
+  /** Recorded confirmed error events (never includes low-confidence uncertain reads). */
+  errors: ErrorEvent[];
+  /** Per-word attempt counts keyed by globalIndex. */
+  wordFailureCounts: Record<number, number>;
+  /** Last recognized valid word normalized text (used to spot immediate repetitions). */
+  lastAcceptedNorm: string;
+  /** Timestamp of the most recent speech activity. */
+  lastSpeechAtMs: number;
+  /** Ayahs that had at least one confirmed error or incomplete jump. */
+  ayahsWithErrors: number[];
+  /** Number of uncertain low-confidence events ignored safely. */
+  uncertainCount: number;
+}
+
+/**
+ * Normalizes Arabic text strictly for comparing ASR output against the static verified Quran text.
+ * NEVER modifies or replaces displayed Quran text.
+ */
+export function normalizeForQuranMatch(input: string): string {
+  return input
+    // Remove Quranic annotations, madd signs, tatweel, harakat, BOM
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D4-\u08FF\uFEFF]/g, '')
+    // Normalize common ASR hamza / alif / ya / ta-marbutah orthographic differences
+    .replace(/[ٱأإآ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[^\u0621-\u064A\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Produces plain un-voweled Arabic letters solely for progressive letter hints.
+ */
+export function getPlainArabicLetters(word: string): string {
+  return word
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D4-\u08FF\uFEFF]/g, '')
+    .trim();
+}
+
+/**
+ * Splits verified ayahs into immutable word tokens with exact surah/ayah/word coordinates.
+ */
+export function tokenizeVerifiedAyahs(surahNumber: number, ayahs: QuranAyah[]): QuranWordToken[] {
+  const tokens: QuranWordToken[] = [];
+  let globalIndex = 0;
+  for (const ayah of ayahs) {
+    const rawWords = ayah.text.split(/\s+/).filter(Boolean);
+    let wordIndexInAyah = 0;
+    for (const w of rawWords) {
+      const normalized = normalizeForQuranMatch(w);
+      // Skip standalone waqf/ornament symbols that carry no spoken Arabic letters
+      if (!normalized) continue;
+      tokens.push({
+        globalIndex,
+        surahNumber,
+        ayahNumber: ayah.number,
+        wordIndexInAyah,
+        originalText: w,
+        normalized,
+        plainLetters: getPlainArabicLetters(w),
+      });
+      globalIndex += 1;
+      wordIndexInAyah += 1;
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Computes Levenshtein edit distance between two short normalized Arabic strings.
+ */
+export function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[b.length];
+}
+
+/**
+ * Tolerates well-known harmless ASR orthographic deviations for Hafs Uthmani script
+ * (such as dropped medial dagger-alif spellings like الرحمان/الرحمن, هذا/هاذا, السموات/السماوات,
+ * or silent alif after plural waw, without accepting genuinely different words).
+ */
+export function areWordsEquivalentForAsr(expectedNorm: string, spokenNorm: string): boolean {
+  if (!expectedNorm || !spokenNorm) return false;
+  if (expectedNorm === spokenNorm) return true;
+
+  // Common Uthmani vs standard Imlaei ASR spellings (dagger alif / silent alif)
+  const stripWeakAlif = (s: string) =>
+    s
+      .replace(/ء/g, '')
+      .replace(/وا$/g, 'و')
+      .replace(/(.)ا(.)/g, '$1$2');
+
+  if (stripWeakAlif(expectedNorm) === stripWeakAlif(spokenNorm)) {
+    // Guard against matching totally short different words like "من" vs "مان"
+    if (Math.abs(expectedNorm.length - spokenNorm.length) <= 1 && Math.min(expectedNorm.length, spokenNorm.length) >= 3) {
+      return true;
+    }
+  }
+
+  // Handle single hamza drop or soft ASR misspelling on longer words (length >= 5)
+  const maxLen = Math.max(expectedNorm.length, spokenNorm.length);
+  const dist = editDistance(expectedNorm, spokenNorm);
+  if (maxLen >= 5 && dist <= 1) {
+    // Ensure first letter matches to avoid accepting wrong verb prefixes (e.g., تعلمون vs يعملون)
+    if (expectedNorm[0] === spokenNorm[0]) return true;
+  }
+
+  return false;
+}
+
+export function createInitialEngineState(nowMs = Date.now()): EngineState {
+  return {
+    cursorIndex: 0,
+    status: 'listening',
+    activeError: null,
+    lastUncertainMessage: null,
+    currentWordAttempts: 0,
+    hintLevel: 0,
+    matchedCount: 0,
+    errors: [],
+    wordFailureCounts: {},
+    lastAcceptedNorm: '',
+    lastSpeechAtMs: nowMs,
+    ayahsWithErrors: [],
+    uncertainCount: 0,
+  };
+}
+
+export function errorTypeLabelAr(type: RecitationErrorType): string {
+  switch (type) {
+    case 'substitution':
+      return 'استبدال كلمة بكلمة أخرى';
+    case 'omission':
+      return 'حذف كلمة';
+    case 'repetition':
+      return 'تكرار كلمة';
+    case 'order_swap':
+      return 'تقديم أو تأخير كلمات';
+    case 'ayah_jump':
+      return 'انتقال إلى آية قبل إكمال الآية الحالية';
+    case 'incomplete_ayah':
+      return 'عدم إكمال نهاية الآية';
+    case 'pause_forgotten':
+      return 'توقف ونسيان';
+  }
+}
+
+export function computeHintText(token: QuranWordToken | undefined, level: number): string | null {
+  if (!token || level <= 1) return null;
+  const letters = token.plainLetters;
+  if (!letters) return null;
+  const chars = Array.from(letters);
+  if (level === 2) {
+    return `تبدأ الكلمة بحرف «${chars[0]}» (${chars.length} حروف تقريبًا).`;
+  }
+  if (level >= 3) {
+    const revealCount = Math.max(2, Math.ceil(chars.length / 2));
+    return `بداية الكلمة: «${chars.slice(0, revealCount).join('')}…»`;
+  }
+  return null;
+}
+
+export function computeProgressiveHintLevel(
+  attempts: number,
+  maxAutoHelpLevel: number,
+  config: EscalationConfig = DEFAULT_ESCALATION_CONFIG,
+): number {
+  let raw = 0;
+  if (attempts >= config.repeatAyahAfterAttempts) raw = 5;
+  else if (attempts >= config.replayWordAfterAttempts) raw = 4;
+  else if (attempts >= config.hintAfterAttempts) raw = 2;
+  else if (attempts >= config.alertAfterAttempts) raw = 1;
+  return Math.min(raw, Math.max(0, Math.min(5, maxAutoHelpLevel)));
+}
+
+export interface ProcessWordInput {
+  state: EngineState;
+  tokens: QuranWordToken[];
+  spokenRaw: string;
+  confidence: number;
+  audioQuality: AudioQualityLevel;
+  mode: RecitationMode;
+  maxAutoHelpLevel: number;
+  minConfidence?: number;
+  config?: EscalationConfig;
+  nowMs?: number;
+}
+
+/**
+ * Evaluates a single newly spoken Arabic word against the exact current cursor position.
+ * Enforces strict NO-SKIP locking: the cursor NEVER advances past an unmatched word.
+ */
+export function processSpokenWord(input: ProcessWordInput): EngineState {
+  const {
+    state,
+    tokens,
+    spokenRaw,
+    confidence,
+    audioQuality,
+    mode,
+    maxAutoHelpLevel,
+    minConfidence = 0.55,
+    config = DEFAULT_ESCALATION_CONFIG,
+    nowMs = Date.now(),
+  } = input;
+
+  if (state.status === 'completed' || state.cursorIndex >= tokens.length) {
+    return { ...state, status: 'completed' };
+  }
+
+  const spokenNorm = normalizeForQuranMatch(spokenRaw);
+  if (!spokenNorm) return state;
+
+  const expected = tokens[state.cursorIndex];
+
+  // Low confidence or poor microphone quality -> ask to repeat instead of issuing a false error
+  if (audioQuality === 'low' || (confidence > 0 && confidence < minConfidence)) {
+    // Allow exact match even if confidence is borderline (0.40+) only when clearly identical
+    if (confidence >= 0.4 && audioQuality !== 'low' && expected.normalized === spokenNorm) {
+      // proceed to normal match
+    } else {
+      return {
+        ...state,
+        status: 'uncertain',
+        uncertainCount: state.uncertainCount + 1,
+        lastSpeechAtMs: nowMs,
+        lastUncertainMessage:
+          audioQuality === 'low'
+            ? 'جودة الصوت منخفضة أو يوجد ضوضاء؛ لم يُسجّل خطأ. يُرجى إعادة نطق الكلمة بوضوح.'
+            : 'لم يستطع النظام التأكد من الكلمة بدقة كافية؛ يُرجى إعادة المحاولة دون احتساب خطأ.',
+      };
+    }
+  }
+
+  // Exact or ASR-equivalent match -> advance cursor cleanly!
+  if (areWordsEquivalentForAsr(expected.normalized, spokenNorm)) {
+    const nextCursor = state.cursorIndex + 1;
+    const completed = nextCursor >= tokens.length;
+    return {
+      ...state,
+      cursorIndex: nextCursor,
+      status: completed ? 'completed' : 'listening',
+      activeError: null,
+      lastUncertainMessage: null,
+      currentWordAttempts: 0,
+      hintLevel: 0,
+      matchedCount: state.matchedCount + 1,
+      lastAcceptedNorm: expected.normalized,
+      lastSpeechAtMs: nowMs,
+    };
+  }
+
+  // Classify the specific error type without advancing cursor!
+  let errorType: RecitationErrorType = 'substitution';
+  let messageAr = `اختلاف محتمل في الكلمة رقم ${expected.wordIndexInAyah + 1} من الآية ${expected.ayahNumber}. أعد نطق الكلمة المطلوبة قبل المتابعة.`;
+
+  // Check repetition of immediately preceding accepted word
+  if (state.lastAcceptedNorm && areWordsEquivalentForAsr(state.lastAcceptedNorm, spokenNorm)) {
+    errorType = 'repetition';
+    messageAr = `تم تكرار الكلمة السابقة في الآية ${expected.ayahNumber}. انتقل للكلمة التالية المطلوبة.`;
+  } else {
+    // Look ahead inside the same ayah & next ayahs to distinguish omission / order_swap / ayah_jump
+    const nextSameAyah = tokens[state.cursorIndex + 1];
+    const afterNext = tokens[state.cursorIndex + 2];
+    if (
+      nextSameAyah &&
+      nextSameAyah.ayahNumber === expected.ayahNumber &&
+      areWordsEquivalentForAsr(nextSameAyah.normalized, spokenNorm)
+    ) {
+      errorType = 'omission';
+      messageAr = `يبدو أنه تم حذف كلمة في الآية ${expected.ayahNumber} وتجاوزها إلى كلمة تالية. توقف وأعد قراءة الكلمة المطلوبة.`;
+    } else if (
+      afterNext &&
+      afterNext.ayahNumber === expected.ayahNumber &&
+      areWordsEquivalentForAsr(afterNext.normalized, spokenNorm)
+    ) {
+      errorType = 'order_swap';
+      messageAr = `يبدو أن هناك تقديمًا أو تأخيرًا في ترتيب الكلمات أو حذفًا في الآية ${expected.ayahNumber}. راجع موضعك وأعد القراءة بالترتيب.`;
+    } else {
+      const lookaheadAyahMatch = tokens
+        .slice(state.cursorIndex + 1, Math.min(tokens.length, state.cursorIndex + 25))
+        .find(
+          (t) =>
+            t.ayahNumber > expected.ayahNumber &&
+            t.normalized.length >= 3 &&
+            areWordsEquivalentForAsr(t.normalized, spokenNorm),
+        );
+      if (lookaheadAyahMatch) {
+        const remainingInCurrent = tokens.filter(
+          (t) => t.ayahNumber === expected.ayahNumber && t.globalIndex >= state.cursorIndex,
+        ).length;
+        if (remainingInCurrent <= 2) {
+          errorType = 'incomplete_ayah';
+          messageAr = `تم الانتقال إلى الآية ${lookaheadAyahMatch.ayahNumber} قبل إكمال نهاية الآية ${expected.ayahNumber}. أتمّ الآية أولًا.`;
+        } else {
+          errorType = 'ayah_jump';
+          messageAr = `تم الانتقال إلى الآية ${lookaheadAyahMatch.ayahNumber} قبل إتمام الآية ${expected.ayahNumber}. عد لإكمال الآية الحالية.`;
+        }
+      }
+    }
+  }
+
+  const nextAttempts = state.currentWordAttempts + 1;
+  const prevWordFails = state.wordFailureCounts[expected.globalIndex] ?? 0;
+  const nextWordFailureCounts = {
+    ...state.wordFailureCounts,
+    [expected.globalIndex]: prevWordFails + 1,
+  };
+  const nextAyahsWithErrors = state.ayahsWithErrors.includes(expected.ayahNumber)
+    ? state.ayahsWithErrors
+    : [...state.ayahsWithErrors, expected.ayahNumber];
+
+  const event: ErrorEvent = {
+    id: `err_${nowMs}_${expected.globalIndex}_${nextAttempts}`,
+    type: errorType,
+    surahNumber: expected.surahNumber,
+    ayahNumber: expected.ayahNumber,
+    wordIndex: expected.wordIndexInAyah,
+    expectedWord: expected.originalText,
+    spokenWord: spokenRaw.trim(),
+    attemptNumber: nextAttempts,
+    messageAr,
+    timestampMs: nowMs,
+  };
+
+  // In Test mode, NEVER give automatic hints
+  const nextHintLevel =
+    mode === 'test'
+      ? 0
+      : Math.max(state.hintLevel, computeProgressiveHintLevel(nextAttempts, maxAutoHelpLevel, config));
+
+  return {
+    ...state,
+    status: 'locked_error',
+    activeError: event,
+    lastUncertainMessage: null,
+    currentWordAttempts: nextAttempts,
+    hintLevel: nextHintLevel,
+    errors: [...state.errors, event],
+    wordFailureCounts: nextWordFailureCounts,
+    lastSpeechAtMs: nowMs,
+    ayahsWithErrors: nextAyahsWithErrors,
+  };
+}
+
+/**
+ * Handles prolonged silence/pause detection after the configured wait threshold.
+ */
+export function registerPauseTimeout(
+  state: EngineState,
+  tokens: QuranWordToken[],
+  mode: RecitationMode,
+  maxAutoHelpLevel: number,
+  nowMs = Date.now(),
+): EngineState {
+  if (state.status === 'completed' || state.cursorIndex >= tokens.length) return state;
+  const expected = tokens[state.cursorIndex];
+  const alreadyPaused = state.status === 'paused_forgotten';
+
+  const nextHintLevel =
+    mode === 'test'
+      ? 0
+      : Math.min(Math.max(1, maxAutoHelpLevel), Math.max(state.hintLevel + (alreadyPaused ? 1 : 0), 1));
+
+  if (alreadyPaused && state.hintLevel === nextHintLevel) {
+    return state;
+  }
+
+  const nextAyahsWithErrors = state.ayahsWithErrors.includes(expected.ayahNumber)
+    ? state.ayahsWithErrors
+    : [...state.ayahsWithErrors, expected.ayahNumber];
+
+  const errors = alreadyPaused
+    ? state.errors
+    : [
+        ...state.errors,
+        {
+          id: `pause_${nowMs}_${expected.globalIndex}`,
+          type: 'pause_forgotten' as const,
+          surahNumber: expected.surahNumber,
+          ayahNumber: expected.ayahNumber,
+          wordIndex: expected.wordIndexInAyah,
+          expectedWord: expected.originalText,
+          spokenWord: '',
+          attemptNumber: state.currentWordAttempts + 1,
+          messageAr: `توقفت عند الكلمة رقم ${expected.wordIndexInAyah + 1} من الآية ${expected.ayahNumber}. خذ وقتك أو اطلب تلميحًا.`,
+          timestampMs: nowMs,
+        },
+      ];
+
+  return {
+    ...state,
+    status: 'paused_forgotten',
+    hintLevel: nextHintLevel,
+    errors,
+    ayahsWithErrors: nextAyahsWithErrors,
+    lastSpeechAtMs: nowMs,
+  };
+}
+
+/**
+ * Splits an incremental ASR transcript chunk into newly appended Arabic words
+ * compared to the previously processed word count for that result index.
+ */
+export function extractNewTranscriptWords(previousText: string, currentText: string): string[] {
+  const prevWords = previousText.trim().split(/\s+/).filter(Boolean);
+  const currWords = currentText.trim().split(/\s+/).filter(Boolean);
+  if (currWords.length <= prevWords.length) return [];
+  return currWords.slice(prevWords.length);
+}
+
+/**
+ * Determines whether an ayah range is allowed to be marked as mastered based on real session data.
+ */
+export function canMarkRangeAsMastered(state: EngineState, tokensLength: number): boolean {
+  if (tokensLength <= 0) return false;
+  if (state.cursorIndex < tokensLength) return false;
+  return state.errors.length === 0;
+}

@@ -1,0 +1,444 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Core user profile without passwords or public PII exposure",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ageGroup": { "type": "string", "enum": ["kids", "adults"] },
+        "role": { "type": "string", "enum": ["user", "parent"] },
+        "dailyAyahGoal": { "type": "integer" },
+        "reminderTime": { "type": "string", "maxLength": 10 },
+        "guardianEmail": { "type": "string", "maxLength": 160 },
+        "guardianConsent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "ageGroup", "role", "dailyAyahGoal", "guardianConsent", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User preferences synced across web and Android",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "preferredReciter": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "playbackRate": { "type": "number" },
+        "weeklyPlanDays": { "type": "integer" },
+        "monthlyTargetAyahs": { "type": "integer" },
+        "kidsMinimalMode": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "theme", "preferredReciter", "playbackRate", "weeklyPlanDays", "monthlyTargetAyahs", "kidsMinimalMode", "updatedAt"]
+    },
+    "MemorizationProgress": {
+      "title": "MemorizationProgress",
+      "description": "Per-surah ayah range memorization progress owned by one user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "surahNumber": { "type": "integer" },
+        "startAyah": { "type": "integer" },
+        "endAyah": { "type": "integer" },
+        "masteryLevel": { "type": "integer" },
+        "status": { "type": "string", "enum": ["learning", "needs_review", "memorized"] },
+        "memorizedCount": { "type": "integer" },
+        "mistakeCount": { "type": "integer" },
+        "lastPracticedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "surahNumber", "startAyah", "endAyah", "masteryLevel", "status", "memorizedCount", "mistakeCount", "lastPracticedAt", "createdAt", "updatedAt"]
+    },
+    "RevisionRecord": {
+      "title": "RevisionRecord",
+      "description": "Spaced-repetition review schedule item owned by one user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "surahNumber": { "type": "integer" },
+        "startAyah": { "type": "integer" },
+        "endAyah": { "type": "integer" },
+        "intervalDays": { "type": "integer" },
+        "easeFactor": { "type": "number" },
+        "qualityScore": { "type": "integer" },
+        "dueDateIso": { "type": "string", "maxLength": 40 },
+        "needsHardReview": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "surahNumber", "startAyah", "endAyah", "intervalDays", "easeFactor", "qualityScore", "dueDateIso", "needsHardReview", "createdAt", "updatedAt"]
+    },
+    "RecitationSession": {
+      "title": "RecitationSession",
+      "description": "Metadata for a local recitation attempt (audio never stored in Firestore)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "surahNumber": { "type": "integer" },
+        "startAyah": { "type": "integer" },
+        "endAyah": { "type": "integer" },
+        "recognizedTextPreview": { "type": "string", "maxLength": 2000 },
+        "matchRatio": { "type": "number" },
+        "wordsToReviewCount": { "type": "integer" },
+        "storedLocallyOnly": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "surahNumber", "startAyah", "endAyah", "recognizedTextPreview", "matchRatio", "wordsToReviewCount", "storedLocallyOnly", "createdAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Tajweed unit quiz result owned by one user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "score": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "lessonId", "score", "totalQuestions", "createdAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "User badge or milestone unlocked from real recorded activity",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "badgeKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "badgeKey", "titleAr", "unlockedAt"]
+    },
+    "FamilyAccount": {
+      "title": "FamilyAccount",
+      "description": "Guardian-managed child profile tracking record under strict parent consent",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "childNickname": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dailySmallGoal": { "type": "integer" },
+        "parentalConsentConfirmed": { "type": "boolean" },
+        "privacyRestricted": { "type": "boolean" },
+        "memorizedAyahs": { "type": "integer" },
+        "badgesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "childNickname", "dailySmallGoal", "parentalConsentConfirmed", "privacyRestricted", "memorizedAyahs", "badgesCount", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User revision reminder or internal platform notice",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "body", "read", "createdAt"]
+    },
+    "TajweedLesson": {
+      "title": "TajweedLesson",
+      "description": "Admin-managed verified Tajweed lesson metadata",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "sourceRef": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "summary", "sourceRef", "updatedAt"]
+    },
+    "ContentSource": {
+      "title": "ContentSource",
+      "description": "Read-only manifest mirror for verified sources (Quran text itself is never editable)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "license": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sha256": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["name", "version", "url", "license", "sha256", "lockedReadOnly"]
+    },
+    "SystemLog": {
+      "title": "SystemLog",
+      "description": "Admin-only technical error or verification status log",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventType", "message", "createdAt"]
+    },
+    "TafsirSource": {
+      "title": "TafsirSource",
+      "description": "Read-only licensed Tafsir source metadata (immutable to clients)",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "authorAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["simplified", "detailed", "benefits", "word_meanings"] },
+        "url": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "license": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["slug", "nameAr", "authorAr", "category", "url", "license", "lockedReadOnly"]
+    },
+    "TafsirContent": {
+      "title": "TafsirContent",
+      "description": "Read-only verified Tafsir entry linked to a specific surah and ayah (immutable to clients)",
+      "type": "object",
+      "properties": {
+        "sourceSlug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "attribution": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["sourceSlug", "surahNumber", "ayahNumber", "text", "attribution", "lockedReadOnly"]
+    },
+    "TafsirFavorite": {
+      "title": "TafsirFavorite",
+      "description": "User-saved favorite ayah and tafsir reference owned by one verified user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "surahName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sourceSlug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sourceName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "surahNumber", "ayahNumber", "surahName", "sourceSlug", "sourceName", "createdAt"]
+    },
+    "SeerahSource": {
+      "title": "SeerahSource",
+      "description": "Read-only classical Seerah and Hadith reference metadata (immutable to clients)",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "era": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["slug", "titleAr", "authorAr", "lockedReadOnly"]
+    },
+    "SeerahChapter": {
+      "title": "SeerahChapter",
+      "description": "Read-only chronological Seerah chapter header (immutable to clients)",
+      "type": "object",
+      "properties": {
+        "order": { "type": "integer" },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "period": { "type": "string", "enum": ["pre_prophethood", "meccan", "medinan"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["order", "titleAr", "period", "summary", "lockedReadOnly"]
+    },
+    "SeerahLesson": {
+      "title": "SeerahLesson",
+      "description": "Read-only scholarly Seerah lesson with explicit source citations and narration authenticity notes",
+      "type": "object",
+      "properties": {
+        "chapterId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "order": { "type": "integer" },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 15000 },
+        "narrationStatus": { "type": "string", "enum": ["authentic", "disputed_details", "weak_noted"] },
+        "sourceRefs": { "type": "array" },
+        "reviewStatus": { "type": "string", "enum": ["pending_specialist_review", "reviewed"] },
+        "lockedReadOnly": { "type": "boolean" }
+      },
+      "required": ["chapterId", "order", "titleAr", "explanation", "narrationStatus", "reviewStatus", "lockedReadOnly"]
+    },
+    "SeerahProgress": {
+      "title": "SeerahProgress",
+      "description": "User reading progress, completion, and bookmark state for a Seerah lesson",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lessonOrder": { "type": "integer" },
+        "lessonTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "completed": { "type": "boolean" },
+        "isFavorite": { "type": "boolean" },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "lessonId", "lessonOrder", "lessonTitle", "completed", "isFavorite", "lastReadAt", "updatedAt"]
+    },
+    "SeerahQuiz": {
+      "title": "SeerahQuiz",
+      "description": "Immutable user quiz attempt record for a Seerah lesson",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lessonOrder": { "type": "integer" },
+        "score": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "lessonId", "lessonOrder", "score", "totalQuestions", "createdAt"]
+    },
+    "HadithFavorite": {
+      "title": "HadithFavorite",
+      "description": "User-saved favorite Hadith reference owned by one verified user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collectionId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "collectionName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hadithNumber": { "type": "integer" },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "collectionId", "collectionName", "hadithNumber", "createdAt"]
+    },
+    "HadithProgress": {
+      "title": "HadithProgress",
+      "description": "User read/memorized status for a specific Hadith owned by one verified user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collectionId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "hadithNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["read", "memorized"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "collectionId", "hadithNumber", "status", "updatedAt"]
+    },
+    "DifficultWord": {
+      "title": "DifficultWord",
+      "description": "Cross-session difficult Quran word tracked per owner for smart recitation review",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "wordIndex": { "type": "integer" },
+        "wordText": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "errorCount": { "type": "integer" },
+        "sessionCount": { "type": "integer" },
+        "lastErrorType": { "type": "string", "enum": ["substitution", "omission", "repetition", "order_swap", "ayah_jump", "incomplete_ayah", "pause_forgotten"] },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "surahNumber", "ayahNumber", "wordIndex", "wordText", "errorCount", "sessionCount", "lastErrorType", "resolved", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user account profile isolated per user (PII guarded)"
+    },
+    "/user_settings/{userId}": {
+      "schema": { "$ref": "UserSettings" },
+      "description": "Synced web/Android preferences isolated per user"
+    },
+    "/memorization_progress/{progressId}": {
+      "schema": { "$ref": "MemorizationProgress" },
+      "description": "User memorization progress records"
+    },
+    "/revision_records/{recordId}": {
+      "schema": { "$ref": "RevisionRecord" },
+      "description": "User spaced-repetition review items"
+    },
+    "/recitation_sessions/{sessionId}": {
+      "schema": { "$ref": "RecitationSession" },
+      "description": "Local recitation session metadata (no audio blobs)"
+    },
+    "/quiz_attempts/{attemptId}": {
+      "schema": { "$ref": "QuizAttempt" },
+      "description": "User Tajweed quiz results"
+    },
+    "/achievements/{achievementId}": {
+      "schema": { "$ref": "Achievement" },
+      "description": "User unlocked milestone badges"
+    },
+    "/family_accounts/{familyId}": {
+      "schema": { "$ref": "FamilyAccount" },
+      "description": "Guardian-managed child tracking profiles"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "NotificationItem" },
+      "description": "User internal reminders and notifications"
+    },
+    "/tajweed_lessons/{lessonId}": {
+      "schema": { "$ref": "TajweedLesson" },
+      "description": "Publicly readable, admin-writable Tajweed lesson metadata"
+    },
+    "/content_sources/{sourceId}": {
+      "schema": { "$ref": "ContentSource" },
+      "description": "Publicly readable, strictly immutable verified source records"
+    },
+    "/system_logs/{logId}": {
+      "schema": { "$ref": "SystemLog" },
+      "description": "User-writable error reports readable only by admins"
+    },
+    "/tafsir_sources/{sourceId}": {
+      "schema": { "$ref": "TafsirSource" },
+      "description": "Publicly readable, strictly immutable Tafsir source records"
+    },
+    "/tafsir_content/{entryId}": {
+      "schema": { "$ref": "TafsirContent" },
+      "description": "Publicly readable, strictly immutable verified Tafsir content"
+    },
+    "/tafsir_favorites/{favoriteId}": {
+      "schema": { "$ref": "TafsirFavorite" },
+      "description": "User-owned saved ayahs and tafsir favorites"
+    },
+    "/seerah_sources/{sourceId}": {
+      "schema": { "$ref": "SeerahSource" },
+      "description": "Publicly readable, strictly immutable Seerah source records"
+    },
+    "/seerah_chapters/{chapterId}": {
+      "schema": { "$ref": "SeerahChapter" },
+      "description": "Publicly readable, strictly immutable Seerah chapters"
+    },
+    "/seerah_lessons/{lessonId}": {
+      "schema": { "$ref": "SeerahLesson" },
+      "description": "Publicly readable, strictly immutable Seerah lessons"
+    },
+    "/seerah_progress/{progressId}": {
+      "schema": { "$ref": "SeerahProgress" },
+      "description": "User-owned Seerah lesson reading progress and favorites"
+    },
+    "/seerah_quizzes/{attemptId}": {
+      "schema": { "$ref": "SeerahQuiz" },
+      "description": "User-owned Seerah quiz attempt history"
+    },
+    "/hadith_favorites/{favoriteId}": {
+      "schema": { "$ref": "HadithFavorite" },
+      "description": "User-owned saved favorite Hadiths"
+    },
+    "/hadith_progress/{progressId}": {
+      "schema": { "$ref": "HadithProgress" },
+      "description": "User-owned Hadith reading and memorization progress"
+    },
+    "/difficult_words/{wordId}": {
+      "schema": { "$ref": "DifficultWord" },
+      "description": "User-owned cross-session difficult words tracked during smart recitation"
+    }
+  }
+}

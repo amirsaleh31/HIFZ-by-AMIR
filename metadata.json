@@ -1,0 +1,6 @@
+{
+  "name": "HIFZ – حِفْظ",
+  "description": "منصة تعليمية متكاملة لحفظ القرآن الكريم ومراجعته وتعلم التجويد برواية حفص عن عاصم.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
