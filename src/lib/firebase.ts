@@ -3,10 +3,12 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
 } from 'firebase/auth';
@@ -32,6 +34,10 @@ function createFirestoreInstance() {
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+// Always let the user select the intended Google account cleanly across shared devices/browsers
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_AUTH_DOMAIN = firebaseConfig.authDomain;
 export const ADMIN_EMAIL = 'amirsaleh3174520@gmail.com';
 
 export async function testConnection(): Promise<{ ok: boolean; offline: boolean }> {
@@ -55,10 +61,12 @@ export async function testConnection(): Promise<{ ok: boolean; offline: boolean 
 
 export {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
 };

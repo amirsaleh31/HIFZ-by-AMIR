@@ -1,15 +1,19 @@
-import { LogOut, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, ExternalLink, LogOut, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { HifzLogo } from '../components/common/HifzLogo';
 import { useAuth } from '../context/AuthContext';
+import { getAuthErrorInfo, type AuthErrorInfo } from '../lib/auth-errors';
 import {
+  FIREBASE_PROJECT_ID,
   auth,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   googleProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
 } from '../lib/firebase';
@@ -27,6 +31,8 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [authErrorInfo, setAuthErrorInfo] = useState<AuthErrorInfo | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   // Profile editor state
   const [editName, setEditName] = useState('');
@@ -50,18 +56,63 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     setProfileInitialized(true);
   }
 
+  // Complete Google Sign-In if returning from a redirect flow on mobile/PWA
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((cred) => {
+        if (!active || !cred?.user) return;
+        setAuthErrorInfo(null);
+        setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
+      })
+      .catch((err) => {
+        if (!active) return;
+        const info = getAuthErrorInfo(err, undefined, 'google');
+        setAuthErrorInfo(info);
+        setFeedback({ type: 'err', text: info.message });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleCopyDomain = async (domain: string) => {
+    try {
+      await navigator.clipboard.writeText(domain);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  };
+
   const handleGoogleLogin = async () => {
     setBusy(true);
     setFeedback(null);
+    setAuthErrorInfo(null);
+    setCopiedDomain(false);
     try {
       await signInWithPopup(auth, googleProvider);
       setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.',
-      });
+      const info = getAuthErrorInfo(err, undefined, 'google');
+      setAuthErrorInfo(info);
+      setFeedback({ type: 'err', text: info.message });
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    setBusy(true);
+    setFeedback(null);
+    setAuthErrorInfo(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const info = getAuthErrorInfo(err, undefined, 'google');
+      setAuthErrorInfo(info);
+      setFeedback({ type: 'err', text: info.message });
       setBusy(false);
     }
   };
@@ -70,6 +121,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     e.preventDefault();
     setBusy(true);
     setFeedback(null);
+    setAuthErrorInfo(null);
     try {
       if (mode === 'login') {
         await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -89,15 +141,9 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
         setFeedback({ type: 'ok', text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.' });
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('operation-not-allowed')) {
-        setFeedback({
-          type: 'err',
-          text: 'الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Console. يمكنك استخدام زر الدخول بـ Google فورًا، أو تفعيل Email/Password مجانًا من Firebase Console > Authentication > Sign-in method.',
-        });
-      } else {
-        setFeedback({ type: 'err', text: msg });
-      }
+      const info = getAuthErrorInfo(err, undefined, 'email');
+      setAuthErrorInfo(info);
+      setFeedback({ type: 'err', text: info.message });
     } finally {
       setBusy(false);
     }
@@ -167,13 +213,67 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
 
       {feedback && (
         <div
+          role={feedback.type === 'err' ? 'alert' : 'status'}
           className={`mt-6 rounded-xl border px-5 py-3.5 text-sm leading-7 ${
             feedback.type === 'ok'
               ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
               : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:border-[#D97706]/40 dark:bg-[#241B12] dark:text-[#FCD34D]'
           }`}
         >
-          {feedback.text}
+          <p>{feedback.text}</p>
+
+          {feedback.type === 'err' && authErrorInfo?.unauthorizedDomain && (
+            <div className="mt-3 rounded-lg border border-[#B45309]/25 bg-white/80 p-3 text-xs text-[#4C5550] dark:border-[#D97706]/30 dark:bg-[#18201D] dark:text-[#CBD4CE]">
+              <p className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                الدومين المطلوب إضافته إلى Firebase Console (مشروع: {FIREBASE_PROJECT_ID}):
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <code
+                  dir="ltr"
+                  className="rounded border border-[#D4CFC3] bg-[#F7F6F2] px-2.5 py-1 font-mono text-xs text-[#1E2421] break-all dark:border-[#2E3B36] dark:bg-[#111614] dark:text-[#EDF1EE]"
+                >
+                  {authErrorInfo.unauthorizedDomain}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDomain(authErrorInfo.unauthorizedDomain!)}
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#1B5E4A]/40 px-2.5 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] dark:border-[#4DA88A]/40 dark:text-[#4DA88A] dark:hover:bg-[#192822]"
+                >
+                  {copiedDomain ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>تم النسخ</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>نسخ الدومين</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <a
+                href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2.5 inline-flex items-center gap-1 font-medium text-[#1B5E4A] underline dark:text-[#4DA88A]"
+              >
+                <span>فتح إعدادات Authorized domains في Firebase Console</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
+          )}
+
+          {feedback.type === 'err' && authErrorInfo?.canOfferRedirectFallback && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGoogleRedirectLogin()}
+              className="mt-3 inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
+            >
+              المتابعة بإعادة التوجيه بحساب Google
+            </button>
+          )}
         </div>
       )}
 

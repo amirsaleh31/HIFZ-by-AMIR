@@ -6,6 +6,7 @@ import { FULL_TAJWEED_LESSONS } from '../src/data/tajweedContent';
 import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
 import { TAFSIR_SOURCES, hasDocumentedAsbabMention } from '../src/lib/tafsir-loader';
 import { HADITH_COLLECTIONS, formatGradeAr } from '../src/lib/hadith-loader';
+import { getAuthErrorInfo } from '../src/lib/auth-errors';
 import {
   areWordsEquivalentForAsr,
   canMarkRangeAsMastered,
@@ -225,4 +226,22 @@ assert.equal(testSt.hintLevel, 0, 'Test mode must NEVER give automatic hints');
 assert.deepEqual(extractNewTranscriptWords('بسم الله', 'بسم الله الرحمن الرحيم'), ['الرحمن', 'الرحيم']);
 assert.deepEqual(extractNewTranscriptWords('بسم الله', 'بسم الله'), []);
 
-console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, and Smart Recitation tests passed.');
+// Arabic Firebase Auth error mapping checks
+const unauthErr = getAuthErrorInfo(
+  { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
+  'hifz.pages.dev',
+  'google',
+);
+assert.equal(unauthErr.code, 'auth/unauthorized-domain');
+assert.equal(unauthErr.unauthorizedDomain, 'hifz.pages.dev');
+assert.ok(unauthErr.message.includes('hifz.pages.dev'));
+assert.ok(!unauthErr.message.startsWith('Firebase: Error'));
+
+const popupBlockedErr = getAuthErrorInfo({ code: 'auth/popup-blocked' }, 'example.com', 'google');
+assert.equal(popupBlockedErr.canOfferRedirectFallback, true);
+assert.ok(popupBlockedErr.message.includes('حظر'));
+
+const unknownErr = getAuthErrorInfo(new Error('Raw network error text'), 'example.com', 'google');
+assert.ok(!unknownErr.message.includes('Raw network error text'));
+
+console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, and Auth error tests passed.');
