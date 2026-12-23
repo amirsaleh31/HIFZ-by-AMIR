@@ -13,8 +13,12 @@ import {
   where,
 } from 'firebase/firestore';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ADMIN_EMAIL, auth, db, testConnection } from '../lib/firebase';
-import { OperationType, handleFirestoreError } from '../lib/firestore-errors';
+import { ADMIN_EMAIL, auth, db, sendEmailVerification, testConnection } from '../lib/firebase';
+import {
+  OperationType,
+  handleFirestoreError,
+  isOfflineOrUnavailableError,
+} from '../lib/firestore-errors';
 
 export interface UserProfileDoc {
   uid: string;
@@ -44,7 +48,8 @@ interface AuthContextValue {
   profile: UserProfileDoc | null;
   settings: UserSettingsDoc | null;
   dbOffline: boolean;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<boolean>;
+  resendVerificationEmail: () => Promise<void>;
   saveProfile: (partial: Partial<Omit<UserProfileDoc, 'uid'>>) => Promise<void>;
   saveSettings: (partial: Partial<Omit<UserSettingsDoc, 'uid'>>) => Promise<void>;
   deleteAllUserData: () => Promise<void>;
@@ -72,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void testConnection().then((res) => {
-      if (res.offline) setDbOffline(true);
+      setDbOffline(res.offline);
     });
   }, []);
 
@@ -137,7 +142,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         setSettings(initialSettings);
       }
+      setDbOffline(false);
     } catch (error) {
+      if (isOfflineOrUnavailableError(error)) {
+        setDbOffline(true);
+        setProfile((prev) =>
+          prev && prev.uid === u.uid
+            ? prev
+            : {
+                uid: u.uid,
+                displayName: (u.displayName || u.email?.split('@')[0] || 'متعلم').slice(0, 80),
+                ageGroup: 'adults',
+                role: 'user',
+                dailyAyahGoal: 5,
+                reminderTime: '06:00',
+                guardianConsent: false,
+              },
+        );
+        setSettings((prev) =>
+          prev && prev.uid === u.uid ? prev : { uid: u.uid, ...DEFAULT_SETTINGS },
+        );
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, `users/${u.uid}`);
     }
   }, []);
@@ -160,10 +186,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return unsub;
   }, [loadUserDocs]);
 
-  const refreshProfile = useCallback(async () => {
-    if (!user) return;
-    await loadUserDocs(user);
-  }, [user, loadUserDocs]);
+  const refreshProfile = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    await current.reload();
+    await current.getIdToken(true);
+    const updated = auth.currentUser;
+    if (!updated) return false;
+    setUser(updated);
+    try {
+      await loadUserDocs(updated);
+    } catch {
+      // Allow UI to continue displaying current auth state gracefully
+    }
+    return updated.emailVerified;
+  }, [loadUserDocs]);
+
+  const resendVerificationEmail = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('يجب تسجيل الدخول أولًا.');
+    if (current.emailVerified) return;
+    await sendEmailVerification(current);
+  }, []);
 
   const saveProfile = useCallback(
     async (partial: Partial<Omit<UserProfileDoc, 'uid'>>) => {
@@ -201,7 +245,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
         }
         setProfile(next);
+        setDbOffline(false);
       } catch (error) {
+        if (isOfflineOrUnavailableError(error)) {
+          setDbOffline(true);
+          throw new Error('تعذر الوصول إلى قاعدة البيانات حاليًا. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.');
+        }
         handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
       }
     },
@@ -237,7 +286,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await setDoc(ref, { ...next, updatedAt: serverTimestamp() });
         }
         setSettings(next);
+        setDbOffline(false);
       } catch (error) {
+        if (isOfflineOrUnavailableError(error)) {
+          setDbOffline(true);
+          return;
+        }
         handleFirestoreError(error, OperationType.WRITE, `user_settings/${user.uid}`);
       }
     },
@@ -292,6 +346,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         settings,
         dbOffline,
         refreshProfile,
+        resendVerificationEmail,
         saveProfile,
         saveSettings,
         deleteAllUserData,

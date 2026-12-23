@@ -1,7 +1,6 @@
 export interface AuthErrorInfo {
   code: string;
   message: string;
-  unauthorizedDomain?: string;
   canOfferRedirectFallback?: boolean;
 }
 
@@ -17,37 +16,34 @@ export function extractFirebaseAuthCode(error: unknown): string {
   return match ? match[0].toLowerCase() : 'unknown';
 }
 
+/**
+ * Translates Firebase Auth error codes into clear, calm Arabic messages suitable for end users.
+ * Never exposes technical stack traces or directs regular users to Firebase Console.
+ */
 export function getAuthErrorInfo(
   error: unknown,
-  currentHostname?: string,
-  context: 'google' | 'email' = 'google',
+  context: 'google' | 'email' | 'reset' = 'email',
 ): AuthErrorInfo {
   const code = extractFirebaseAuthCode(error);
-  const host = (
-    currentHostname ??
-    (typeof window !== 'undefined' ? window.location.hostname : '')
-  ).trim();
 
   switch (code) {
     case 'auth/unauthorized-domain':
       return {
         code,
-        unauthorizedDomain: host || undefined,
-        message: host
-          ? `هذا الرابط (${host}) غير مضاف بعد ضمن النطاقات المصرح بها (Authorized domains) في Firebase Console لنفس المشروع الحالي. أضف هذا الدومين فقط ثم أعد المحاولة؛ جميع حساباتك وبياناتك سليمة.`
-          : 'النطاق الحالي غير مضاف بعد ضمن النطاقات المصرح بها (Authorized domains) في Firebase Console. أضف دومين الموقع الحالي ثم أعد المحاولة.',
+        message:
+          'تسجيل الدخول بحساب Google غير متاح حاليًا من هذا الرابط. يمكنك تسجيل الدخول أو إنشاء حساب مباشرة بالبريد الإلكتروني وكلمة المرور دون مغادرة التطبيق.',
       };
 
     case 'auth/popup-closed-by-user':
       return {
         code,
-        message: 'تم إغلاق نافذة تسجيل الدخول بحساب Google قبل إتمام العملية. يمكنك المحاولة مرة أخرى.',
+        message: 'تم إغلاق نافذة تسجيل الدخول بحساب Google قبل إتمام العملية. يمكنك المحاولة مرة أخرى أو الدخول بالبريد الإلكتروني.',
       };
 
     case 'auth/cancelled-popup-request':
       return {
         code,
-        message: 'تم إلغاء نافذة تسجيل الدخول السابقة بسبب فتح طلب جديد. اضغط مرة أخرى للمتابعة.',
+        message: 'تم إلغاء الطلب السابق بسبب فتح نافذة جديدة. اضغط مرة أخرى للمتابعة.',
       };
 
     case 'auth/popup-blocked':
@@ -55,7 +51,7 @@ export function getAuthErrorInfo(
         code,
         canOfferRedirectFallback: true,
         message:
-          'قام المتصفح بحظر نافذة تسجيل الدخول المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع، أو استخدم خيار المتابعة بإعادة التوجيه أدناه.',
+          'قام المتصفح بحظر نافذة تسجيل الدخول المنبثقة. يمكنك السماح بالنوافذ المنبثقة، أو استخدام زر إعادة التوجيه أدناه، أو الدخول بالبريد الإلكتروني.',
       };
 
     case 'auth/operation-not-supported-in-this-environment':
@@ -63,14 +59,15 @@ export function getAuthErrorInfo(
         code,
         canOfferRedirectFallback: true,
         message:
-          'هذا المتصفح أو وضع العرض لا يدعم النوافذ المنبثقة لتسجيل الدخول. يمكنك تجربة المتابعة بإعادة التوجيه أو فتح التطبيق في متصفح خارجي.',
+          'هذا المتصفح أو وضع التشغيل لا يدعم النوافذ المنبثقة لحساب Google. يمكنك استخدام خيار إعادة التوجيه أدناه أو التسجيل مباشرة بالبريد الإلكتروني.',
       };
 
     case 'auth/account-exists-with-different-credential':
+    case 'auth/credential-already-in-use':
       return {
         code,
         message:
-          'هذا البريد الإلكتروني مسجّل بالفعل بطريقة دخول أخرى. جرّب تسجيل الدخول بالبريد الإلكتروني وكلمة المرور.',
+          'هذا البريد الإلكتروني مسجّل بالفعل بطريقة دخول أخرى. جرّب تسجيل الدخول بالبريد الإلكتروني وكلمة المرور أو باستخدام حساب Google.',
       };
 
     case 'auth/operation-not-allowed':
@@ -78,21 +75,21 @@ export function getAuthErrorInfo(
         code,
         message:
           context === 'google'
-            ? 'تسجيل الدخول بحساب Google غير مفعّل بعد في Firebase Console. فعّله مجانًا من Authentication ← Sign-in method ← Google.'
-            : 'الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Console. يمكنك استخدام زر الدخول بحساب Google، أو تفعيل Email/Password مجانًا من Authentication ← Sign-in method.',
+            ? 'تسجيل الدخول بحساب Google غير مفعّل حاليًا. يمكنك إنشاء حساب أو تسجيل الدخول بالبريد الإلكتروني وكلمة المرور.'
+            : 'التسجيل بالبريد الإلكتروني وكلمة المرور قيد التفعيل حاليًا من إدارة التطبيق. يرجى المحاولة لاحقًا أو المتابعة بحساب Google إذا كان متاحًا.',
       };
 
     case 'auth/network-request-failed':
       return {
         code,
-        message: 'تعذر الاتصال بخوادم المصادقة. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.',
+        message: 'تعذر الاتصال بخوادم الحسابات. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.',
       };
 
     case 'auth/web-storage-unsupported':
       return {
         code,
         message:
-          'المتصفح يمنع التخزين المحلي المطلوب لإتمام تسجيل الدخول. فعّل ملفات تعريف الارتباط (Cookies) ثم أعد المحاولة.',
+          'المتصفح يمنع التخزين المحلي المطلوب لحفظ جلسة الدخول. فعّل ملفات تعريف الارتباط (Cookies) ثم أعد المحاولة.',
       };
 
     case 'auth/invalid-credential':
@@ -106,7 +103,7 @@ export function getAuthErrorInfo(
     case 'auth/email-already-in-use':
       return {
         code,
-        message: 'هذا البريد الإلكتروني مسجّل بالفعل. جرّب تسجيل الدخول بدلًا من إنشاء حساب جديد.',
+        message: 'هذا البريد الإلكتروني مسجّل بالفعل. يمكنك تسجيل الدخول أو استعادة كلمة المرور.',
       };
 
     case 'auth/weak-password':
@@ -116,9 +113,22 @@ export function getAuthErrorInfo(
       };
 
     case 'auth/invalid-email':
+    case 'auth/missing-email':
       return {
         code,
-        message: 'صيغة البريد الإلكتروني غير صحيحة.',
+        message: 'يرجى إدخال بريد إلكتروني صحيح.',
+      };
+
+    case 'auth/missing-password':
+      return {
+        code,
+        message: 'يرجى إدخال كلمة المرور.',
+      };
+
+    case 'auth/invalid-display-name':
+      return {
+        code,
+        message: 'الاسم المدخل غير صالح. يرجى كتابة اسم واضح.',
       };
 
     case 'auth/too-many-requests':
@@ -133,18 +143,11 @@ export function getAuthErrorInfo(
         message: 'تم تعطيل هذا الحساب مؤقتًا. يرجى التواصل مع إدارة المنصة.',
       };
 
-    case 'auth/invalid-api-key':
-    case 'auth/app-not-authorized':
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
       return {
         code,
-        message: 'تعذر التحقق من إعدادات الربط مع مشروع Firebase الحالي. يرجى مراجعة إعدادات المشروع في Firebase Console.',
-      };
-
-    case 'auth/invalid-continue-uri':
-    case 'auth/unauthorized-continue-uri':
-      return {
-        code,
-        message: 'رابط العودة بعد المصادقة غير مصرح به في إعدادات Firebase Authentication.',
+        message: 'رابط التفعيل أو الاستعادة منتهي الصلاحية أو مستخدم بالفعل. يمكنك طلب رابط جديد.',
       };
 
     case 'auth/requires-recent-login':
@@ -153,13 +156,38 @@ export function getAuthErrorInfo(
         message: 'لأسباب أمنية، يرجى تسجيل الخروج ثم الدخول مجددًا قبل إتمام هذا الإجراء.',
       };
 
-    default:
+    case 'auth/quota-exceeded':
       return {
         code,
-        message:
-          context === 'google'
-            ? 'تعذر إتمام تسجيل الدخول بحساب Google حاليًا. تأكد من الاتصال بالإنترنت وأعد المحاولة.'
-            : 'تعذر إتمام عملية المصادقة حاليًا. تحقق من البيانات والاتصال بالإنترنت ثم أعد المحاولة.',
+        message: 'وصلت الخدمة إلى الحد المجاني اليومي المؤقت. يرجى المحاولة مرة أخرى لاحقًا.',
+      };
+
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+    case 'auth/invalid-continue-uri':
+    case 'auth/unauthorized-continue-uri':
+    case 'auth/internal-error':
+      return {
+        code,
+        message: 'تعذر إتمام الاتصال بخدمة الحسابات حاليًا. يرجى المحاولة مرة أخرى بعد قليل.',
+      };
+
+    default:
+      if (context === 'reset') {
+        return {
+          code,
+          message: 'تعذر إرسال رابط استعادة كلمة المرور حاليًا. تأكد من صحة البريد الإلكتروني واتصالك بالإنترنت.',
+        };
+      }
+      if (context === 'google') {
+        return {
+          code,
+          message: 'تعذر إتمام تسجيل الدخول بحساب Google حاليًا. يمكنك المحاولة مرة أخرى أو الدخول بالبريد الإلكتروني.',
+        };
+      }
+      return {
+        code,
+        message: 'تعذر إتمام عملية تسجيل الدخول حاليًا. تحقق من البيانات واتصالك بالإنترنت ثم أعد المحاولة.',
       };
   }
 }

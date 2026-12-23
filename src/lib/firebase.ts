@@ -1,11 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
+  inMemoryPersistence,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -22,7 +25,8 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
@@ -33,6 +37,16 @@ function createFirestoreInstance() {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+
+// Explicitly persist sessions across reloads, tabs, mobile browsers, and PWA launches
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    void setPersistence(auth, inMemoryPersistence).catch(() => {
+      // Auth SDK keeps default fallback persistence
+    });
+  });
+}
+
 export const googleProvider = new GoogleAuthProvider();
 // Always let the user select the intended Google account cleanly across shared devices/browsers
 googleProvider.setCustomParameters({ prompt: 'select_account' });

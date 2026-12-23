@@ -8,6 +8,12 @@ import { TAFSIR_SOURCES, hasDocumentedAsbabMention } from '../src/lib/tafsir-loa
 import { HADITH_COLLECTIONS, formatGradeAr } from '../src/lib/hadith-loader';
 import { getAuthErrorInfo } from '../src/lib/auth-errors';
 import {
+  computePasswordStrength,
+  validateLoginForm,
+  validateRegisterForm,
+  validateResetForm,
+} from '../src/lib/auth-validation';
+import {
   areWordsEquivalentForAsr,
   canMarkRangeAsMastered,
   computeHintText,
@@ -226,22 +232,53 @@ assert.equal(testSt.hintLevel, 0, 'Test mode must NEVER give automatic hints');
 assert.deepEqual(extractNewTranscriptWords('بسم الله', 'بسم الله الرحمن الرحيم'), ['الرحمن', 'الرحيم']);
 assert.deepEqual(extractNewTranscriptWords('بسم الله', 'بسم الله'), []);
 
-// Arabic Firebase Auth error mapping checks
+// Arabic Firebase Auth error mapping checks (no Firebase Console leaks to end users)
 const unauthErr = getAuthErrorInfo(
   { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
-  'hifz.pages.dev',
   'google',
 );
 assert.equal(unauthErr.code, 'auth/unauthorized-domain');
-assert.equal(unauthErr.unauthorizedDomain, 'hifz.pages.dev');
-assert.ok(unauthErr.message.includes('hifz.pages.dev'));
+assert.ok(!unauthErr.message.includes('Firebase Console'), 'End-user message must not direct users to Firebase Console');
 assert.ok(!unauthErr.message.startsWith('Firebase: Error'));
 
-const popupBlockedErr = getAuthErrorInfo({ code: 'auth/popup-blocked' }, 'example.com', 'google');
+const disabledEmailErr = getAuthErrorInfo({ code: 'auth/operation-not-allowed' }, 'email');
+assert.ok(!disabledEmailErr.message.includes('Firebase Console'));
+
+const popupBlockedErr = getAuthErrorInfo({ code: 'auth/popup-blocked' }, 'google');
 assert.equal(popupBlockedErr.canOfferRedirectFallback, true);
 assert.ok(popupBlockedErr.message.includes('حظر'));
 
-const unknownErr = getAuthErrorInfo(new Error('Raw network error text'), 'example.com', 'google');
+const unknownErr = getAuthErrorInfo(new Error('Raw network error text'), 'email');
 assert.ok(!unknownErr.message.includes('Raw network error text'));
 
-console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, and Auth error tests passed.');
+// Registration, login, and reset validation checks
+const badReg = validateRegisterForm({
+  name: 'أ',
+  email: 'invalid-email',
+  password: '123',
+  confirmPassword: '456',
+});
+assert.ok(badReg.name && badReg.email && badReg.password && badReg.confirmPassword);
+
+const okReg = validateRegisterForm({
+  name: 'أمير صالح',
+  email: 'user@example.com',
+  password: 'Password1!',
+  confirmPassword: 'Password1!',
+});
+assert.equal(Object.keys(okReg).length, 0);
+
+const mismatchReg = validateRegisterForm({
+  name: 'أمير صالح',
+  email: 'user@example.com',
+  password: 'Password1!',
+  confirmPassword: 'Password2!',
+});
+assert.ok(mismatchReg.confirmPassword);
+
+assert.equal(Object.keys(validateLoginForm({ email: 'a@b.co', password: 'secret' })).length, 0);
+assert.ok(validateResetForm('bad').email);
+assert.equal(computePasswordStrength('123').score, 1);
+assert.equal(computePasswordStrength('Abcdef1!').score, 3);
+
+console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, and Account tests passed.');

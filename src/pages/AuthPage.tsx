@@ -1,10 +1,26 @@
-import { Check, Copy, ExternalLink, LogOut, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
+  MailCheck,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { HifzLogo } from '../components/common/HifzLogo';
 import { useAuth } from '../context/AuthContext';
 import { getAuthErrorInfo, type AuthErrorInfo } from '../lib/auth-errors';
 import {
-  FIREBASE_PROJECT_ID,
+  computePasswordStrength,
+  validateLoginForm,
+  validateRegisterForm,
+  validateResetForm,
+  type AuthFormErrors,
+} from '../lib/auth-validation';
+import {
   auth,
   createUserWithEmailAndPassword,
   getRedirectResult,
@@ -23,16 +39,58 @@ interface AuthPageProps {
   onNavigate: (route: AppRoute) => void;
 }
 
+type AuthMode = 'login' | 'register' | 'reset';
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.1A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6v-3.1H1.27a12 12 0 0 0 0 10.8l4.01-3.1Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.6l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75Z"
+      />
+    </svg>
+  );
+}
+
 export function AuthPage({ onNavigate }: AuthPageProps) {
-  const { user, authReady, profile, isAdmin, saveProfile, deleteAllUserData } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+  const {
+    user,
+    authReady,
+    profile,
+    isAdmin,
+    refreshProfile,
+    resendVerificationEmail,
+    saveProfile,
+    deleteAllUserData,
+  } = useAuth();
+
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<AuthFormErrors>({});
+
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [authErrorInfo, setAuthErrorInfo] = useState<AuthErrorInfo | null>(null);
-  const [copiedDomain, setCopiedDomain] = useState(false);
 
   // Profile editor state
   const [editName, setEditName] = useState('');
@@ -42,21 +100,44 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const [editReminder, setEditReminder] = useState('06:00');
   const [editGuardianEmail, setEditGuardianEmail] = useState('');
   const [editConsent, setEditConsent] = useState(false);
-  const [profileInitialized, setProfileInitialized] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  if (profile && !profileInitialized) {
-    setEditName(profile.displayName);
-    setEditGoal(profile.dailyAyahGoal);
-    setEditAge(profile.ageGroup);
-    setEditRole(profile.role);
-    setEditReminder(profile.reminderTime || '06:00');
-    setEditGuardianEmail(profile.guardianEmail || '');
-    setEditConsent(profile.guardianConsent);
-    setProfileInitialized(true);
-  }
+  // Sync profile fields cleanly whenever authenticated user or loaded profile changes
+  useEffect(() => {
+    if (!user) {
+      setEditName('');
+      setEditGoal(5);
+      setEditAge('adults');
+      setEditRole('user');
+      setEditReminder('06:00');
+      setEditGuardianEmail('');
+      setEditConsent(false);
+      setConfirmDelete(false);
+      return;
+    }
+    if (profile) {
+      setEditName(profile.displayName);
+      setEditGoal(profile.dailyAyahGoal);
+      setEditAge(profile.ageGroup);
+      setEditRole(profile.role);
+      setEditReminder(profile.reminderTime || '06:00');
+      setEditGuardianEmail(profile.guardianEmail || '');
+      setEditConsent(profile.guardianConsent);
+    } else {
+      setEditName(user.displayName || user.email?.split('@')[0] || '');
+    }
+  }, [profile, user]);
 
-  // Complete Google Sign-In if returning from a redirect flow on mobile/PWA
+  // Cooldown timer for verification resend button
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  // Complete Google Sign-In if returning from a redirect flow on mobile/Android
   useEffect(() => {
     let active = true;
     getRedirectResult(auth)
@@ -67,7 +148,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
       })
       .catch((err) => {
         if (!active) return;
-        const info = getAuthErrorInfo(err, undefined, 'google');
+        const info = getAuthErrorInfo(err, 'google');
         setAuthErrorInfo(info);
         setFeedback({ type: 'err', text: info.message });
       });
@@ -76,26 +157,102 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     };
   }, []);
 
-  const handleCopyDomain = async (domain: string) => {
-    try {
-      await navigator.clipboard.writeText(domain);
-      setCopiedDomain(true);
-      setTimeout(() => setCopiedDomain(false), 2000);
-    } catch {
-      // Clipboard unavailable in restricted contexts
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setFieldErrors({});
+    setFeedback(null);
+    setAuthErrorInfo(null);
+    if (next === 'reset') {
+      setPassword('');
+      setConfirmPassword('');
     }
   };
 
   const handleGoogleLogin = async () => {
-    setBusy(true);
+    setGoogleBusy(true);
     setFeedback(null);
     setAuthErrorInfo(null);
-    setCopiedDomain(false);
+    setFieldErrors({});
     try {
       await signInWithPopup(auth, googleProvider);
       setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
     } catch (err) {
-      const info = getAuthErrorInfo(err, undefined, 'google');
+      const info = getAuthErrorInfo(err, 'google');
+      setAuthErrorInfo(info);
+      setFeedback({ type: 'err', text: info.message });
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    setGoogleBusy(true);
+    setFeedback(null);
+    setAuthErrorInfo(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const info = getAuthErrorInfo(err, 'google');
+      setAuthErrorInfo(info);
+      setFeedback({ type: 'err', text: info.message });
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setAuthErrorInfo(null);
+
+    if (mode === 'register') {
+      const errs = validateRegisterForm({ name, email, password, confirmPassword });
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        return;
+      }
+    } else if (mode === 'login') {
+      const errs = validateLoginForm({ email, password });
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        return;
+      }
+    } else {
+      const errs = validateResetForm(email);
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        return;
+      }
+    }
+
+    setFieldErrors({});
+    setBusy(true);
+
+    try {
+      if (mode === 'login') {
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+        setPassword('');
+        setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح. أهلًا بك مجددًا في HIFZ by AMIR.' });
+      } else if (mode === 'register') {
+        const cleanName = name.trim().slice(0, 80);
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(cred.user, { displayName: cleanName });
+        await sendEmailVerification(cred.user);
+        setResendCooldown(60);
+        setPassword('');
+        setConfirmPassword('');
+        setFeedback({
+          type: 'ok',
+          text: 'تم إنشاء حسابك بنجاح وإرسال رابط تفعيل إلى بريدك الإلكتروني. يرجى فتح الرسالة وتأكيد بريدك ثم الضغط على زر «تحقّق الآن».',
+        });
+      } else {
+        await sendPasswordResetEmail(auth, email.trim());
+        setFeedback({
+          type: 'ok',
+          text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني. يرجى مراجعة البريد الوارد أو الرسائل غير المرغوب فيها (Spam).',
+        });
+      }
+    } catch (err: unknown) {
+      const info = getAuthErrorInfo(err, mode === 'reset' ? 'reset' : 'email');
       setAuthErrorInfo(info);
       setFeedback({ type: 'err', text: info.message });
     } finally {
@@ -103,46 +260,62 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     }
   };
 
-  const handleGoogleRedirectLogin = async () => {
-    setBusy(true);
+  const handleResendVerification = async () => {
+    if (resendCooldown > 0) return;
+    setVerifyBusy(true);
     setFeedback(null);
-    setAuthErrorInfo(null);
     try {
-      await signInWithRedirect(auth, googleProvider);
+      await resendVerificationEmail();
+      setResendCooldown(60);
+      setFeedback({
+        type: 'ok',
+        text: 'تم إعادة إرسال رابط التفعيل إلى بريدك الإلكتروني. تحقق من البريد الوارد أو مجلد الرسائل غير المرغوب فيها.',
+      });
     } catch (err) {
-      const info = getAuthErrorInfo(err, undefined, 'google');
-      setAuthErrorInfo(info);
+      const info = getAuthErrorInfo(err, 'email');
       setFeedback({ type: 'err', text: info.message });
-      setBusy(false);
+    } finally {
+      setVerifyBusy(false);
     }
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRefreshVerification = async () => {
+    setVerifyBusy(true);
+    setFeedback(null);
+    try {
+      const verified = await refreshProfile();
+      if (verified) {
+        setFeedback({
+          type: 'ok',
+          text: 'تم تأكيد بريدك الإلكتروني بنجاح! أصبحت جميع ميزات الحفظ والمزامنة السحابية مفعّلة لحسابك.',
+        });
+      } else {
+        setFeedback({
+          type: 'err',
+          text: 'لم يتم تأكيد البريد الإلكتروني بعد. افتح رابط التفعيل المرسل إلى بريدك ثم أعد الضغط على «تحقّق الآن».',
+        });
+      }
+    } catch (err) {
+      const info = getAuthErrorInfo(err, 'email');
+      setFeedback({ type: 'err', text: info.message });
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
     setBusy(true);
     setFeedback(null);
     setAuthErrorInfo(null);
     try {
-      if (mode === 'login') {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-        setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح.' });
-      } else if (mode === 'register') {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        if (name.trim()) {
-          await updateProfile(cred.user, { displayName: name.trim().slice(0, 80) });
-        }
-        await sendEmailVerification(cred.user);
-        setFeedback({
-          type: 'ok',
-          text: 'تم إنشاء الحساب وإرسال رابط تأكيد البريد الإلكتروني. يرجى تأكيد بريدك ثم إعادة تحميل الصفحة.',
-        });
-      } else {
-        await sendPasswordResetEmail(auth, email.trim());
-        setFeedback({ type: 'ok', text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.' });
-      }
-    } catch (err: unknown) {
-      const info = getAuthErrorInfo(err, undefined, 'email');
-      setAuthErrorInfo(info);
+      await signOut(auth);
+      setMode('login');
+      setPassword('');
+      setConfirmPassword('');
+      setFieldErrors({});
+      setFeedback({ type: 'ok', text: 'تم تسجيل الخروج من حسابك بنجاح.' });
+    } catch (err) {
+      const info = getAuthErrorInfo(err, 'email');
       setFeedback({ type: 'err', text: info.message });
     } finally {
       setBusy(false);
@@ -163,9 +336,12 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
         guardianEmail: editGuardianEmail,
         guardianConsent: editConsent,
       });
-      setFeedback({ type: 'ok', text: 'تم حفظ إعدادات ملفك الشخصي ومزامنتها في قاعدة البيانات.' });
+      setFeedback({ type: 'ok', text: 'تم حفظ إعدادات ملفك الشخصي ومزامنتها بأمان.' });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'تعذر حفظ الملف الشخصي.' });
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر حفظ إعدادات الملف الشخصي.',
+      });
     } finally {
       setBusy(false);
     }
@@ -176,214 +352,369 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     setFeedback(null);
     try {
       await deleteAllUserData();
+      let authDeleted = false;
       try {
         await auth.currentUser?.delete();
-      } catch {
+        authDeleted = true;
+      } catch (deleteErr) {
+        const info = getAuthErrorInfo(deleteErr, 'email');
         await signOut(auth);
+        setConfirmDelete(false);
+        setFeedback({
+          type: 'ok',
+          text:
+            info.code === 'auth/requires-recent-login'
+              ? 'تم حذف بياناتك الشخصية من قاعدة البيانات وتسجيل الخروج. لإزالة بيانات الدخول نفسها نهائيًا، سجّل الدخول مجددًا ثم أعد تنفيذ الحذف.'
+              : 'تم حذف بياناتك الشخصية من قاعدة البيانات وتسجيل الخروج.',
+        });
+        return;
       }
-      setConfirmDelete(false);
-      setProfileInitialized(false);
-      setFeedback({ type: 'ok', text: 'تم حذف بياناتك الشخصية من Firestore وتسجيل الخروج.' });
+      if (authDeleted) {
+        setConfirmDelete(false);
+        setFeedback({ type: 'ok', text: 'تم حذف حسابك وجميع بياناتك الشخصية نهائيًا.' });
+      }
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'تعذر إتمام الحذف.' });
+      const info = getAuthErrorInfo(err, 'email');
+      setFeedback({ type: 'err', text: info.message });
     } finally {
       setBusy(false);
     }
   };
 
+  const strength = mode === 'register' ? computePasswordStrength(password) : { score: 0, label: '' };
+
   if (!authReady) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center text-sm text-[#5A635E] dark:text-[#9BA8A1]">
-        جاري التحقق من حالة الحساب...
+        <Loader2 className="mx-auto mb-3 h-5 w-5 animate-spin text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+        <span>جاري التحقق من حالة حسابك...</span>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-      <div className="mb-6">
+    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+      <div className="flex flex-col items-start">
         <HifzLogo variant="full" showArabic />
+        <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>حساب محمي · بدون تخزين لكلمات المرور · مزامنة خاصة بكل مستخدم</span>
+        </p>
+        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          {user ? 'حسابي وإعدادات الحفظ' : 'الحساب الشخصي في HIFZ by AMIR'}
+        </h1>
       </div>
-      <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
-        Firebase Authentication · خطة مجانية (Spark) · مشاركة مباشرة مع تطبيق Android
-      </p>
-      <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
-        {user ? 'الملف الشخصي وإعدادات الحساب' : 'مرحبًا بك في HIFZ by AMIR'}
-      </h1>
 
       {feedback && (
         <div
           role={feedback.type === 'err' ? 'alert' : 'status'}
-          className={`mt-6 rounded-xl border px-5 py-3.5 text-sm leading-7 ${
+          className={`mt-6 rounded-xl border px-4 py-3.5 text-sm leading-7 sm:px-5 ${
             feedback.type === 'ok'
               ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
               : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:border-[#D97706]/40 dark:bg-[#241B12] dark:text-[#FCD34D]'
           }`}
         >
           <p>{feedback.text}</p>
-
-          {feedback.type === 'err' && authErrorInfo?.unauthorizedDomain && (
-            <div className="mt-3 rounded-lg border border-[#B45309]/25 bg-white/80 p-3 text-xs text-[#4C5550] dark:border-[#D97706]/30 dark:bg-[#18201D] dark:text-[#CBD4CE]">
-              <p className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                الدومين المطلوب إضافته إلى Firebase Console (مشروع: {FIREBASE_PROJECT_ID}):
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <code
-                  dir="ltr"
-                  className="rounded border border-[#D4CFC3] bg-[#F7F6F2] px-2.5 py-1 font-mono text-xs text-[#1E2421] break-all dark:border-[#2E3B36] dark:bg-[#111614] dark:text-[#EDF1EE]"
-                >
-                  {authErrorInfo.unauthorizedDomain}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyDomain(authErrorInfo.unauthorizedDomain!)}
-                  className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#1B5E4A]/40 px-2.5 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] dark:border-[#4DA88A]/40 dark:text-[#4DA88A] dark:hover:bg-[#192822]"
-                >
-                  {copiedDomain ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>تم النسخ</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>نسخ الدومين</span>
-                    </>
-                  )}
-                </button>
-              </div>
-              <a
-                href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2.5 inline-flex items-center gap-1 font-medium text-[#1B5E4A] underline dark:text-[#4DA88A]"
-              >
-                <span>فتح إعدادات Authorized domains في Firebase Console</span>
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            </div>
-          )}
-
           {feedback.type === 'err' && authErrorInfo?.canOfferRedirectFallback && (
             <button
               type="button"
-              disabled={busy}
+              disabled={googleBusy}
               onClick={() => void handleGoogleRedirectLogin()}
-              className="mt-3 inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
+              className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
             >
-              المتابعة بإعادة التوجيه بحساب Google
+              المتابعة بإعادة التوجيه عبر Google
             </button>
           )}
         </div>
       )}
 
       {!user ? (
-        <div className="mt-8 grid gap-8 md:grid-cols-2">
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-            <h2 className="text-lg font-semibold text-[#1E2421] dark:text-[#EDF1EE]">الدخول السريع بحساب Google</h2>
-            <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-              مفعّل ومجهز مباشرة على نفس مشروع Firebase المجاني دون حفظ أي كلمات مرور في قاعدة البيانات.
-            </p>
+        <div className="mx-auto mt-8 max-w-lg rounded-2xl border border-[#E5E2DA] bg-white p-6 shadow-sm sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F1EFE9] p-1 dark:bg-[#111614]" role="tablist">
             <button
               type="button"
-              disabled={busy}
-              onClick={handleGoogleLogin}
-              className="mt-6 flex min-h-[46px] w-full items-center justify-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+              role="tab"
+              aria-selected={mode === 'login'}
+              onClick={() => switchMode('login')}
+              className={`min-h-[40px] rounded-lg px-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
+                mode === 'login'
+                  ? 'bg-white text-[#1B5E4A] shadow-sm dark:bg-[#222E29] dark:text-[#4DA88A]'
+                  : 'text-[#5A635E] hover:text-[#1E2421] dark:text-[#9BA8A1] dark:hover:text-[#EDF1EE]'
+              }`}
             >
-              المتابعة بحساب Google
+              تسجيل الدخول
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              onClick={() => switchMode('register')}
+              className={`min-h-[40px] rounded-lg px-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
+                mode === 'register'
+                  ? 'bg-white text-[#1B5E4A] shadow-sm dark:bg-[#222E29] dark:text-[#4DA88A]'
+                  : 'text-[#5A635E] hover:text-[#1E2421] dark:text-[#9BA8A1] dark:hover:text-[#EDF1EE]'
+              }`}
+            >
+              إنشاء حساب
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'reset'}
+              onClick={() => switchMode('reset')}
+              className={`min-h-[40px] rounded-lg px-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
+                mode === 'reset'
+                  ? 'bg-white text-[#1B5E4A] shadow-sm dark:bg-[#222E29] dark:text-[#4DA88A]'
+                  : 'text-[#5A635E] hover:text-[#1E2421] dark:text-[#9BA8A1] dark:hover:text-[#EDF1EE]'
+              }`}
+            >
+              استعادة
             </button>
           </div>
 
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex gap-1 rounded-lg bg-[#F1EFE9] p-1 dark:bg-[#111614]">
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className={`flex-1 rounded-md py-1.5 text-xs font-medium cursor-pointer ${
-                  mode === 'login' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
+          <form onSubmit={handleEmailSubmit} noValidate className="mt-6 space-y-4">
+            {mode === 'register' && (
+              <div>
+                <label htmlFor="auth-name" className="block text-xs font-medium text-[#333B37] dark:text-[#CBD4CE]">
+                  الاسم الكامل
+                </label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  autoComplete="name"
+                  maxLength={80}
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
+                  }}
+                  placeholder="مثال: أحمد محمد"
+                  className={`mt-1.5 h-11 w-full rounded-lg border bg-transparent px-3.5 text-sm outline-none transition-colors focus:border-[#1B5E4A] dark:focus:border-[#4DA88A] ${
+                    fieldErrors.name ? 'border-red-500' : 'border-[#D4CFC3] dark:border-[#2E3B36]'
+                  }`}
+                />
+                {fieldErrors.name && (
+                  <p className="mt-1 text-xs text-red-700 dark:text-red-400">{fieldErrors.name}</p>
+                )}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="auth-email" className="block text-xs font-medium text-[#333B37] dark:text-[#CBD4CE]">
+                البريد الإلكتروني
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                dir="ltr"
+                autoComplete="email"
+                inputMode="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+                }}
+                placeholder="name@example.com"
+                className={`mt-1.5 h-11 w-full rounded-lg border bg-transparent px-3.5 text-left text-sm outline-none transition-colors focus:border-[#1B5E4A] dark:focus:border-[#4DA88A] ${
+                  fieldErrors.email ? 'border-red-500' : 'border-[#D4CFC3] dark:border-[#2E3B36]'
                 }`}
-              >
-                دخول
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('register')}
-                className={`flex-1 rounded-md py-1.5 text-xs font-medium cursor-pointer ${
-                  mode === 'register' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
-                }`}
-              >
-                حساب جديد
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('reset')}
-                className={`flex-1 rounded-md py-1.5 text-xs font-medium cursor-pointer ${
-                  mode === 'reset' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
-                }`}
-              >
-                استعادة
-              </button>
+              />
+              {fieldErrors.email && (
+                <p className="mt-1 text-xs text-red-700 dark:text-red-400">{fieldErrors.email}</p>
+              )}
             </div>
 
-            <form onSubmit={handleEmailSubmit} className="mt-5 space-y-4">
-              {mode === 'register' && (
-                <div>
-                  <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">الاسم</label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm dark:border-[#2E3B36]"
-                  />
-                </div>
-              )}
+            {mode !== 'reset' && (
               <div>
-                <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">البريد الإلكتروني</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm dark:border-[#2E3B36]"
-                />
-              </div>
-              {mode !== 'reset' && (
-                <div>
-                  <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">كلمة المرور</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm dark:border-[#2E3B36]"
-                  />
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-[#333B37] dark:text-[#CBD4CE]">
+                    كلمة المرور
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('reset')}
+                      className="text-xs font-medium text-[#9C7A3C] cursor-pointer hover:underline dark:text-[#C5A059]"
+                    >
+                      نسيت كلمة المرور؟
+                    </button>
+                  )}
                 </div>
-              )}
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex min-h-[42px] w-full items-center justify-center rounded-lg border border-[#1B5E4A] px-4 text-sm font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:text-[#4DA88A] dark:hover:bg-[#192822]"
-              >
-                {mode === 'login' ? 'دخول بالبريد' : mode === 'register' ? 'إنشاء حساب' : 'إرسال رابط الاستعادة'}
-              </button>
-              <p className="text-xs leading-6 text-[#6B746F] dark:text-[#86948C]">
-                ملاحظة: الدخول بالبريد وكلمة المرور يتطلب تفعيل موفّر Email/Password مجانًا داخل Firebase Console إن لم يكن مفعّلًا بعد.
+                <div className="relative mt-1.5">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
+                    }}
+                    placeholder={mode === 'register' ? '6 أحرف أو أرقام على الأقل' : '••••••••'}
+                    className={`h-11 w-full rounded-lg border bg-transparent pr-3.5 pl-11 text-left text-sm outline-none transition-colors focus:border-[#1B5E4A] dark:focus:border-[#4DA88A] ${
+                      fieldErrors.password ? 'border-red-500' : 'border-[#D4CFC3] dark:border-[#2E3B36]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                    className="absolute inset-y-0 left-0 flex w-10 items-center justify-center text-[#6B746F] cursor-pointer hover:text-[#1E2421] dark:text-[#86948C] dark:hover:text-[#EDF1EE]"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                  </button>
+                </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-xs text-red-700 dark:text-red-400">{fieldErrors.password}</p>
+                )}
+
+                {mode === 'register' && password.length > 0 && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="flex flex-1 gap-1" aria-hidden="true">
+                      {[1, 2, 3].map((step) => (
+                        <span
+                          key={step}
+                          className={`h-1 flex-1 rounded-full transition-colors ${
+                            strength.score >= step
+                              ? strength.score === 3
+                                ? 'bg-[#1B5E4A] dark:bg-[#4DA88A]'
+                                : strength.score === 2
+                                  ? 'bg-[#9C7A3C] dark:bg-[#C5A059]'
+                                  : 'bg-red-500'
+                              : 'bg-[#E5E2DA] dark:bg-[#28332F]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+                      {strength.label}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label htmlFor="auth-confirm-password" className="block text-xs font-medium text-[#333B37] dark:text-[#CBD4CE]">
+                  تأكيد كلمة المرور
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="auth-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (fieldErrors.confirmPassword) {
+                        setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
+                      }
+                    }}
+                    placeholder="أعد كتابة كلمة المرور"
+                    className={`h-11 w-full rounded-lg border bg-transparent pr-3.5 pl-11 text-left text-sm outline-none transition-colors focus:border-[#1B5E4A] dark:focus:border-[#4DA88A] ${
+                      fieldErrors.confirmPassword ? 'border-red-500' : 'border-[#D4CFC3] dark:border-[#2E3B36]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'إخفاء تأكيد كلمة المرور' : 'إظهار تأكيد كلمة المرور'}
+                    className="absolute inset-y-0 left-0 flex w-10 items-center justify-center text-[#6B746F] cursor-pointer hover:text-[#1E2421] dark:text-[#86948C] dark:hover:text-[#EDF1EE]"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                {fieldErrors.confirmPassword && (
+                  <p className="mt-1 text-xs text-red-700 dark:text-red-400">{fieldErrors.confirmPassword}</p>
+                )}
+              </div>
+            )}
+
+            {mode === 'reset' && (
+              <p className="text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
+                أدخل بريدك الإلكتروني المسجّل وسنرسل لك رابطًا آمنًا لإعادة تعيين كلمة المرور فورًا.
               </p>
-            </form>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy || googleBusy}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            >
+              {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              <span>
+                {mode === 'login'
+                  ? 'تسجيل الدخول'
+                  : mode === 'register'
+                    ? 'إنشاء الحساب'
+                    : 'إرسال رابط الاستعادة'}
+              </span>
+            </button>
+          </form>
+
+          {/* Optional Google Sign-In below divider */}
+          <div className="my-6 flex items-center gap-3">
+            <span className="h-px flex-1 bg-[#E5E2DA] dark:bg-[#28332F]" aria-hidden="true" />
+            <span className="text-xs font-medium text-[#6B746F] dark:text-[#86948C]">أو</span>
+            <span className="h-px flex-1 bg-[#E5E2DA] dark:bg-[#28332F]" aria-hidden="true" />
           </div>
+
+          <button
+            type="button"
+            disabled={busy || googleBusy}
+            onClick={() => void handleGoogleLogin()}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-lg border border-[#D4CFC3] bg-white px-4 text-sm font-medium text-[#1E2421] cursor-pointer transition-colors hover:bg-[#F7F6F2] disabled:opacity-60 dark:border-[#2E3B36] dark:bg-[#141B18] dark:text-[#EDF1EE] dark:hover:bg-[#1E2724]"
+          >
+            {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
+            <span>المتابعة بحساب Google (اختياري)</span>
+          </button>
+
+          <p className="mt-5 text-center text-[11px] leading-6 text-[#6B746F] dark:text-[#86948C]">
+            تبقى جلستك محفوظة تلقائيًا على هذا الجهاز لتسهيل المتابعة دون الحاجة لإعادة الدخول في كل زيارة، ولا يتم تخزين
+            كلمة المرور داخل قاعدة البيانات أبدًا.
+          </p>
         </div>
       ) : (
         <div className="mt-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div>
-              <p className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{user.displayName || user.email}</p>
-              <p className="mt-1 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
-                {user.email} · {user.emailVerified ? 'البريد موثّق' : 'بانتظار توثيق البريد'}
-                {isAdmin ? ' · صلاحية مسؤول' : ''}
-              </p>
+          {/* Account summary card */}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#EEF4F1] font-editorial text-xl font-bold text-[#1B5E4A] dark:bg-[#1D2D27] dark:text-[#4DA88A]">
+                {(profile?.displayName || user.displayName || user.email || 'ح').trim().charAt(0)}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                  {profile?.displayName || user.displayName || user.email}
+                </p>
+                <p className="truncate text-xs text-[#5A635E] dark:text-[#9BA8A1]" dir="ltr">
+                  {user.email}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span
+                    className={`inline-flex items-center gap-1 font-medium ${
+                      user.emailVerified
+                        ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
+                        : 'text-[#9C7A3C] dark:text-[#C5A059]'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{user.emailVerified ? 'البريد موثّق' : 'بانتظار توثيق البريد'}</span>
+                  </span>
+                  {isAdmin && (
+                    <span className="font-medium text-[#9C7A3C] dark:text-[#C5A059]">· صلاحية مسؤول</span>
+                  )}
+                </div>
+              </div>
             </div>
+
             <div className="flex flex-wrap gap-2">
               {isAdmin && (
                 <button
@@ -396,8 +727,9 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
               )}
               <button
                 type="button"
-                onClick={() => signOut(auth)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+                disabled={busy}
+                onClick={() => void handleLogout()}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] disabled:opacity-60 dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>تسجيل الخروج</span>
@@ -405,9 +737,49 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
             </div>
           </div>
 
+          {/* Email Verification prompt when unverified */}
+          {!user.emailVerified && (
+            <section className="rounded-2xl border border-[#9C7A3C]/40 bg-[#FBF6EC] p-5 sm:p-6 dark:border-[#C5A059]/40 dark:bg-[#241E14]">
+              <div className="flex items-start gap-3">
+                <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+                <div className="flex-1">
+                  <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                    تأكيد البريد الإلكتروني لحماية بياناتك
+                  </h2>
+                  <p className="mt-1 text-xs leading-6 text-[#5A635E] dark:text-[#CBD4CE]">
+                    لتفعيل المزامنة السحابية وحفظ تقدمك الخاص بحيث لا يصل إليه أي مستخدم آخر، يرجى فتح رابط التفعيل
+                    المرسل إلى بريدك الإلكتروني ثم الضغط على «تحقّق الآن».
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={verifyBusy}
+                      onClick={() => void handleRefreshVerification()}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63]"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${verifyBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      <span>تحقّق الآن</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={verifyBusy || resendCooldown > 0}
+                      onClick={() => void handleResendVerification()}
+                      className="inline-flex min-h-[38px] items-center rounded-lg border border-[#9C7A3C]/50 bg-white px-4 text-xs font-medium text-[#7D5E26] cursor-pointer hover:bg-[#F5EBD6] disabled:opacity-60 dark:border-[#C5A059]/50 dark:bg-[#18201D] dark:text-[#E5C98A]"
+                    >
+                      {resendCooldown > 0
+                        ? `إعادة الإرسال بعد ${resendCooldown} ث`
+                        : 'إعادة إرسال رابط التفعيل'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Profile customization form */}
           <form
             onSubmit={handleSaveProfile}
-            className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]"
+            className="rounded-2xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]"
           >
             <h2 className="text-lg font-semibold text-[#1E2421] dark:text-[#EDF1EE]">تخصيص الحساب والهدف اليومي</h2>
             <div className="mt-6 grid gap-5 sm:grid-cols-2">
@@ -423,7 +795,9 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">الهدف اليومي (عدد الآيات)</label>
+                <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">
+                  الهدف اليومي (عدد الآيات)
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -465,12 +839,15 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">بريد ولي الأمر (اختياري للأطفال)</label>
+                <label className="block text-xs font-medium text-[#4C5550] dark:text-[#A3B0A9]">
+                  بريد ولي الأمر (اختياري للأطفال)
+                </label>
                 <input
                   type="email"
+                  dir="ltr"
                   value={editGuardianEmail}
                   onChange={(e) => setEditGuardianEmail(e.target.value)}
-                  className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm dark:border-[#2E3B36]"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-left text-sm dark:border-[#2E3B36]"
                 />
               </div>
             </div>
@@ -489,18 +866,23 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
 
             <button
               type="submit"
-              disabled={busy}
-              className="mt-6 inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-6 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+              disabled={busy || !user.emailVerified}
+              className="mt-6 inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-6 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] disabled:opacity-50 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
             >
               حفظ الإعدادات
             </button>
+            {!user.emailVerified && (
+              <p className="mt-2 text-xs text-[#9C7A3C] dark:text-[#C5A059]">
+                يتاح حفظ التعديلات فور تأكيد بريدك الإلكتروني.
+              </p>
+            )}
           </form>
 
           {/* Account deletion */}
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+          <div className="rounded-2xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
             <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">حذف الحساب والبيانات الشخصية</h2>
             <p className="mt-1 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
-              يحذف هذا الإجراء سجلات الحفظ والمراجعة والاختبارات وملف المستخدم من قاعدة البيانات نهائيًا.
+              يحذف هذا الإجراء سجلات الحفظ والمراجعة والاختبارات والمفضلة وملف المستخدم من قاعدة البيانات نهائيًا.
             </p>
             {!confirmDelete ? (
               <button
@@ -516,7 +898,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={handleDeleteAccountAndData}
+                  onClick={() => void handleDeleteAccountAndData()}
                   className="inline-flex min-h-[40px] items-center rounded-lg bg-red-700 px-4 text-xs font-medium text-white cursor-pointer hover:bg-red-800 disabled:opacity-60"
                 >
                   تأكيد الحذف النهائي
