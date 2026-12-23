@@ -22,10 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useAudioPlayer,
+  type PlaybackMode,
+  type SurahRepeatMode,
+} from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
 import {
   VERIFIED_RECITERS,
-  buildEveryAyahUrl,
   buildFullSurahUrl,
   fetchReciterSurahAvailability,
   getReciterByFolder,
@@ -39,7 +43,6 @@ import {
   downloadAndSaveOfflineSurah,
   formatBytesAr,
   getBrowserStorageEstimate,
-  getOfflineSurahBlob,
   listOfflineSurahs,
   offlineSurahKey,
   type OfflineSurahMeta,
@@ -51,9 +54,6 @@ import {
 } from '../lib/quran-loader';
 import { normalizeArabicSearch } from '../lib/tafsir-loader';
 import type { AppRoute } from '../types/navigation';
-
-type PlaybackMode = 'surah' | 'ayah';
-type SurahRepeatMode = 'off' | 'repeat_one' | 'auto_next';
 
 interface RecitersPageProps {
   onNavigate: (route: AppRoute) => void;
@@ -95,6 +95,7 @@ export function RecitersPage({
   onOpenTafsir,
 }: RecitersPageProps) {
   const { user, settings, saveSettings } = useAuth();
+  const player = useAudioPlayer();
 
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
   const [quranError, setQuranError] = useState<string | null>(null);
@@ -129,31 +130,12 @@ export function RecitersPage({
   const [downloadMsg, setDownloadMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
 
-  // Audio player state
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
-  const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('surah');
-  const [surahNumber, setSurahNumber] = useState<number>(1);
+  // Local browse state used only when viewing a reciter different from the currently playing one
+  const [browseMode, setBrowseMode] = useState<PlaybackMode>('surah');
+  const [browseSurahNumber, setBrowseSurahNumber] = useState<number>(1);
+  const [browseRangeStart, setBrowseRangeStart] = useState<number>(1);
+  const [browseRangeEnd, setBrowseRangeEnd] = useState<number>(7);
   const [surahVerified, setSurahVerified] = useState<boolean | null>(null);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [audioLoading, setAudioLoading] = useState<boolean>(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [playingFromOffline, setPlayingFromOffline] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(0);
-  const [volume, setVolume] = useState<number>(1);
-  const [muted, setMuted] = useState<boolean>(false);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
-
-  // Repeat controls
-  const [surahRepeatMode, setSurahRepeatMode] = useState<SurahRepeatMode>('auto_next');
-  const [rangeStart, setRangeStart] = useState<number>(1);
-  const [rangeEnd, setRangeEnd] = useState<number>(7);
-  const [activeAyah, setActiveAyah] = useState<number>(1);
-  const [repeatPerAyah, setRepeatPerAyah] = useState<number>(1);
-  const [repeatRange, setRepeatRange] = useState<boolean>(false);
-  const ayahRepeatCounterRef = useRef<number>(1);
-  const hasLoadedSourceRef = useRef<boolean>(false);
 
   const preferredFolder = settings?.preferredReciter || localPreferredFolder;
 
@@ -170,6 +152,22 @@ export function RecitersPage({
     () => (activeReciterId ? getReciterById(activeReciterId) ?? null : null),
     [activeReciterId],
   );
+
+  const isViewingPlayingReciter = Boolean(
+    activeReciter && player.activeReciter && player.activeReciter.id === activeReciter.id && player.hasActiveTrack,
+  );
+
+  const playbackMode = isViewingPlayingReciter ? player.playbackMode : browseMode;
+  const surahNumber = isViewingPlayingReciter ? player.surahNumber : browseSurahNumber;
+  const activeAyah = isViewingPlayingReciter ? player.activeAyah : browseRangeStart;
+  const rangeStart = isViewingPlayingReciter ? player.rangeStart : browseRangeStart;
+  const rangeEnd = isViewingPlayingReciter ? player.rangeEnd : browseRangeEnd;
+  const isPlaying = isViewingPlayingReciter ? player.isPlaying : false;
+  const audioLoading = isViewingPlayingReciter ? player.audioLoading : false;
+  const audioError = isViewingPlayingReciter ? player.audioError : null;
+  const playingFromOffline = isViewingPlayingReciter ? player.playingFromOffline : false;
+  const currentTime = isViewingPlayingReciter ? player.currentTime : 0;
+  const duration = isViewingPlayingReciter ? player.duration : 0;
 
   // Load verified Quran bundle
   useEffect(() => {
@@ -214,6 +212,8 @@ export function RecitersPage({
     [offlineList],
   );
 
+  const { registerReciterAvailability } = player;
+
   // Verify live surah availability for selected reciter
   useEffect(() => {
     if (!activeReciter) {
@@ -228,6 +228,7 @@ export function RecitersPage({
       .then((res) => {
         if (!active) return;
         setAvailability(res);
+        registerReciterAvailability(activeReciter.id, res.availableSurahs);
       })
       .catch((err) => {
         if (!active) return;
@@ -244,7 +245,7 @@ export function RecitersPage({
     return () => {
       active = false;
     };
-  }, [activeReciter]);
+  }, [activeReciter, registerReciterAvailability]);
 
   const currentSurah = useMemo(
     () => quran?.bundle.surahs.find((s) => s.number === surahNumber) ?? null,
@@ -268,46 +269,10 @@ export function RecitersPage({
     };
   }, [quran, currentSurah]);
 
-  const revokeObjectUrl = () => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-  };
-
-  const stopPlayback = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-      audioRef.current.load();
-    }
-    revokeObjectUrl();
-    hasLoadedSourceRef.current = false;
-    setIsPlaying(false);
-    setAudioLoading(false);
-    setPlayingFromOffline(false);
-    setCurrentTime(0);
-    setDuration(0);
-  }, []);
-
+  // Cancel only pending downloads on unmount; keep audio playing globally across pages
   useEffect(() => () => {
     downloadAbortRef.current?.abort();
-    stopPlayback();
-  }, [stopPlayback]);
-
-  // Apply volume, mute, playbackRate
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = muted ? 0 : volume;
-      audioRef.current.muted = muted;
-    }
-  }, [volume, muted]);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = playbackRate;
-    }
-  }, [playbackRate]);
+  }, []);
 
   const isSurahAvailable = useCallback(
     (sNum: number): boolean => {
@@ -321,112 +286,76 @@ export function RecitersPage({
 
   const playFullSurah = useCallback(
     async (sNum: number) => {
-      if (!activeReciter || !audioRef.current) return;
+      if (!activeReciter) return;
       if (!isSurahAvailable(sNum)) {
-        setAudioError('هذه السورة غير مؤكدة التوفر لهذا القارئ حاليًا.');
         return;
       }
-      setAudioError(null);
-      setAudioLoading(true);
-      setSurahNumber(sNum);
-      setPlaybackMode('surah');
-      revokeObjectUrl();
-
-      try {
-        const offlineBlob = await getOfflineSurahBlob(activeReciter.id, sNum);
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        if (offlineBlob) {
-          const url = URL.createObjectURL(offlineBlob);
-          objectUrlRef.current = url;
-          audio.src = url;
-          setPlayingFromOffline(true);
-        } else {
-          audio.src = buildFullSurahUrl(activeReciter, sNum);
-          setPlayingFromOffline(false);
-        }
-        audio.playbackRate = playbackRate;
-        audio.volume = muted ? 0 : volume;
-        hasLoadedSourceRef.current = true;
-        await audio.play();
-        setIsPlaying(true);
-      } catch {
-        setIsPlaying(false);
-        setAudioError('تعذر تشغيل التلاوة. تحقق من الاتصال بالإنترنت أو جرّب تشغيل سورة منزّلة محليًا.');
-      } finally {
-        setAudioLoading(false);
-      }
+      const meta = quran?.bundle.surahs.find((s) => s.number === sNum);
+      await player.playFullSurah(activeReciter, sNum, {
+        surahName: meta?.name,
+        availableSurahs: availability?.availableSurahs,
+      });
     },
-    [activeReciter, isSurahAvailable, muted, playbackRate, volume],
+    [activeReciter, availability?.availableSurahs, isSurahAvailable, player, quran],
   );
 
   const playAyahNumber = useCallback(
-    async (sNum: number, aNum: number) => {
-      if (!activeReciter || !audioRef.current) return;
-      setAudioError(null);
-      setAudioLoading(true);
-      setSurahNumber(sNum);
-      setActiveAyah(aNum);
-      setPlaybackMode('ayah');
-      setPlayingFromOffline(false);
-      revokeObjectUrl();
-
-      try {
-        const audio = audioRef.current;
-        audio.src = buildEveryAyahUrl(activeReciter.folder, sNum, aNum);
-        audio.playbackRate = playbackRate;
-        audio.volume = muted ? 0 : volume;
-        hasLoadedSourceRef.current = true;
-        await audio.play();
-        setIsPlaying(true);
-      } catch {
-        setIsPlaying(false);
-        setAudioError('تعذر تشغيل الآية من EveryAyah.com. تحقق من الاتصال بالإنترنت.');
-      } finally {
-        setAudioLoading(false);
-      }
+    async (sNum: number, aNum: number, nextRange?: { start: number; end: number }) => {
+      if (!activeReciter) return;
+      const meta = quran?.bundle.surahs.find((s) => s.number === sNum);
+      await player.playAyah(activeReciter, sNum, aNum, {
+        surahName: meta?.name,
+        rangeStart: nextRange?.start,
+        rangeEnd: nextRange?.end,
+      });
     },
-    [activeReciter, muted, playbackRate, volume],
+    [activeReciter, player, quran],
   );
 
   const handleTogglePlayPause = useCallback(async () => {
-    const audio = audioRef.current;
-    if (!audio || !activeReciter) return;
-    if (isPlaying) {
-      audio.pause();
-      setIsPlaying(false);
+    if (!activeReciter) return;
+    if (isViewingPlayingReciter) {
+      await player.togglePlayPause(activeReciter, surahNumber);
       return;
     }
-    if (hasLoadedSourceRef.current && audio.src) {
-      try {
-        await audio.play();
-        setIsPlaying(true);
-      } catch {
-        setAudioError('تعذر استكمال التشغيل.');
-      }
-    } else if (playbackMode === 'ayah') {
-      ayahRepeatCounterRef.current = 1;
-      await playAyahNumber(surahNumber, activeAyah);
+    if (browseMode === 'ayah') {
+      await playAyahNumber(browseSurahNumber, browseRangeStart, {
+        start: browseRangeStart,
+        end: browseRangeEnd,
+      });
     } else {
-      await playFullSurah(surahNumber);
+      await playFullSurah(browseSurahNumber);
     }
-  }, [activeAyah, activeReciter, isPlaying, playAyahNumber, playFullSurah, playbackMode, surahNumber]);
+  }, [
+    activeReciter,
+    browseMode,
+    browseRangeEnd,
+    browseRangeStart,
+    browseSurahNumber,
+    isViewingPlayingReciter,
+    playAyahNumber,
+    playFullSurah,
+    player,
+    surahNumber,
+  ]);
 
   const handleStepSurah = useCallback(
     (delta: 1 | -1) => {
       if (!quran || !activeReciter) return;
-      let candidate = surahNumber + delta;
+      if (isViewingPlayingReciter) {
+        player.stepSurah(delta);
+        return;
+      }
+      let candidate = browseSurahNumber + delta;
       while (candidate >= 1 && candidate <= 114) {
-        if (playbackMode === 'ayah' || isSurahAvailable(candidate)) {
+        if (browseMode === 'ayah' || isSurahAvailable(candidate)) {
           const target = quran.bundle.surahs.find((s) => s.number === candidate);
-          setSurahNumber(candidate);
-          setRangeStart(1);
-          setRangeEnd(Math.min(target?.numberOfAyahs ?? 7, 7));
-          setActiveAyah(1);
-          ayahRepeatCounterRef.current = 1;
-          if (playbackMode === 'ayah') {
-            void playAyahNumber(candidate, 1);
+          const nextEnd = Math.min(target?.numberOfAyahs ?? 7, 7);
+          setBrowseSurahNumber(candidate);
+          setBrowseRangeStart(1);
+          setBrowseRangeEnd(nextEnd);
+          if (browseMode === 'ayah') {
+            void playAyahNumber(candidate, 1, { start: 1, end: nextEnd });
           } else {
             void playFullSurah(candidate);
           }
@@ -435,78 +364,18 @@ export function RecitersPage({
         candidate += delta;
       }
     },
-    [activeReciter, isSurahAvailable, playAyahNumber, playFullSurah, playbackMode, quran, surahNumber],
+    [
+      activeReciter,
+      browseMode,
+      browseSurahNumber,
+      isSurahAvailable,
+      isViewingPlayingReciter,
+      playAyahNumber,
+      playFullSurah,
+      player,
+      quran,
+    ],
   );
-
-  const handleAudioEnded = useCallback(() => {
-    if (playbackMode === 'surah') {
-      if (surahRepeatMode === 'repeat_one') {
-        void playFullSurah(surahNumber);
-      } else if (surahRepeatMode === 'auto_next' && surahNumber < 114) {
-        handleStepSurah(1);
-      } else {
-        setIsPlaying(false);
-      }
-      return;
-    }
-
-    // Verse-by-verse mode
-    if (ayahRepeatCounterRef.current < repeatPerAyah) {
-      ayahRepeatCounterRef.current += 1;
-      void playAyahNumber(surahNumber, activeAyah);
-      return;
-    }
-    ayahRepeatCounterRef.current = 1;
-    if (activeAyah < rangeEnd) {
-      void playAyahNumber(surahNumber, activeAyah + 1);
-    } else if (repeatRange) {
-      void playAyahNumber(surahNumber, rangeStart);
-    } else {
-      setIsPlaying(false);
-    }
-  }, [
-    activeAyah,
-    handleStepSurah,
-    playAyahNumber,
-    playFullSurah,
-    playbackMode,
-    rangeEnd,
-    rangeStart,
-    repeatPerAyah,
-    repeatRange,
-    surahNumber,
-    surahRepeatMode,
-  ]);
-
-  // Media Session API for lock-screen / background playback controls where supported
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !activeReciter || !currentSurah) {
-      return;
-    }
-    const ms = navigator.mediaSession;
-    try {
-      ms.metadata = new MediaMetadata({
-        title:
-          playbackMode === 'ayah'
-            ? `${currentSurah.name} — الآية ${activeAyah}`
-            : currentSurah.name,
-        artist: activeReciter.nameAr,
-        album: `HIFZ by AMIR · ${activeReciter.narrationAr}`,
-      });
-      ms.setActionHandler('play', () => void handleTogglePlayPause());
-      ms.setActionHandler('pause', () => void handleTogglePlayPause());
-      ms.setActionHandler('previoustrack', () => handleStepSurah(-1));
-      ms.setActionHandler('nexttrack', () => handleStepSurah(1));
-      ms.setActionHandler('seekto', (details) => {
-        if (audioRef.current && typeof details.seekTime === 'number') {
-          audioRef.current.currentTime = details.seekTime;
-          setCurrentTime(details.seekTime);
-        }
-      });
-    } catch {
-      // Ignore browsers that restrict Media Session actions
-    }
-  }, [activeAyah, activeReciter, currentSurah, handleStepSurah, handleTogglePlayPause, playbackMode]);
 
   const handleSetPreferredReciter = async (reciter: ReciterSpec) => {
     setSavingPref(true);
@@ -607,7 +476,7 @@ export function RecitersPage({
   };
 
   const openReciterPage = (id: string) => {
-    stopPlayback();
+    // Keep current recitation playing smoothly while browsing another reciter
     setActiveReciterId(id);
     setSurahSearch('');
     setPrefMsg(null);
@@ -616,7 +485,7 @@ export function RecitersPage({
   };
 
   const backToDirectory = () => {
-    stopPlayback();
+    // Keep current recitation playing smoothly in the mini player bar
     setActiveReciterId(null);
     setPrefMsg(null);
     setDownloadMsg(null);
@@ -652,19 +521,7 @@ export function RecitersPage({
     [activeReciter, offlineList],
   );
 
-  // Shared audio element mounted once
-  const audioEl = (
-    <audio
-      ref={audioRef}
-      preload="none"
-      onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-      onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-      onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
-      onEnded={handleAudioEnded}
-      onPause={() => setIsPlaying(false)}
-      onPlay={() => setIsPlaying(true)}
-    />
-  );
+
 
   if (quranError) {
     return (
@@ -686,7 +543,6 @@ export function RecitersPage({
   if (!activeReciter) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
-        {audioEl}
 
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
           <div className="max-w-3xl">
@@ -850,7 +706,6 @@ export function RecitersPage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
-      {audioEl}
 
       {/* Top back bar & Reciter header */}
       <button
@@ -956,8 +811,12 @@ export function RecitersPage({
             <button
               type="button"
               onClick={() => {
-                stopPlayback();
-                setPlaybackMode('surah');
+                if (isViewingPlayingReciter) {
+                  player.stopPlaybackKeepingReciter();
+                  player.setPlaybackMode('surah');
+                } else {
+                  setBrowseMode('surah');
+                }
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playbackMode === 'surah'
@@ -970,9 +829,12 @@ export function RecitersPage({
             <button
               type="button"
               onClick={() => {
-                stopPlayback();
-                setPlaybackMode('ayah');
-                setActiveAyah(rangeStart);
+                if (isViewingPlayingReciter) {
+                  player.stopPlaybackKeepingReciter();
+                  player.setPlaybackMode('ayah');
+                } else {
+                  setBrowseMode('ayah');
+                }
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playbackMode === 'ayah'
@@ -994,9 +856,8 @@ export function RecitersPage({
             step={0.5}
             value={Math.min(currentTime, duration || 100)}
             onChange={(e) => {
-              const t = Number(e.target.value);
-              if (audioRef.current) audioRef.current.currentTime = t;
-              setCurrentTime(t);
+              if (!isViewingPlayingReciter) return;
+              player.seekTo(Number(e.target.value));
             }}
             aria-label="موضع التشغيل"
             className="w-full accent-[#1B5E4A] dark:accent-[#4DA88A] cursor-pointer"
@@ -1058,11 +919,11 @@ export function RecitersPage({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
+                onClick={() => player.setMuted((m) => !m)}
+                aria-label={player.muted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
                 className="flex h-8 w-8 items-center justify-center rounded border border-[#D4CFC3] cursor-pointer dark:border-[#2E3B36]"
               >
-                {muted || volume === 0 ? (
+                {player.muted || player.volume === 0 ? (
                   <VolumeX className="h-4 w-4 text-[#5A635E]" aria-hidden="true" />
                 ) : (
                   <Volume2 className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
@@ -1073,11 +934,11 @@ export function RecitersPage({
                 min={0}
                 max={1}
                 step={0.05}
-                value={muted ? 0 : volume}
+                value={player.muted ? 0 : player.volume}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setVolume(v);
-                  if (v > 0 && muted) setMuted(false);
+                  player.setVolume(v);
+                  if (v > 0 && player.muted) player.setMuted(false);
                 }}
                 aria-label="مستوى الصوت"
                 className="w-24 accent-[#1B5E4A] dark:accent-[#4DA88A] cursor-pointer"
@@ -1088,8 +949,8 @@ export function RecitersPage({
             <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
               <span>السرعة</span>
               <select
-                value={playbackRate}
-                onChange={(e) => setPlaybackRate(Number(e.target.value))}
+                value={player.playbackRate}
+                onChange={(e) => player.setPlaybackRate(Number(e.target.value))}
                 className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
               >
                 {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => (
@@ -1105,8 +966,8 @@ export function RecitersPage({
               <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
                 <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
                 <select
-                  value={surahRepeatMode}
-                  onChange={(e) => setSurahRepeatMode(e.target.value as SurahRepeatMode)}
+                  value={player.surahRepeatMode}
+                  onChange={(e) => player.setSurahRepeatMode(e.target.value as SurahRepeatMode)}
                   className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
                 >
                   <option value="off">بدون تكرار</option>
@@ -1119,8 +980,8 @@ export function RecitersPage({
                 <label className="inline-flex items-center gap-1">
                   <span>تكرار الآية</span>
                   <select
-                    value={repeatPerAyah}
-                    onChange={(e) => setRepeatPerAyah(Number(e.target.value))}
+                    value={player.repeatPerAyah}
+                    onChange={(e) => player.setRepeatPerAyah(Number(e.target.value))}
                     className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
                   >
                     {[1, 2, 3, 5, 7, 10].map((n) => (
@@ -1133,9 +994,9 @@ export function RecitersPage({
 
                 <button
                   type="button"
-                  onClick={() => setRepeatRange((v) => !v)}
+                  onClick={() => player.setRepeatRange((v) => !v)}
                   className={`inline-flex h-8 items-center gap-1 rounded border px-2.5 text-xs font-medium cursor-pointer ${
-                    repeatRange
+                    player.repeatRange
                       ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]'
                       : 'border-[#D4CFC3] dark:border-[#2E3B36]'
                   }`}
@@ -1174,7 +1035,7 @@ export function RecitersPage({
           </div>
 
           <span className="text-[11px] text-[#6B746F] dark:text-[#86948C]">
-            يدعم التحكم من شاشة القفل (Media Session API) حسب دعم المتصفح والجهاز.
+            تستمر التلاوة عند التنقل داخل التطبيق وفي الخلفية أو شاشة القفل حسب دعم المتصفح والجهاز.
           </span>
         </div>
 
@@ -1266,13 +1127,12 @@ export function RecitersPage({
                       type="button"
                       disabled={!avail && playbackMode === 'surah'}
                       onClick={() => {
-                        setSurahNumber(s.number);
-                        setRangeStart(1);
-                        setRangeEnd(Math.min(s.numberOfAyahs, 7));
-                        setActiveAyah(1);
-                        ayahRepeatCounterRef.current = 1;
+                        const nextEnd = Math.min(s.numberOfAyahs, 7);
+                        setBrowseSurahNumber(s.number);
+                        setBrowseRangeStart(1);
+                        setBrowseRangeEnd(nextEnd);
                         if (playbackMode === 'ayah') {
-                          void playAyahNumber(s.number, 1);
+                          void playAyahNumber(s.number, 1, { start: 1, end: nextEnd });
                         } else {
                           void playFullSurah(s.number);
                         }
@@ -1345,8 +1205,13 @@ export function RecitersPage({
                       value={rangeStart}
                       onChange={(e) => {
                         const v = Math.max(1, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || 1));
-                        setRangeStart(v);
-                        if (rangeEnd < v) setRangeEnd(v);
+                        if (isViewingPlayingReciter) {
+                          player.setRangeStart(v);
+                          if (rangeEnd < v) player.setRangeEnd(v);
+                        } else {
+                          setBrowseRangeStart(v);
+                          if (rangeEnd < v) setBrowseRangeEnd(v);
+                        }
                       }}
                       className="h-8 w-16 rounded border border-[#D4CFC3] bg-transparent px-2 tabular-nums dark:border-[#2E3B36]"
                     />
@@ -1358,9 +1223,14 @@ export function RecitersPage({
                       min={rangeStart}
                       max={currentSurah.numberOfAyahs}
                       value={rangeEnd}
-                      onChange={(e) =>
-                        setRangeEnd(Math.max(rangeStart, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || rangeStart)))
-                      }
+                      onChange={(e) => {
+                        const v = Math.max(rangeStart, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || rangeStart));
+                        if (isViewingPlayingReciter) {
+                          player.setRangeEnd(v);
+                        } else {
+                          setBrowseRangeEnd(v);
+                        }
+                      }}
                       className="h-8 w-16 rounded border border-[#D4CFC3] bg-transparent px-2 tabular-nums dark:border-[#2E3B36]"
                     />
                   </label>
@@ -1381,8 +1251,10 @@ export function RecitersPage({
                         key={ayah.number}
                         type="button"
                         onClick={() => {
-                          ayahRepeatCounterRef.current = 1;
-                          void playAyahNumber(currentSurah.number, ayah.number);
+                          void playAyahNumber(currentSurah.number, ayah.number, {
+                            start: rangeStart,
+                            end: rangeEnd,
+                          });
                         }}
                         className={`w-full rounded-lg border px-4 py-3.5 text-right transition-colors cursor-pointer ${
                           playingThis || activeAyah === ayah.number

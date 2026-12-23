@@ -4,6 +4,8 @@ import { OfflineBanner, PWAUpdateNotice } from './components/common/PWAStatusWid
 import { SplashScreen } from './components/common/SplashScreen';
 import { Footer } from './components/layout/Footer';
 import { Header } from './components/layout/Header';
+import { MiniAudioPlayer, shouldShowMiniPlayer } from './components/layout/MiniAudioPlayer';
+import { AudioPlayerProvider, useAudioPlayer } from './context/AudioPlayerContext';
 import { AuthProvider } from './context/AuthContext';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
@@ -74,6 +76,13 @@ function HifzShell() {
   const [reciterRouteId, setReciterRouteId] = useState<string | null>(initialLoc.reciterId);
   const [isDark, setIsDark] = useState<boolean>(getInitialTheme);
   const [quranTarget, setQuranTarget] = useState<{ surah: number; ayah: number } | null>(null);
+  const { hasActiveTrack, activeReciter } = useAudioPlayer();
+  const showMiniPlayer = shouldShowMiniPlayer(
+    hasActiveTrack,
+    activeReciter?.id ?? null,
+    route,
+    reciterRouteId,
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -194,7 +203,11 @@ function HifzShell() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F6F2] text-[#1E2421] transition-colors duration-200 dark:bg-[#111614] dark:text-[#EDF1EE]">
+    <div
+      className={`flex min-h-screen flex-col bg-[#F7F6F2] text-[#1E2421] transition-colors duration-200 dark:bg-[#111614] dark:text-[#EDF1EE] ${
+        showMiniPlayer ? 'pb-24' : ''
+      }`}
+    >
       <SplashScreen />
       <Header
         currentRoute={route}
@@ -204,8 +217,13 @@ function HifzShell() {
       />
       <main className="flex-1">{renderPage()}</main>
       <Footer onNavigate={navigate} />
-      <OfflineBanner />
-      <PWAUpdateNotice />
+      <MiniAudioPlayer
+        currentRoute={route}
+        currentReciterId={reciterRouteId}
+        onOpenReciter={(id) => selectReciterRoute(id)}
+      />
+      <OfflineBanner hasBottomPlayer={showMiniPlayer} />
+      <PWAUpdateNotice hasBottomPlayer={showMiniPlayer} />
     </div>
   );
 }
@@ -214,7 +232,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <HifzShell />
+        <AudioPlayerProvider>
+          <HifzShell />
+        </AudioPlayerProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

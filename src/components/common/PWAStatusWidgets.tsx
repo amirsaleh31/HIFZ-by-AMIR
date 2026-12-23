@@ -150,14 +150,14 @@ export function PWAInstallButton({
 /**
  * Calm non-intrusive offline connectivity badge.
  */
-export function OfflineBanner() {
+export function OfflineBanner({ hasBottomPlayer = false }: { hasBottomPlayer?: boolean }) {
   const isOnline = useOnlineStatus();
   if (isOnline) return null;
 
   return (
     <div
       role="status"
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-xl border border-amber-300 bg-[#FAF4E8] px-4 py-2.5 text-xs font-medium text-[#7D5E24] shadow-md dark:border-amber-800/60 dark:bg-[#282217] dark:text-[#E5C98A]"
+      className={`fixed ${hasBottomPlayer ? 'bottom-24' : 'bottom-4'} right-4 z-40 flex items-center gap-2 rounded-xl border border-amber-300 bg-[#FAF4E8] px-4 py-2.5 text-xs font-medium text-[#7D5E24] shadow-md transition-[bottom] duration-200 dark:border-amber-800/60 dark:bg-[#282217] dark:text-[#E5C98A]`}
     >
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>وضع عدم الاتصال — المصحف والصفحات والتلاوات المنزّلة متاحة محليًا.</span>
@@ -168,7 +168,7 @@ export function OfflineBanner() {
 /**
  * Registers the Workbox service worker and shows a friendly update button when a new release arrives.
  */
-export function PWAUpdateNotice() {
+export function PWAUpdateNotice({ hasBottomPlayer = false }: { hasBottomPlayer?: boolean }) {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [updateFn, setUpdateFn] = useState<(() => Promise<void>) | null>(null);
 
@@ -190,7 +190,7 @@ export function PWAUpdateNotice() {
   return (
     <div
       role="alert"
-      className="fixed bottom-4 left-4 z-40 flex items-center gap-3 rounded-xl border border-[#1B5E4A]/30 bg-white px-4 py-3 text-xs shadow-lg dark:border-[#4DA88A]/40 dark:bg-[#18201D]"
+      className={`fixed ${hasBottomPlayer ? 'bottom-24' : 'bottom-4'} left-4 z-40 flex items-center gap-3 rounded-xl border border-[#1B5E4A]/30 bg-white px-4 py-3 text-xs shadow-lg transition-[bottom] duration-200 dark:border-[#4DA88A]/40 dark:bg-[#18201D]`}
     >
       <span className="text-[#1E2421] dark:text-[#EDF1EE]">تحديث جديد متاح لتطبيق HIFZ by AMIR.</span>
       <button

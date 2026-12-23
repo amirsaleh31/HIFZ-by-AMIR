@@ -33,7 +33,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E5E2DA] bg-[#F7F6F2]/95 backdrop-blur-sm dark:border-[#28332F] dark:bg-[#111614]/95">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 lg:gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 sm:gap-4 lg:gap-8 px-3 sm:px-6 lg:px-8">
         {/* Zone 1: Single-line brand mark */}
         <button
           type="button"
@@ -72,13 +72,13 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
         </nav>
 
         {/* Zone 3: Theme toggle & primary account action */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
             title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -86,7 +86,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
           <button
             type="button"
             onClick={() => handleNav('auth')}
-            className="hidden sm:inline-flex h-10 items-center justify-center rounded-lg bg-[#1B5E4A] px-4 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            className="inline-flex h-9 sm:h-10 items-center justify-center rounded-lg bg-[#1B5E4A] px-3 sm:px-4 text-xs sm:text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
           >
             الحساب
           </button>
@@ -96,7 +96,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
             aria-expanded={mobileOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#1E2421] cursor-pointer md:hidden dark:border-[#28332F] dark:text-[#EDF1EE]"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#1E2421] cursor-pointer md:hidden dark:border-[#28332F] dark:text-[#EDF1EE]"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
