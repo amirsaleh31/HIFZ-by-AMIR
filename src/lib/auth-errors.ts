@@ -71,6 +71,8 @@ export function getAuthErrorInfo(
       };
 
     case 'auth/operation-not-allowed':
+    case 'auth/password-login-disabled':
+    case 'auth/admin-restricted-operation':
       return {
         code,
         message:

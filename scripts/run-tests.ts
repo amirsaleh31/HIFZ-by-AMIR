@@ -244,6 +244,14 @@ assert.ok(!unauthErr.message.startsWith('Firebase: Error'));
 const disabledEmailErr = getAuthErrorInfo({ code: 'auth/operation-not-allowed' }, 'email');
 assert.ok(!disabledEmailErr.message.includes('Firebase Console'));
 
+const passwordDisabledErr = getAuthErrorInfo({ code: 'auth/password-login-disabled' }, 'email');
+assert.equal(passwordDisabledErr.code, 'auth/password-login-disabled');
+assert.ok(!passwordDisabledErr.message.includes('Firebase Console'));
+
+const adminRestrictedErr = getAuthErrorInfo({ code: 'auth/admin-restricted-operation' }, 'email');
+assert.equal(adminRestrictedErr.code, 'auth/admin-restricted-operation');
+assert.ok(!adminRestrictedErr.message.includes('Firebase Console'));
+
 const popupBlockedErr = getAuthErrorInfo({ code: 'auth/popup-blocked' }, 'google');
 assert.equal(popupBlockedErr.canOfferRedirectFallback, true);
 assert.ok(popupBlockedErr.message.includes('حظر'));

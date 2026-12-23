@@ -7,12 +7,16 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 600 },
+        "authProvider": { "type": "string", "enum": ["password", "google.com", "other"] },
         "ageGroup": { "type": "string", "enum": ["kids", "adults"] },
         "role": { "type": "string", "enum": ["user", "parent"] },
         "dailyAyahGoal": { "type": "integer" },
         "reminderTime": { "type": "string", "maxLength": 10 },
         "guardianEmail": { "type": "string", "maxLength": 160 },
         "guardianConsent": { "type": "boolean" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

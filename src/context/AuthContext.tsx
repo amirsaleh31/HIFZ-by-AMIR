@@ -12,7 +12,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ADMIN_EMAIL, auth, db, sendEmailVerification, testConnection } from '../lib/firebase';
 import {
   OperationType,
@@ -20,15 +20,45 @@ import {
   isOfflineOrUnavailableError,
 } from '../lib/firestore-errors';
 
+export type AuthProviderKind = 'password' | 'google.com' | 'other';
+
 export interface UserProfileDoc {
   uid: string;
   displayName: string;
+  email?: string;
+  photoURL?: string;
+  authProvider?: AuthProviderKind;
   ageGroup: 'kids' | 'adults';
   role: 'user' | 'parent';
   dailyAyahGoal: number;
   reminderTime?: string;
   guardianEmail?: string;
   guardianConsent: boolean;
+  createdAtIso?: string;
+  lastLoginAtIso?: string;
+}
+
+function resolveAuthProvider(u: User): AuthProviderKind {
+  const ids = u.providerData?.map((p) => p.providerId) || [];
+  if (ids.includes('google.com')) return 'google.com';
+  if (ids.includes('password')) return 'password';
+  return 'other';
+}
+
+function toIsoDateString(raw: unknown): string | undefined {
+  if (!raw) return undefined;
+  if (typeof raw === 'object' && raw !== null && 'toDate' in raw && typeof (raw as { toDate?: unknown }).toDate === 'function') {
+    const dt = (raw as { toDate: () => Date }).toDate();
+    return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString();
+  }
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? undefined : raw.toISOString();
+  }
+  if (typeof raw === 'string') {
+    const dt = new Date(raw);
+    return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString();
+  }
+  return undefined;
 }
 
 export interface UserSettingsDoc {
@@ -72,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfileDoc | null>(null);
   const [settings, setSettings] = useState<UserSettingsDoc | null>(null);
   const [dbOffline, setDbOffline] = useState(false);
+  const lastLoginSyncedUidRef = useRef<string | null>(null);
 
   const isAdmin = Boolean(user && user.email === ADMIN_EMAIL && user.emailVerified);
 
@@ -82,43 +113,106 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadUserDocs = useCallback(async (u: User) => {
+    const providerKind = resolveAuthProvider(u);
+    const cleanEmail = (u.email || '').trim().slice(0, 160);
+    const cleanPhoto = (u.photoURL || '').trim().slice(0, 600);
+    const creationFallbackIso = u.metadata?.creationTime ? toIsoDateString(u.metadata.creationTime) : undefined;
+    const signInFallbackIso = u.metadata?.lastSignInTime ? toIsoDateString(u.metadata.lastSignInTime) : undefined;
+
     try {
       const profileRef = doc(db, 'users', u.uid);
       const profileSnap = await getDoc(profileRef);
       if (profileSnap.exists()) {
         const d = profileSnap.data();
+        const storedProvider: AuthProviderKind =
+          d.authProvider === 'google.com' || d.authProvider === 'password' || d.authProvider === 'other'
+            ? d.authProvider
+            : providerKind;
+
+        let syncedLastLoginIso = toIsoDateString(d.lastLoginAt) || signInFallbackIso;
+        if (u.emailVerified && lastLoginSyncedUidRef.current !== u.uid) {
+          lastLoginSyncedUidRef.current = u.uid;
+          try {
+            await updateDoc(profileRef, {
+              email: cleanEmail,
+              photoURL: cleanPhoto,
+              authProvider: storedProvider,
+              lastLoginAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            syncedLastLoginIso = new Date().toISOString();
+          } catch (syncErr) {
+            if (isOfflineOrUnavailableError(syncErr)) {
+              setDbOffline(true);
+            } else {
+              console.warn('Could not sync lastLoginAt metadata:', syncErr);
+            }
+          }
+        }
+
         setProfile({
           uid: u.uid,
           displayName: String(d.displayName || u.displayName || 'متعلم'),
+          email: typeof d.email === 'string' && d.email ? d.email : cleanEmail,
+          photoURL: typeof d.photoURL === 'string' && d.photoURL ? d.photoURL : cleanPhoto,
+          authProvider: storedProvider,
           ageGroup: d.ageGroup === 'kids' ? 'kids' : 'adults',
           role: d.role === 'parent' ? 'parent' : 'user',
           dailyAyahGoal: Number(d.dailyAyahGoal || 5),
           reminderTime: typeof d.reminderTime === 'string' ? d.reminderTime : '',
           guardianEmail: typeof d.guardianEmail === 'string' ? d.guardianEmail : '',
           guardianConsent: Boolean(d.guardianConsent),
+          createdAtIso: toIsoDateString(d.createdAt) || creationFallbackIso,
+          lastLoginAtIso: syncedLastLoginIso,
         });
       } else if (u.emailVerified) {
+        const nowIso = new Date().toISOString();
         const initial: UserProfileDoc = {
           uid: u.uid,
           displayName: (u.displayName || u.email?.split('@')[0] || 'متعلم').slice(0, 80),
+          email: cleanEmail,
+          photoURL: cleanPhoto,
+          authProvider: providerKind,
           ageGroup: 'adults',
           role: 'user',
           dailyAyahGoal: 5,
           reminderTime: '06:00',
           guardianConsent: false,
+          createdAtIso: creationFallbackIso || nowIso,
+          lastLoginAtIso: nowIso,
         };
         await setDoc(profileRef, {
           uid: initial.uid,
           displayName: initial.displayName,
+          email: cleanEmail,
+          photoURL: cleanPhoto,
+          authProvider: providerKind,
           ageGroup: initial.ageGroup,
           role: initial.role,
           dailyAyahGoal: initial.dailyAyahGoal,
           reminderTime: initial.reminderTime,
           guardianConsent: initial.guardianConsent,
+          lastLoginAt: serverTimestamp(),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        lastLoginSyncedUidRef.current = u.uid;
         setProfile(initial);
+      } else {
+        setProfile({
+          uid: u.uid,
+          displayName: (u.displayName || u.email?.split('@')[0] || 'متعلم').slice(0, 80),
+          email: cleanEmail,
+          photoURL: cleanPhoto,
+          authProvider: providerKind,
+          ageGroup: 'adults',
+          role: 'user',
+          dailyAyahGoal: 5,
+          reminderTime: '06:00',
+          guardianConsent: false,
+          createdAtIso: creationFallbackIso,
+          lastLoginAtIso: signInFallbackIso,
+        });
       }
 
       const settingsRef = doc(db, 'user_settings', u.uid);
@@ -152,11 +246,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : {
                 uid: u.uid,
                 displayName: (u.displayName || u.email?.split('@')[0] || 'متعلم').slice(0, 80),
+                email: cleanEmail,
+                photoURL: cleanPhoto,
+                authProvider: providerKind,
                 ageGroup: 'adults',
                 role: 'user',
                 dailyAyahGoal: 5,
                 reminderTime: '06:00',
                 guardianConsent: false,
+                createdAtIso: creationFallbackIso,
+                lastLoginAtIso: signInFallbackIso,
               },
         );
         setSettings((prev) =>
@@ -178,6 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Keep user authenticated so verification/error banner can display gracefully
         }
       } else {
+        lastLoginSyncedUidRef.current = null;
         setProfile(null);
         setSettings(null);
       }
@@ -214,21 +314,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) throw new Error('يجب تسجيل الدخول أولًا.');
       if (!user.emailVerified) throw new Error('يرجى توثيق البريد الإلكتروني أولًا قبل حفظ البيانات.');
       const ref = doc(db, 'users', user.uid);
+      const providerKind = resolveAuthProvider(user);
+      const cleanEmail = (user.email || '').trim().slice(0, 160);
+      const cleanPhoto = (user.photoURL || '').trim().slice(0, 600);
       const next: UserProfileDoc = {
         uid: user.uid,
         displayName: (partial.displayName ?? profile?.displayName ?? user.displayName ?? 'متعلم').trim().slice(0, 80) || 'متعلم',
+        email: cleanEmail,
+        photoURL: cleanPhoto,
+        authProvider: profile?.authProvider ?? providerKind,
         ageGroup: partial.ageGroup ?? profile?.ageGroup ?? 'adults',
         role: partial.role ?? profile?.role ?? 'user',
         dailyAyahGoal: Math.max(1, Math.min(100, Math.round(partial.dailyAyahGoal ?? profile?.dailyAyahGoal ?? 5))),
         reminderTime: (partial.reminderTime ?? profile?.reminderTime ?? '').slice(0, 10),
         guardianEmail: (partial.guardianEmail ?? profile?.guardianEmail ?? '').slice(0, 160),
         guardianConsent: Boolean(partial.guardianConsent ?? profile?.guardianConsent ?? false),
+        createdAtIso: profile?.createdAtIso,
+        lastLoginAtIso: profile?.lastLoginAtIso,
       };
       try {
         const snap = await getDoc(ref);
         if (snap.exists()) {
           await updateDoc(ref, {
             displayName: next.displayName,
+            email: next.email,
+            photoURL: next.photoURL,
+            authProvider: next.authProvider,
             ageGroup: next.ageGroup,
             role: next.role,
             dailyAyahGoal: next.dailyAyahGoal,
@@ -239,7 +350,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
         } else {
           await setDoc(ref, {
-            ...next,
+            uid: next.uid,
+            displayName: next.displayName,
+            email: next.email,
+            photoURL: next.photoURL,
+            authProvider: next.authProvider,
+            ageGroup: next.ageGroup,
+            role: next.role,
+            dailyAyahGoal: next.dailyAyahGoal,
+            reminderTime: next.reminderTime,
+            guardianEmail: next.guardianEmail,
+            guardianConsent: next.guardianConsent,
+            lastLoginAt: serverTimestamp(),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });

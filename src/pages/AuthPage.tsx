@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HifzLogo } from '../components/common/HifzLogo';
 import { useAuth } from '../context/AuthContext';
 import { getAuthErrorInfo, type AuthErrorInfo } from '../lib/auth-errors';
@@ -71,6 +71,14 @@ function clearPendingGoogleRedirect(): void {
   }
 }
 
+function isEmbeddedInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function GoogleMark() {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
@@ -119,9 +127,26 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   const [googleBusy, setGoogleBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [googleFeedback, setGoogleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [googleErrorInfo, setGoogleErrorInfo] = useState<AuthErrorInfo | null>(null);
+
+  const emailSubmittingRef = useRef(false);
+  const googleSubmittingRef = useRef(false);
+  const redirectNavTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectNavTimerRef.current !== null) {
+        window.clearTimeout(redirectNavTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.photoURL, profile?.photoURL]);
 
   // Profile editor state
   const [editName, setEditName] = useState('');
@@ -168,6 +193,17 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
+  const inIframe = isEmbeddedInIframe();
+
+  const scheduleHomeNavigate = () => {
+    if (redirectNavTimerRef.current !== null) {
+      window.clearTimeout(redirectNavTimerRef.current);
+    }
+    redirectNavTimerRef.current = window.setTimeout(() => {
+      onNavigate('home');
+    }, 550);
+  };
+
   // Complete Google Sign-In ONLY when returning from an explicit user-initiated redirect flow
   useEffect(() => {
     if (!consumePendingGoogleRedirectFlag()) {
@@ -175,12 +211,21 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     }
     let active = true;
     setGoogleBusy(true);
+    googleSubmittingRef.current = true;
     getRedirectResult(auth)
       .then((cred) => {
-        if (!active || !cred?.user) return;
-        setGoogleErrorInfo(null);
-        setGoogleFeedback(null);
-        setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
+        if (!active) return;
+        if (cred?.user) {
+          setGoogleErrorInfo(null);
+          setGoogleFeedback(null);
+          setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
+          scheduleHomeNavigate();
+        } else if (!auth.currentUser) {
+          setGoogleFeedback({
+            type: 'err',
+            text: 'لم يكتمل تسجيل الدخول في نفس الصفحة بسبب قيود المتصفح على ملفات تعريف الارتباط بين المواقع. جرّب زر «المتابعة بحساب Google» أو الدخول بالبريد الإلكتروني.',
+          });
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -189,11 +234,13 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
         setGoogleFeedback({ type: 'err', text: info.message });
       })
       .finally(() => {
+        googleSubmittingRef.current = false;
         if (active) setGoogleBusy(false);
       });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const switchMode = (next: AuthMode) => {
@@ -209,24 +256,32 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
   };
 
   const handleGoogleLogin = async () => {
+    if (googleSubmittingRef.current) return;
+    googleSubmittingRef.current = true;
     setGoogleBusy(true);
     setFeedback(null);
     setGoogleFeedback(null);
     setGoogleErrorInfo(null);
     setFieldErrors({});
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
       setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح عبر حساب Google.' });
+      if (cred.user.emailVerified) {
+        scheduleHomeNavigate();
+      }
     } catch (err) {
       const info = getAuthErrorInfo(err, 'google');
       setGoogleErrorInfo(info);
       setGoogleFeedback({ type: 'err', text: info.message });
     } finally {
+      googleSubmittingRef.current = false;
       setGoogleBusy(false);
     }
   };
 
   const handleGoogleRedirectLogin = async () => {
+    if (googleSubmittingRef.current) return;
+    googleSubmittingRef.current = true;
     setGoogleBusy(true);
     setFeedback(null);
     setGoogleFeedback(null);
@@ -239,12 +294,14 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
       const info = getAuthErrorInfo(err, 'google');
       setGoogleErrorInfo(info);
       setGoogleFeedback({ type: 'err', text: info.message });
+      googleSubmittingRef.current = false;
       setGoogleBusy(false);
     }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emailSubmittingRef.current) return;
     setFeedback(null);
     setGoogleFeedback(null);
     setGoogleErrorInfo(null);
@@ -270,13 +327,17 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     }
 
     setFieldErrors({});
+    emailSubmittingRef.current = true;
     setBusy(true);
 
     try {
       if (mode === 'login') {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         setPassword('');
         setFeedback({ type: 'ok', text: 'تم تسجيل الدخول بنجاح. أهلًا بك مجددًا في HIFZ by AMIR.' });
+        if (cred.user.emailVerified) {
+          scheduleHomeNavigate();
+        }
       } else if (mode === 'register') {
         const cleanName = name.trim().slice(0, 80);
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -312,6 +373,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
       const info = getAuthErrorInfo(err, mode === 'reset' ? 'reset' : 'email');
       setFeedback({ type: 'err', text: info.message });
     } finally {
+      emailSubmittingRef.current = false;
       setBusy(false);
     }
   };
@@ -724,6 +786,17 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
             <span>المتابعة بحساب Google (اختياري)</span>
           </button>
 
+          {!inIframe && (
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={() => void handleGoogleRedirectLogin()}
+              className="mt-2.5 block w-full text-center text-xs font-medium text-[#1B5E4A] cursor-pointer hover:underline disabled:opacity-60 dark:text-[#4DA88A]"
+            >
+              الدخول في نفس الصفحة عبر Google (بدون نافذة منبثقة)
+            </button>
+          )}
+
           {googleFeedback && (
             <div
               role={googleFeedback.type === 'err' ? 'alert' : 'status'}
@@ -734,15 +807,21 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
               }`}
             >
               <p>{googleFeedback.text}</p>
-              {googleFeedback.type === 'err' && googleErrorInfo?.canOfferRedirectFallback && (
+              {googleFeedback.type === 'err' && googleErrorInfo?.canOfferRedirectFallback && !inIframe && (
                 <button
                   type="button"
                   disabled={googleBusy}
                   onClick={() => void handleGoogleRedirectLogin()}
                   className="mt-2.5 inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-3.5 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
                 >
-                  المتابعة بإعادة التوجيه عبر Google
+                  المتابعة بإعادة التوجيه في نفس الصفحة
                 </button>
+              )}
+              {googleFeedback.type === 'err' && googleErrorInfo?.canOfferRedirectFallback && inIframe && (
+                <p className="mt-2 text-[11px] opacity-90">
+                  ملاحظة: داخل إطار المعاينة لا تسمح Google بعرض صفحتها، لذا يلزم السماح بالنافذة المنبثقة الصغيرة أو فتح
+                  التطبيق في تبويب مستقل.
+                </p>
               )}
             </div>
           )}
@@ -757,9 +836,19 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
           {/* Account summary card */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#EEF4F1] font-editorial text-xl font-bold text-[#1B5E4A] dark:bg-[#1D2D27] dark:text-[#4DA88A]">
-                {(profile?.displayName || user.displayName || user.email || 'ح').trim().charAt(0)}
-              </div>
+              {((user.photoURL || profile?.photoURL) && !avatarFailed) ? (
+                <img
+                  src={user.photoURL || profile?.photoURL}
+                  alt={profile?.displayName || user.displayName || 'صورة الحساب'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="h-12 w-12 shrink-0 rounded-full object-cover border border-[#E5E2DA] dark:border-[#28332F]"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#EEF4F1] font-editorial text-xl font-bold text-[#1B5E4A] dark:bg-[#1D2D27] dark:text-[#4DA88A]">
+                  {(profile?.displayName || user.displayName || user.email || 'ح').trim().charAt(0)}
+                </div>
+              )}
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
                   {profile?.displayName || user.displayName || user.email}
@@ -778,10 +867,39 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{user.emailVerified ? 'البريد موثّق' : 'بانتظار توثيق البريد'}</span>
                   </span>
+                  <span className="text-[#6B746F] dark:text-[#86948C]">
+                    · {profile?.authProvider === 'google.com' || user.providerData?.some((p) => p.providerId === 'google.com')
+                      ? 'تسجيل عبر Google'
+                      : 'بريد إلكتروني'}
+                  </span>
                   {isAdmin && (
                     <span className="font-medium text-[#9C7A3C] dark:text-[#C5A059]">· صلاحية مسؤول</span>
                   )}
                 </div>
+                {(profile?.createdAtIso || profile?.lastLoginAtIso) && (
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[#6B746F] dark:text-[#86948C]">
+                    {profile?.createdAtIso && (
+                      <span>
+                        تاريخ الإنشاء:{' '}
+                        {new Date(profile.createdAtIso).toLocaleDateString('ar-EG', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    )}
+                    {profile?.lastLoginAtIso && (
+                      <span>
+                        آخر دخول:{' '}
+                        {new Date(profile.lastLoginAtIso).toLocaleDateString('ar-EG', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
