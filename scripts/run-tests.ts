@@ -27,6 +27,12 @@ import {
   REVIEW_STATUS_LABELS_AR,
 } from '../src/lib/content-governance';
 import { computeStreakDays, createInitialGuestStore, hasPendingGuestData } from '../src/lib/guest-store';
+import {
+  buildStaticSearchIndex,
+  normalizeArabicQuery,
+  parseSurahAyahQuery,
+  searchGlobalIndex,
+} from '../src/lib/global-search';
 import { HADITH_COLLECTIONS, formatGradeAr } from '../src/lib/hadith-loader';
 import { getAuthErrorInfo } from '../src/lib/auth-errors';
 import {
@@ -36,6 +42,7 @@ import {
   validateResetForm,
 } from '../src/lib/auth-validation';
 import {
+  SHEIKH_STATE_LABELS_AR,
   areWordsEquivalentForAsr,
   canMarkRangeAsMastered,
   computeHintText,
@@ -44,8 +51,16 @@ import {
   normalizeForQuranMatch,
   processSpokenWord,
   registerPauseTimeout,
+  registerSilencePrompt,
+  resolveErrorCorrectionAction,
+  resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
 } from '../src/lib/smart-recitation-engine';
+import {
+  buildSegmentPlaybackPlan,
+  parseQdcSegmentResponse,
+  reciterSupportsWordSegments,
+} from '../src/lib/audio-segments';
 import { AQIDAH_LESSONS, SALAH_STEPS, WORSHIP_PRACTICAL_QUIZ, WUDU_STEPS } from '../src/data/kidsAqidahAndWorship';
 import { ADHKAR_ITEMS, MANNERS_LESSONS } from '../src/data/kidsMannersAndAdhkar';
 import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../src/data/kidsProphetsAndSeerah';
@@ -518,4 +533,258 @@ for (const col of HADITH_COLLECTIONS) {
   assert.ok(new URL(col.sourceUrl).protocol === 'https:', `Invalid Hadith URL on ${col.id}`);
 }
 
-console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, and Strict Content Governance tests passed.');
+// 15. Global Site Search checks (including approved-only Kids gate)
+assert.deepEqual(parseSurahAyahQuery('2:255'), { surah: 2, ayah: 255 });
+assert.deepEqual(parseSurahAyahQuery('٢:٢٥٥'), { surah: 2, ayah: 255 });
+assert.equal(parseSurahAyahQuery('115:1'), null);
+assert.equal(parseSurahAyahQuery('invalid'), null);
+assert.equal(normalizeArabicQuery('سُورَةُ الْإِخْلَاصِ ٢'), 'سوره الاخلاص 2');
+
+const emptyReviewIndex = buildStaticSearchIndex({});
+assert.equal(
+  emptyReviewIndex.filter((e) => e.category === 'kids').length,
+  0,
+  'Unapproved kids items MUST NOT appear in global search',
+);
+
+const oneApprovedIndex = buildStaticSearchIndex({
+  'aq-1': {
+    itemId: 'aq-1',
+    category: 'aqidah',
+    status: 'approved',
+    sourceRef: 'سورة الإخلاص',
+    reviewedByAi: false,
+  },
+});
+assert.equal(
+  oneApprovedIndex.filter((e) => e.category === 'kids').length,
+  1,
+  'Only human-approved kids items may enter global search',
+);
+
+assert.ok(
+  searchGlobalIndex({ query: 'البخاري', category: 'all', staticIndex: emptyReviewIndex, quranBundle: null }).some(
+    (r) => r.id === 'hadith:bukhari',
+  ),
+);
+assert.ok(
+  searchGlobalIndex({ query: 'الميسر', category: 'tafsir', staticIndex: emptyReviewIndex, quranBundle: null }).length >= 1,
+);
+assert.ok(
+  searchGlobalIndex({ query: 'الجزء 30', category: 'quran', staticIndex: emptyReviewIndex, quranBundle: null }).length >= 1,
+);
+
+// 16. Interactive Sheikh Recitation, Echo Suppression & AudioSegmentService Tests
+assert.equal(SHEIKH_STATE_LABELS_AR.IDLE, 'جاهز للبدء');
+assert.equal(SHEIKH_STATE_LABELS_AR.LISTENING, 'أستمع لتلاوتك...');
+assert.equal(SHEIKH_STATE_LABELS_AR.CORRECTING, 'الشيخ يصحح الكلمة...');
+assert.equal(SHEIKH_STATE_LABELS_AR.PROMPTING, 'الشيخ يلقّنك الكلمة...');
+assert.equal(SHEIKH_STATE_LABELS_AR.WAITING_REPEAT, 'أعد الكلمة الصحيحة');
+assert.equal(SHEIKH_STATE_LABELS_AR.PAUSED, 'متوقف مؤقتًا');
+
+// Echo suppression: speaking while suppressed MUST be a pure no-op
+const preSuppress = createInitialEngineState(1000);
+const postSuppress = processSpokenWord({
+  state: preSuppress,
+  tokens,
+  spokenRaw: 'بسم',
+  confidence: 0.99,
+  audioQuality: 'good',
+  mode: 'memorize',
+  maxAutoHelpLevel: 4,
+  suppressed: true,
+});
+assert.equal(postSuppress.cursorIndex, 0, 'Suppressed input during Sheikh audio/cooldown MUST NOT advance cursor');
+assert.equal(postSuppress.errors.length, 0, 'Suppressed input MUST NOT record errors');
+
+// Error correction action resolver
+const ayah1Tokens = tokens.filter((t) => t.ayahNumber === 1);
+assert.equal(
+  resolveErrorCorrectionAction({
+    enabled: false,
+    attemptNumber: 3,
+    triggerAfterAttempt: 2,
+    scope: 'single_word',
+    ayahWords: ayah1Tokens,
+    currentWordIndexInAyah: 2,
+  }).shouldPlay,
+  false,
+  'Correction audio must stay silent when disabled',
+);
+assert.equal(
+  resolveErrorCorrectionAction({
+    enabled: true,
+    attemptNumber: 1,
+    triggerAfterAttempt: 2,
+    scope: 'single_word',
+    ayahWords: ayah1Tokens,
+    currentWordIndexInAyah: 2,
+  }).shouldPlay,
+  false,
+  'Correction audio must wait until attempt >= triggerAfterAttempt',
+);
+const singleCorr = resolveErrorCorrectionAction({
+  enabled: true,
+  attemptNumber: 2,
+  triggerAfterAttempt: 2,
+  scope: 'single_word',
+  ayahWords: ayah1Tokens,
+  currentWordIndexInAyah: 2,
+});
+assert.equal(singleCorr.shouldPlay, true);
+assert.equal(singleCorr.isEscalatedFullAyah, false);
+assert.deepEqual([singleCorr.wordStartIndex, singleCorr.wordEndIndex], [2, 2]);
+
+const withPrevCorr = resolveErrorCorrectionAction({
+  enabled: true,
+  attemptNumber: 2,
+  triggerAfterAttempt: 2,
+  scope: 'with_previous',
+  ayahWords: ayah1Tokens,
+  currentWordIndexInAyah: 2,
+});
+assert.deepEqual([withPrevCorr.wordStartIndex, withPrevCorr.wordEndIndex], [1, 2]);
+
+const escalatedCorr = resolveErrorCorrectionAction({
+  enabled: true,
+  attemptNumber: 4,
+  triggerAfterAttempt: 2,
+  scope: 'single_word',
+  ayahWords: ayah1Tokens,
+  currentWordIndexInAyah: 2,
+});
+assert.equal(escalatedCorr.isEscalatedFullAyah, true);
+
+// Silence prompting separation from errors
+const promptTwo = resolveSilencePromptTarget(ayah1Tokens, 1, 'two_words');
+assert.equal(promptTwo.mode, 'word_segment');
+assert.deepEqual([promptTwo.wordStartIndex, promptTwo.wordEndIndex], [1, 2]);
+const promptOne = resolveSilencePromptTarget(ayah1Tokens, 3, 'one_word');
+assert.deepEqual([promptOne.wordStartIndex, promptOne.wordEndIndex], [3, 3]);
+assert.equal(resolveSilencePromptTarget(ayah1Tokens, 0, 'visual_hint').mode, 'visual_hint');
+assert.equal(resolveSilencePromptTarget(ayah1Tokens, 0, 'full_ayah').mode, 'full_ayah');
+
+let promptedState = createInitialEngineState(1000);
+promptedState = registerSilencePrompt(promptedState, tokens, [0, 1], 'two_words', 6000, false);
+assert.equal(promptedState.errors.length, 0, 'Silence prompt MUST NOT inflate errors count');
+assert.equal(promptedState.promptedWords.length, 1, 'Silence prompt must be tracked separately in promptedWords');
+assert.equal(
+  registerSilencePrompt(promptedState, tokens, [0, 1], 'two_words', 6100, true).promptedWords.length,
+  1,
+  'Suppressed silence prompt MUST be a no-op',
+);
+
+// Preserved activeError context when uncertain or silence triggers on locked word
+let lockedPreserve = processSpokenWord({
+  state: createInitialEngineState(1000),
+  tokens,
+  spokenRaw: 'خطأ',
+  confidence: 0.9,
+  audioQuality: 'good',
+  mode: 'memorize',
+  maxAutoHelpLevel: 4,
+});
+assert.ok(lockedPreserve.activeError !== null);
+lockedPreserve = processSpokenWord({
+  state: lockedPreserve,
+  tokens,
+  spokenRaw: 'همس',
+  confidence: 0.25,
+  audioQuality: 'good',
+  mode: 'memorize',
+  maxAutoHelpLevel: 4,
+});
+assert.ok(lockedPreserve.activeError !== null, 'activeError must remain visible on uncertain follow-up');
+lockedPreserve = registerPauseTimeout(lockedPreserve, tokens, 'memorize', 4, 9000);
+assert.equal(lockedPreserve.status, 'locked_error', 'locked_error status must not be overwritten by pause');
+
+// Cannot auto-mark mastered if prompted words occurred even with 0 errors
+const promptedCompleteState = {
+  ...promptedState,
+  cursorIndex: tokens.length,
+  status: 'completed' as const,
+};
+assert.equal(canMarkRangeAsMastered(promptedCompleteState, tokens.length), false);
+
+// AudioSegmentService parsing & fallback safety checks
+assert.equal(reciterSupportsWordSegments('alafasy'), true);
+assert.equal(reciterSupportsWordSegments('husary'), true);
+assert.equal(reciterSupportsWordSegments('muaiqly'), false);
+assert.equal(reciterSupportsWordSegments('ghamdi'), false);
+
+const parsedBundle = parseQdcSegmentResponse('alafasy', 1, 7, {
+  audio_file: {
+    audio_url: 'https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/1.mp3',
+    timestamps: [
+      {
+        verse_key: '1:1',
+        timestamp_from: 0,
+        timestamp_to: 6090,
+        segments: [
+          [1, 0, 580],
+          [2, 580, 1409],
+          [3, 1409, 2502],
+          [4, 2502, 5840],
+        ],
+      },
+    ],
+  },
+});
+assert.ok(parsedBundle !== null, 'Valid QDC payload should parse cleanly');
+assert.equal(parsedBundle?.ayahs[1].segments.length, 4);
+
+// Non-HTTPS URL MUST be rejected
+assert.equal(
+  parseQdcSegmentResponse('alafasy', 1, 7, {
+    audio_file: { audio_url: 'http://insecure.example/1.mp3', timestamps: [] },
+  }),
+  null,
+);
+
+const okPlan = buildSegmentPlaybackPlan({
+  bundle: parsedBundle,
+  reciterId: 'alafasy',
+  reciterFolder: 'Alafasy_128kbps',
+  surahNumber: 1,
+  ayahNumber: 1,
+  wordStartIndex: 1,
+  wordEndIndex: 2,
+  expectedWordCount: 4,
+});
+assert.equal(okPlan.mode, 'word_segment');
+if (okPlan.mode === 'word_segment') {
+  assert.ok(okPlan.startMs < 580 && okPlan.endMs > 2502, 'Segment slice should include gentle padding');
+  assert.equal(okPlan.audioUrl, parsedBundle?.audioUrl, 'Must pair timestamps with matching QDC audio URL');
+}
+
+const unsupportedPlan = buildSegmentPlaybackPlan({
+  bundle: parsedBundle,
+  reciterId: 'muaiqly',
+  reciterFolder: 'MaherAlMuaiqly128kbps',
+  surahNumber: 1,
+  ayahNumber: 1,
+  wordStartIndex: 0,
+  wordEndIndex: 0,
+  expectedWordCount: 4,
+});
+assert.equal(unsupportedPlan.mode, 'full_ayah_fallback');
+if (unsupportedPlan.mode === 'full_ayah_fallback') {
+  assert.equal(unsupportedPlan.reason, 'unsupported_reciter');
+}
+
+const mismatchPlan = buildSegmentPlaybackPlan({
+  bundle: parsedBundle,
+  reciterId: 'alafasy',
+  reciterFolder: 'Alafasy_128kbps',
+  surahNumber: 1,
+  ayahNumber: 1,
+  wordStartIndex: 0,
+  wordEndIndex: 0,
+  expectedWordCount: 5,
+});
+assert.equal(mismatchPlan.mode, 'full_ayah_fallback');
+if (mismatchPlan.mode === 'full_ayah_fallback') {
+  assert.equal(mismatchPlan.reason, 'word_mismatch');
+}
+
+console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, and Global Search tests passed.');

@@ -20,6 +20,7 @@ import {
   type QuranWordToken,
   type RecitationErrorType,
 } from './smart-recitation-engine';
+import { loadGuestStore } from './guest-store';
 import { computeNextRevision } from './spaced-repetition';
 
 export interface DifficultWordRecord {
@@ -34,11 +35,74 @@ export interface DifficultWordRecord {
   resolved: boolean;
 }
 
+export interface PromptedWordRecord {
+  id: string;
+  surahNumber: number;
+  ayahNumber: number;
+  wordIndex: number;
+  wordText: string;
+  promptCount: number;
+}
+
 export interface RecitationReportSummary {
   totalSessions: number;
   difficultWords: DifficultWordRecord[];
+  promptedWords: PromptedWordRecord[];
   masteredRanges: Array<{ surahNumber: number; startAyah: number; endAyah: number }>;
   reviewRanges: Array<{ surahNumber: number; startAyah: number; endAyah: number; needsHardReview: boolean; dueDateIso: string }>;
+  source: 'cloud' | 'local';
+}
+
+/**
+ * Builds the recitation report from local Guest Mode storage so guests can review
+ * difficult words, prompted words, and mastered ranges without signing in.
+ */
+export function loadGuestRecitationReport(): RecitationReportSummary {
+  const store = loadGuestStore();
+  const difficultWords: DifficultWordRecord[] = store.difficultWords.map((w) => ({
+    id: w.id,
+    surahNumber: w.surahNumber,
+    ayahNumber: w.ayahNumber,
+    wordIndex: w.wordIndex,
+    wordText: w.wordText,
+    errorCount: w.errorCount,
+    sessionCount: w.sessionCount,
+    lastErrorType: w.lastErrorType,
+    resolved: w.resolved,
+  }));
+  const promptedWords: PromptedWordRecord[] = store.promptedWords.map((p) => ({
+    id: p.id,
+    surahNumber: p.surahNumber,
+    ayahNumber: p.ayahNumber,
+    wordIndex: p.wordIndex,
+    wordText: p.wordText,
+    promptCount: p.promptCount,
+  }));
+  const masteredRanges = store.recitationSessions
+    .filter((s) => s.mastered)
+    .map((s) => ({
+      surahNumber: s.surahNumber,
+      startAyah: s.startAyah,
+      endAyah: s.endAyah,
+    }));
+  const reviewRanges = store.revisions
+    .map((r) => ({
+      surahNumber: r.surahNumber,
+      startAyah: r.startAyah,
+      endAyah: r.endAyah,
+      needsHardReview: r.needsHardReview,
+      dueDateIso: r.dueDateIso,
+    }))
+    .sort((a, b) => Number(b.needsHardReview) - Number(a.needsHardReview) || a.dueDateIso.localeCompare(b.dueDateIso));
+
+  return {
+    totalSessions: store.recitationSessions.length,
+    difficultWords,
+    promptedWords,
+    masteredRanges,
+    reviewRanges,
+    source: 'local',
+  };
 }
 
 /**
@@ -87,11 +151,22 @@ export async function loadRecitationReport(uid: string): Promise<RecitationRepor
     }))
     .sort((a, b) => Number(b.needsHardReview) - Number(a.needsHardReview) || a.dueDateIso.localeCompare(b.dueDateIso));
 
+  const localPrompted = loadGuestStore().promptedWords.map((p) => ({
+    id: p.id,
+    surahNumber: p.surahNumber,
+    ayahNumber: p.ayahNumber,
+    wordIndex: p.wordIndex,
+    wordText: p.wordText,
+    promptCount: p.promptCount,
+  }));
+
   return {
     totalSessions: sessionsSnap.size,
     difficultWords,
+    promptedWords: localPrompted,
     masteredRanges,
     reviewRanges,
+    source: 'cloud',
   };
 }
 
@@ -239,11 +314,23 @@ export async function syncSmartRecitationSession(params: {
         : 'learning';
     if (progSnap.exists()) {
       const d = progSnap.data();
+      const prevStatus = String(d.status || 'learning') as 'learning' | 'needs_review' | 'memorized';
+      // Preserve previously memorized progress when user practices a single ayah or smaller subset
+      const preservedStatus: 'learning' | 'needs_review' | 'memorized' = mastered
+        ? 'memorized'
+        : prevStatus === 'memorized'
+          ? 'memorized'
+          : state.errors.length > 0
+            ? 'needs_review'
+            : prevStatus;
+      const preservedMastery = mastered
+        ? Math.min(5, Number(d.masteryLevel || 0) + 1)
+        : Number(d.masteryLevel || 0);
       await updateDoc(progRef, {
         startAyah: Math.min(startAyah, Number(d.startAyah || startAyah)),
         endAyah: Math.max(endAyah, Number(d.endAyah || endAyah)),
-        masteryLevel: mastered ? Math.min(5, Number(d.masteryLevel || 0) + 1) : Math.max(0, Number(d.masteryLevel || 0) - (state.errors.length > 2 ? 1 : 0)),
-        status: nextStatus,
+        masteryLevel: preservedMastery,
+        status: preservedStatus,
         memorizedCount: mastered ? Math.max(Number(d.memorizedCount || 0), ayahCount) : Number(d.memorizedCount || 0),
         mistakeCount: Math.min(10000, Number(d.mistakeCount || 0) + state.errors.length),
         lastPracticedAt: serverTimestamp(),

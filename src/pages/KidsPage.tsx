@@ -484,8 +484,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         })}
       </nav>
 
-      {/* Active Tab Content */}
-      <main className="mt-6">
+      {/* Active Tab Content (App.tsx already provides the outer <main> landmark) */}
+      <div className="mt-6">
         {activeTab === 'overview' && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1136,7 +1136,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
             onNavigate={onNavigate}
           />
         )}
-      </main>
+      </div>
     </div>
   );
 }

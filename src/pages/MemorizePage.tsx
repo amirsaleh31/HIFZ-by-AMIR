@@ -494,7 +494,7 @@ export function MemorizePage({
               Tanzil v{quran.manifest.version}
             </a>
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-3 pt-1 font-editorial text-3xl font-bold leading-[1.55] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             {currentSurah.name}
           </h1>
           <p className="mt-1 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">

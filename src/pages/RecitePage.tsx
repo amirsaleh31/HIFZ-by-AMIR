@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  CloudUpload,
   Eye,
   EyeOff,
   HelpCircle,
@@ -20,6 +21,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAudioPlayer } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { LiveAudioMonitor, type AudioMonitorSnapshot } from '../lib/audio-monitor';
 import {
@@ -27,7 +29,18 @@ import {
   buildEveryAyahUrl,
   getReciterByFolder,
 } from '../lib/audio-recitation';
+import {
+  AudioSegmentPlayer,
+  preloadAyahResources,
+  reciterSupportsWordSegments,
+  resolveWordSlicePlayback,
+} from '../lib/audio-segments';
 import { db } from '../lib/firebase';
+import {
+  markGuestDifficultWordResolved,
+  recordGuestRecitationSession,
+  syncGuestDataToCloud,
+} from '../lib/guest-store';
 import {
   deleteLocalClip,
   listLocalClips,
@@ -36,24 +49,31 @@ import {
 } from '../lib/local-audio';
 import { loadVerifiedQuran, type VerifiedQuranState } from '../lib/quran-loader';
 import {
+  loadGuestRecitationReport,
   loadRecitationReport,
   syncSmartRecitationSession,
   type RecitationReportSummary,
 } from '../lib/recitation-sync';
 import {
   DEFAULT_ESCALATION_CONFIG,
+  SHEIKH_STATE_LABELS_AR,
   canMarkRangeAsMastered,
   computeHintText,
   createInitialEngineState,
   errorTypeLabelAr,
   extractNewTranscriptWords,
   processSpokenWord,
-  registerPauseTimeout,
+  registerSilencePrompt,
+  resolveErrorCorrectionAction,
+  resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
   type AudioQualityLevel,
+  type CorrectionScope,
   type EngineState,
   type EscalationConfig,
   type RecitationMode,
+  type SheikhSessionState,
+  type SilenceBehavior,
 } from '../lib/smart-recitation-engine';
 
 interface SpeechResultAlternativeLike {
@@ -82,10 +102,13 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 type SessionPhase = 'idle' | 'active' | 'paused' | 'ended';
 type PageTab = 'live' | 'report';
+
+const ECHO_COOLDOWN_MS = 400;
 
 const IDLE_AUDIO: AudioMonitorSnapshot = {
   level: 0,
@@ -98,9 +121,10 @@ const IDLE_AUDIO: AudioMonitorSnapshot = {
 
 export function RecitePage() {
   const { user, profile, settings } = useAuth();
+  const { isPlaying: globalAudioPlaying, stopPlaybackKeepingReciter } = useAudioPlayer();
   const isKid = profile?.ageGroup === 'kids';
 
-  // Core verified Quran state
+  // Core verified Quran state (Tanzil v1.1 — NEVER modified)
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
   const [surahNumber, setSurahNumber] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
@@ -112,15 +136,25 @@ export function RecitePage() {
   const [mode, setMode] = useState<RecitationMode>('memorize');
   const [speechLang, setSpeechLang] = useState<string>('ar-SA');
   const [reciterFolder, setReciterFolder] = useState<string>('Alafasy_128kbps');
-  const [pauseWaitSec, setPauseWaitSec] = useState<number>(6);
+
+  // Interactive Sheikh settings
+  const [autoCorrectEnabled, setAutoCorrectEnabled] = useState<boolean>(true);
+  const [correctAfterAttempt, setCorrectAfterAttempt] = useState<number>(2);
+  const [correctionScope, setCorrectionScope] = useState<CorrectionScope>('single_word');
+  const [silenceWaitSec, setSilenceWaitSec] = useState<number>(5);
+  const [silenceBehavior, setSilenceBehavior] = useState<SilenceBehavior>('two_words');
+  const [revealPromptInTest, setRevealPromptInTest] = useState<boolean>(false);
+
+  // Existing progressive-hint & privacy settings preserved
   const [maxHelpLevel, setMaxHelpLevel] = useState<number>(4);
   const [escalation, setEscalation] = useState<EscalationConfig>(DEFAULT_ESCALATION_CONFIG);
   const [saveAudioLocally, setSaveAudioLocally] = useState<boolean>(false);
   const [privacyAccepted, setPrivacyAccepted] = useState<boolean>(false);
   const [revealInTestMode, setRevealInTestMode] = useState<boolean>(false);
 
-  // Live session & engine state
+  // Deterministic Sheikh state machine & engine state
   const [phase, setPhase] = useState<SessionPhase>('idle');
+  const [sheikhState, setSheikhState] = useState<SheikhSessionState>('IDLE');
   const [engine, setEngine] = useState<EngineState>(() => createInitialEngineState());
   const [audioSnap, setAudioSnap] = useState<AudioMonitorSnapshot>(IDLE_AUDIO);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
@@ -130,35 +164,57 @@ export function RecitePage() {
   );
   const [recError, setRecError] = useState<string | null>(null);
   const [manualInput, setManualInput] = useState<string>('');
-
-  // Reciter playback for progressive help
+  const [fallbackBadgeReason, setFallbackBadgeReason] = useState<string | null>(null);
   const [playingHelpAudio, setPlayingHelpAudio] = useState<boolean>(false);
-  const helpAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [briefPromptNote, setBriefPromptNote] = useState<string | null>(null);
 
-  // Persistence & reports
+  // Persistence & reports (supports both Guest local mode & verified Cloud mode)
   const [clips, setClips] = useState<Array<LocalRecitationClip & { url: string }>>([]);
   const [savingSession, setSavingSession] = useState<boolean>(false);
   const [saveFeedback, setSaveFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [report, setReport] = useState<RecitationReportSummary | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
+  const [syncingGuest, setSyncingGuest] = useState<boolean>(false);
 
-  // Refs to prevent stale closures inside continuous ASR callbacks
+  // Refs to prevent stale closures inside continuous ASR & audio callbacks
   const phaseRef = useRef<SessionPhase>('idle');
+  const sheikhStateRef = useRef<SheikhSessionState>('IDLE');
   const modeRef = useRef<RecitationMode>('memorize');
   const maxHelpRef = useRef<number>(4);
-  const pauseWaitRef = useRef<number>(6);
+  const silenceWaitRef = useRef<number>(5);
+  const silenceBehaviorRef = useRef<SilenceBehavior>('two_words');
+  const autoCorrectRef = useRef<boolean>(true);
+  const correctAfterRef = useRef<number>(2);
+  const correctionScopeRef = useRef<CorrectionScope>('single_word');
   const escalationRef = useRef<EscalationConfig>(DEFAULT_ESCALATION_CONFIG);
   const qualityRef = useRef<AudioQualityLevel>('good');
+  const reciterFolderRef = useRef<string>('Alafasy_128kbps');
+  const surahNumberRef = useRef<number>(1);
+  const isOnlineRef = useRef<boolean>(true);
+  const speechSupportedRef = useRef<boolean>(true);
+
   const streamRef = useRef<MediaStream | null>(null);
   const monitorRef = useRef<LiveAudioMonitor>(new LiveAudioMonitor());
+  const segmentPlayerRef = useRef<AudioSegmentPlayer>(new AudioSegmentPlayer());
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startedAtRef = useRef<number>(0);
   const processedResultTextRef = useRef<Map<number, string>>(new Map());
   const shouldRestartAsrRef = useRef<boolean>(false);
+  const restartTimerRef = useRef<number | null>(null);
+  const cooldownTimerRef = useRef<number | null>(null);
+  const promptHighlightTimerRef = useRef<number | null>(null);
+  const echoCooldownUntilRef = useRef<number>(0);
+  const isSheikhAudioActiveRef = useRef<boolean>(false);
   const tokensRef = useRef<ReturnType<typeof tokenizeVerifiedAyahs>>([]);
   const engineRef = useRef<EngineState>(engine);
+
+  const setSheikhStateSync = useCallback((next: SheikhSessionState) => {
+    sheikhStateRef.current = next;
+    setSheikhState(next);
+  }, []);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -170,8 +226,20 @@ export function RecitePage() {
     maxHelpRef.current = maxHelpLevel;
   }, [maxHelpLevel]);
   useEffect(() => {
-    pauseWaitRef.current = pauseWaitSec;
-  }, [pauseWaitSec]);
+    silenceWaitRef.current = silenceWaitSec;
+  }, [silenceWaitSec]);
+  useEffect(() => {
+    silenceBehaviorRef.current = silenceBehavior;
+  }, [silenceBehavior]);
+  useEffect(() => {
+    autoCorrectRef.current = autoCorrectEnabled;
+  }, [autoCorrectEnabled]);
+  useEffect(() => {
+    correctAfterRef.current = correctAfterAttempt;
+  }, [correctAfterAttempt]);
+  useEffect(() => {
+    correctionScopeRef.current = correctionScope;
+  }, [correctionScope]);
   useEffect(() => {
     escalationRef.current = escalation;
   }, [escalation]);
@@ -181,6 +249,18 @@ export function RecitePage() {
   useEffect(() => {
     qualityRef.current = audioSnap.quality;
   }, [audioSnap.quality]);
+  useEffect(() => {
+    reciterFolderRef.current = reciterFolder;
+  }, [reciterFolder]);
+  useEffect(() => {
+    surahNumberRef.current = surahNumber;
+  }, [surahNumber]);
+  useEffect(() => {
+    isOnlineRef.current = isOnline;
+  }, [isOnline]);
+  useEffect(() => {
+    speechSupportedRef.current = speechSupported;
+  }, [speechSupported]);
 
   // Sync preferred reciter from user settings
   useEffect(() => {
@@ -193,6 +273,156 @@ export function RecitePage() {
   useEffect(() => {
     if (isKid) setSaveAudioLocally(false);
   }, [isKid]);
+
+  const activeReciter = getReciterByFolder(reciterFolder) ?? VERIFIED_RECITERS[3];
+
+  // Show subtle fallback badge proactively when selected reciter lacks verified word timestamps
+  useEffect(() => {
+    if (!reciterSupportsWordSegments(activeReciter.id)) {
+      setFallbackBadgeReason('يتوفر تصحيح على مستوى الآية فقط لهذا القارئ');
+    } else {
+      setFallbackBadgeReason(null);
+    }
+  }, [activeReciter.id]);
+
+  const clearTimers = useCallback(() => {
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    if (cooldownTimerRef.current !== null) {
+      window.clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    }
+    if (promptHighlightTimerRef.current !== null) {
+      window.clearTimeout(promptHighlightTimerRef.current);
+      promptHighlightTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Synchronously pauses/aborts Web Speech API and monitor BEFORE any Sheikh audio plays.
+   * Guarantees zero speaker-to-mic echo loop.
+   */
+  const gateAsrForSheikhAudio = useCallback(() => {
+    isSheikhAudioActiveRef.current = true;
+    shouldRestartAsrRef.current = false;
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    if (cooldownTimerRef.current !== null) {
+      window.clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    }
+    processedResultTextRef.current.clear();
+    monitorRef.current.setPaused(true);
+    const rec = recognitionRef.current;
+    if (rec) {
+      try {
+        if (typeof rec.abort === 'function') rec.abort();
+        else rec.stop();
+      } catch {
+        // ignore already-stopped errors
+      }
+    }
+  }, []);
+
+  const resumeAsrAfterSheikhAudio = useCallback(
+    (targetState: 'LISTENING' | 'WAITING_REPEAT') => {
+      isSheikhAudioActiveRef.current = false;
+      echoCooldownUntilRef.current = Date.now() + ECHO_COOLDOWN_MS;
+      processedResultTextRef.current.clear();
+      monitorRef.current.suppressFor(ECHO_COOLDOWN_MS);
+
+      if (phaseRef.current !== 'active') return;
+
+      cooldownTimerRef.current = window.setTimeout(() => {
+        cooldownTimerRef.current = null;
+        if (phaseRef.current !== 'active' || isSheikhAudioActiveRef.current) return;
+        monitorRef.current.setPaused(false);
+        monitorRef.current.resetSilenceTimer();
+        setEngine((prev) => {
+          const next = { ...prev, lastSpeechAtMs: Date.now() };
+          engineRef.current = next;
+          return next;
+        });
+        setSheikhStateSync(targetState);
+        if (speechSupportedRef.current && isOnlineRef.current) {
+          shouldRestartAsrRef.current = true;
+          try {
+            recognitionRef.current?.start();
+          } catch {
+            // If browser hasn't finished tearing down previous session, retry once shortly
+            restartTimerRef.current = window.setTimeout(() => {
+              restartTimerRef.current = null;
+              if (
+                shouldRestartAsrRef.current &&
+                phaseRef.current === 'active' &&
+                !isSheikhAudioActiveRef.current
+              ) {
+                try {
+                  recognitionRef.current?.start();
+                } catch {
+                  // ignore
+                }
+              }
+            }, 220);
+          }
+        }
+      }, ECHO_COOLDOWN_MS);
+    },
+    [setSheikhStateSync],
+  );
+
+  const stopHelpAudio = useCallback(
+    (resumeState?: 'LISTENING' | 'WAITING_REPEAT') => {
+      segmentPlayerRef.current.stop();
+      setPlayingHelpAudio(false);
+      if (isSheikhAudioActiveRef.current) {
+        if (resumeState && phaseRef.current === 'active') {
+          resumeAsrAfterSheikhAudio(resumeState);
+        } else {
+          isSheikhAudioActiveRef.current = false;
+        }
+      }
+    },
+    [resumeAsrAfterSheikhAudio],
+  );
+
+  const teardownStreams = useCallback(() => {
+    clearTimers();
+    shouldRestartAsrRef.current = false;
+    isSheikhAudioActiveRef.current = false;
+    segmentPlayerRef.current.stop();
+    setPlayingHelpAudio(false);
+    monitorRef.current.stop();
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onresult = null;
+        if (typeof recognitionRef.current.abort === 'function') {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, [clearTimers]);
 
   // Load Quran & detect browser capabilities
   useEffect(() => {
@@ -209,16 +439,14 @@ export function RecitePage() {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
+    const player = segmentPlayerRef.current;
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       teardownStreams();
-      if (helpAudioRef.current) {
-        helpAudioRef.current.pause();
-        helpAudioRef.current = null;
-      }
+      player.dispose();
     };
-  }, []);
+  }, [teardownStreams]);
 
   const currentSurah = quran?.bundle.surahs.find((s) => s.number === surahNumber) ?? null;
   const targetAyahs = useMemo(() => {
@@ -238,7 +466,15 @@ export function RecitePage() {
 
   const activeToken = tokens[engine.cursorIndex] ?? null;
   const activeAyahNumber = activeToken?.ayahNumber ?? targetAyahs[0]?.number ?? startAyah;
-  const activeReciter = getReciterByFolder(reciterFolder) ?? VERIFIED_RECITERS[3];
+
+  // Preload current and next ayah audio/segment metadata in the background for zero-lag correction
+  useEffect(() => {
+    if (!currentSurah) return;
+    preloadAyahResources(activeReciter.id, activeReciter.folder, surahNumber, activeAyahNumber);
+    if (activeAyahNumber < currentSurah.numberOfAyahs) {
+      preloadAyahResources(activeReciter.id, activeReciter.folder, surahNumber, activeAyahNumber + 1);
+    }
+  }, [activeReciter.id, activeReciter.folder, surahNumber, activeAyahNumber, currentSurah]);
 
   const refreshClips = async () => {
     try {
@@ -253,8 +489,9 @@ export function RecitePage() {
   };
 
   const fetchReport = useCallback(async () => {
+    setReportError(null);
     if (!user || !user.emailVerified) {
-      setReport(null);
+      setReport(loadGuestRecitationReport());
       return;
     }
     setLoadingReport(true);
@@ -262,7 +499,8 @@ export function RecitePage() {
       const data = await loadRecitationReport(user.uid);
       setReport(data);
     } catch {
-      // ignore offline
+      setReportError('تعذر تحميل التقرير السحابي حاليًا؛ تم عرض آخر البيانات المحفوظة محليًا.');
+      setReport(loadGuestRecitationReport());
     } finally {
       setLoadingReport(false);
     }
@@ -272,98 +510,178 @@ export function RecitePage() {
     if (tab === 'report') void fetchReport();
   }, [tab, fetchReport]);
 
-  const stopHelpAudio = () => {
-    if (helpAudioRef.current) {
-      helpAudioRef.current.pause();
-      helpAudioRef.current = null;
-    }
-    setPlayingHelpAudio(false);
-  };
+  /**
+   * Core Sheikh Audio Player — plays either a verified word-level segment or safely
+   * falls back to the full EveryAyah MP3, with strict echo prevention.
+   */
+  const playSheikhSegment = useCallback(
+    async (params: {
+      purpose: 'correction' | 'prompt' | 'manual';
+      ayahNumber: number;
+      wordStartIndex: number;
+      wordEndIndex: number;
+      forceFullAyah?: boolean;
+      afterState: 'LISTENING' | 'WAITING_REPEAT';
+      promptNoteAr?: string;
+    }) => {
+      // Stop any global background reciter track to avoid overlapping audio
+      if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
-  const playVerifiedAyahAudio = (ayahNum: number) => {
-    stopHelpAudio();
-    const url = buildEveryAyahUrl(reciterFolder, surahNumber, ayahNum);
-    const audio = new Audio(url);
-    helpAudioRef.current = audio;
-    setPlayingHelpAudio(true);
-    audio.onended = () => setPlayingHelpAudio(false);
-    audio.onerror = () => {
-      setPlayingHelpAudio(false);
-      setRecError('تعذر تشغيل صوت القارئ الموثوق لهذه الآية حاليًا.');
-    };
-    void audio.play().catch(() => {
-      setPlayingHelpAudio(false);
-      setRecError('اضغط مجددًا لتشغيل تلاوة القارئ.');
-    });
-  };
+      const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === params.ayahNumber);
+      const reciter = getReciterByFolder(reciterFolderRef.current) ?? VERIFIED_RECITERS[3];
+      const nextSheikhState: SheikhSessionState =
+        params.purpose === 'correction' ? 'CORRECTING' : 'PROMPTING';
 
-  // Pause/forgetfulness timer check while actively listening
+      // Gate ASR & silence timer synchronously BEFORE fetching or starting audio
+      if (phaseRef.current === 'active') {
+        gateAsrForSheikhAudio();
+        setSheikhStateSync(nextSheikhState);
+      }
+      setPlayingHelpAudio(true);
+      setRecError(null);
+      if (params.promptNoteAr) setBriefPromptNote(params.promptNoteAr);
+
+      const finishAndResume = () => {
+        setPlayingHelpAudio(false);
+        if (phaseRef.current === 'active') {
+          resumeAsrAfterSheikhAudio(params.afterState);
+        } else if (phaseRef.current === 'paused') {
+          isSheikhAudioActiveRef.current = false;
+          setSheikhStateSync('PAUSED');
+        } else {
+          isSheikhAudioActiveRef.current = false;
+          setSheikhStateSync('IDLE');
+        }
+      };
+
+      const plan = params.forceFullAyah
+        ? {
+            mode: 'full_ayah_fallback' as const,
+            audioUrl: buildEveryAyahUrl(reciter.folder, surahNumberRef.current, params.ayahNumber),
+            reason: 'unavailable' as const,
+          }
+        : await resolveWordSlicePlayback({
+            reciterId: reciter.id,
+            reciterFolder: reciter.folder,
+            surahNumber: surahNumberRef.current,
+            ayahNumber: params.ayahNumber,
+            wordStartIndex: params.wordStartIndex,
+            wordEndIndex: params.wordEndIndex,
+            expectedWordCount: ayahWords.length,
+          });
+
+      // Guard if user paused/ended/reset while resolving segment metadata
+      if (phaseRef.current === 'idle' || phaseRef.current === 'paused' || phaseRef.current === 'ended') {
+        if (params.purpose !== 'manual') {
+          finishAndResume();
+          return;
+        }
+      }
+
+      if (plan.mode === 'full_ayah_fallback' && !params.forceFullAyah) {
+        setFallbackBadgeReason('يتوفر تصحيح على مستوى الآية فقط لهذا القارئ');
+      } else if (plan.mode === 'word_segment') {
+        setFallbackBadgeReason(null);
+      }
+
+      segmentPlayerRef.current.play(plan, {
+        onEnd: finishAndResume,
+        onError: (msgAr) => {
+          setRecError(msgAr);
+          finishAndResume();
+        },
+      });
+    },
+    [gateAsrForSheikhAudio, globalAudioPlaying, resumeAsrAfterSheikhAudio, setSheikhStateSync, stopPlaybackKeepingReciter],
+  );
+
+  // Silence / Hesitation timer — completely independent from error-count escalation!
   useEffect(() => {
     if (phase !== 'active') return;
     const id = window.setInterval(() => {
+      // Strict echo & state guard: pause silence timer whenever Sheikh audio is active or cooling down
+      if (
+        isSheikhAudioActiveRef.current ||
+        Date.now() < echoCooldownUntilRef.current ||
+        (sheikhStateRef.current !== 'LISTENING' && sheikhStateRef.current !== 'WAITING_REPEAT')
+      ) {
+        return;
+      }
+
       const current = engineRef.current;
       if (current.status === 'completed') {
         setPhase('ended');
+        setSheikhStateSync('IDLE');
         return;
       }
+      const curToken = tokensRef.current[current.cursorIndex];
+      if (!curToken) return;
+
       const elapsedSec = (Date.now() - current.lastSpeechAtMs) / 1000;
-      if (elapsedSec >= pauseWaitRef.current) {
-        setEngine((prev) => {
-          const next = registerPauseTimeout(
-            prev,
-            tokensRef.current,
-            modeRef.current,
-            maxHelpRef.current,
-            Date.now(),
-          );
-          engineRef.current = next;
-          return next;
-        });
+      if (elapsedSec < silenceWaitRef.current) return;
+
+      const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === curToken.ayahNumber);
+      const target = resolveSilencePromptTarget(
+        ayahWords,
+        curToken.wordIndexInAyah,
+        silenceBehaviorRef.current,
+      );
+
+      setEngine((prev) => {
+        const next = registerSilencePrompt(
+          prev,
+          tokensRef.current,
+          target.globalIndices,
+          silenceBehaviorRef.current,
+          Date.now(),
+          isSheikhAudioActiveRef.current,
+        );
+        engineRef.current = next;
+        return next;
+      });
+
+      // Clear brief prompt highlight after 4.5s
+      if (promptHighlightTimerRef.current !== null) {
+        window.clearTimeout(promptHighlightTimerRef.current);
       }
-    }, 500);
+      promptHighlightTimerRef.current = window.setTimeout(() => {
+        promptHighlightTimerRef.current = null;
+        setEngine((prev) => ({ ...prev, promptedGlobalIndices: [] }));
+      }, 4500);
+
+      if (target.mode === 'visual_hint') {
+        setBriefPromptNote('تلميح بصري لمساعدتك على التذكر — واصل التلاوة عندما تكون جاهزًا.');
+        return;
+      }
+
+      void playSheikhSegment({
+        purpose: 'prompt',
+        ayahNumber: curToken.ayahNumber,
+        wordStartIndex: target.wordStartIndex,
+        wordEndIndex: target.wordEndIndex,
+        forceFullAyah: target.mode === 'full_ayah',
+        afterState: 'LISTENING',
+        promptNoteAr:
+          target.mode === 'full_ayah'
+            ? 'الشيخ يعيد الآية لتنشيط التذكر — واصل بعدها.'
+            : 'الشيخ يلقّنك بداية الموضع — واصل التلاوة من الكلمة التالية.',
+      });
+    }, 450);
     return () => window.clearInterval(id);
-  }, [phase]);
+  }, [phase, playSheikhSegment, setSheikhStateSync]);
 
-  // Auto-play reciter audio when progressive help reaches level 4 in memorize mode
-  const lastAutoPlayedLevelRef = useRef<string>('');
-  useEffect(() => {
-    if (phase !== 'active' || mode !== 'memorize' || !activeToken) return;
-    if (engine.hintLevel === 4 && maxHelpLevel >= 4) {
-      const key = `${activeToken.ayahNumber}:${activeToken.globalIndex}`;
-      if (lastAutoPlayedLevelRef.current !== key) {
-        lastAutoPlayedLevelRef.current = key;
-        playVerifiedAyahAudio(activeToken.ayahNumber);
-      }
-    }
-  }, [engine.hintLevel, phase, mode, activeToken, maxHelpLevel]);
+  const applySpokenWord = useCallback(
+    (word: string, confidence: number) => {
+      // Strict echo prevention: discard any delayed/buffered speech result during audio or cooldown
+      const suppressed =
+        isSheikhAudioActiveRef.current ||
+        Date.now() < echoCooldownUntilRef.current ||
+        sheikhStateRef.current === 'CORRECTING' ||
+        sheikhStateRef.current === 'PROMPTING' ||
+        sheikhStateRef.current === 'PAUSED';
+      if (suppressed) return;
 
-  const teardownStreams = () => {
-    shouldRestartAsrRef.current = false;
-    monitorRef.current.stop();
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
-    }
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      try {
-        recorderRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  };
-
-  const applySpokenWord = useCallback((word: string, confidence: number) => {
-    setEngine((prev) => {
+      const prev = engineRef.current;
       const next = processSpokenWord({
         state: prev,
         tokens: tokensRef.current,
@@ -374,15 +692,59 @@ export function RecitePage() {
         maxAutoHelpLevel: maxHelpRef.current,
         config: escalationRef.current,
         nowMs: Date.now(),
+        suppressed: false,
       });
+
       engineRef.current = next;
+      setEngine(next);
+
       if (next.status === 'completed') {
         shouldRestartAsrRef.current = false;
         setPhase('ended');
+        setSheikhStateSync('IDLE');
+        return;
       }
-      return next;
-    });
-  }, []);
+
+      // If student recovered and matched the word -> return cleanly to LISTENING
+      if (next.cursorIndex > prev.cursorIndex) {
+        setBriefPromptNote(null);
+        setSheikhStateSync('LISTENING');
+        return;
+      }
+
+      // If a confirmed mistake occurred on the locked word -> evaluate Sheikh correction trigger
+      if (next.status === 'locked_error' && next.activeError && next.errors.length > prev.errors.length) {
+        const errToken = tokensRef.current[next.cursorIndex];
+        if (!errToken) return;
+        const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === errToken.ayahNumber);
+        const action = resolveErrorCorrectionAction({
+          enabled: autoCorrectRef.current,
+          attemptNumber: next.currentWordAttempts,
+          triggerAfterAttempt: correctAfterRef.current,
+          scope: correctionScopeRef.current,
+          ayahWords,
+          currentWordIndexInAyah: errToken.wordIndexInAyah,
+        });
+
+        if (action.shouldPlay) {
+          void playSheikhSegment({
+            purpose: 'correction',
+            ayahNumber: errToken.ayahNumber,
+            wordStartIndex: action.wordStartIndex,
+            wordEndIndex: action.wordEndIndex,
+            forceFullAyah: action.isEscalatedFullAyah,
+            afterState: 'WAITING_REPEAT',
+            promptNoteAr: action.isEscalatedFullAyah
+              ? 'استمع للآية كاملة ثم أعد الكلمة الصحيحة.'
+              : 'استمع لتصحيح الشيخ ثم أعد الكلمة الصحيحة.',
+          });
+        } else {
+          setSheikhStateSync('WAITING_REPEAT');
+        }
+      }
+    },
+    [playSheikhSegment, setSheikhStateSync],
+  );
 
   const attachSpeechRecognition = () => {
     const w = window as unknown as {
@@ -400,7 +762,13 @@ export function RecitePage() {
     processedResultTextRef.current.clear();
 
     rec.onresult = (ev) => {
-      if (phaseRef.current !== 'active') return;
+      if (
+        phaseRef.current !== 'active' ||
+        isSheikhAudioActiveRef.current ||
+        Date.now() < echoCooldownUntilRef.current
+      ) {
+        return;
+      }
       const transcriptParts: string[] = [];
       for (let i = 0; i < ev.results.length; i++) {
         const res = ev.results[i];
@@ -413,15 +781,13 @@ export function RecitePage() {
           if (newWords.length > 0) {
             processedResultTextRef.current.set(i, text);
             const rawConf = typeof res[0].confidence === 'number' ? res[0].confidence : 0;
-            // Some browsers report confidence = 0 on interim results; treat final or non-zero carefully
             const conf = res.isFinal ? (rawConf > 0 ? rawConf : 0.72) : rawConf;
-            // Evaluate ONLY finalized words or high-confidence interim words to prevent false flicker
             if (res.isFinal || conf >= 0.6) {
               for (const wItem of newWords) {
                 applySpokenWord(wItem, conf);
               }
             } else {
-              // Keep silence timer alive while user is actively reciting
+              // Active speech keeps the silence timer alive without false errors
               setEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
               monitorRef.current.resetSilenceTimer();
             }
@@ -442,9 +808,19 @@ export function RecitePage() {
 
     rec.onend = () => {
       processedResultTextRef.current.clear();
-      if (shouldRestartAsrRef.current && phaseRef.current === 'active') {
-        window.setTimeout(() => {
-          if (shouldRestartAsrRef.current && phaseRef.current === 'active') {
+      if (
+        shouldRestartAsrRef.current &&
+        phaseRef.current === 'active' &&
+        !isSheikhAudioActiveRef.current
+      ) {
+        if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null;
+          if (
+            shouldRestartAsrRef.current &&
+            phaseRef.current === 'active' &&
+            !isSheikhAudioActiveRef.current
+          ) {
             try {
               rec.start();
             } catch {
@@ -467,9 +843,9 @@ export function RecitePage() {
   const startSession = async () => {
     setRecError(null);
     setSaveFeedback(null);
+    setBriefPromptNote(null);
     setLiveTranscript('');
     setRevealInTestMode(false);
-    lastAutoPlayedLevelRef.current = '';
 
     if (!privacyAccepted) {
       setRecError('يرجى الموافقة أولًا على إشعار الميكروفون والخصوصية قبل بدء التسميع المباشر.');
@@ -479,6 +855,8 @@ export function RecitePage() {
       setRecError('انتظر اكتمال تحميل النص القرآني المعتمد أولًا.');
       return;
     }
+
+    if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
     const fresh = createInitialEngineState(Date.now());
     setEngine(fresh);
@@ -494,7 +872,6 @@ export function RecitePage() {
       });
       streamRef.current = stream;
 
-      // Start on-device audio quality & pause monitor
       monitorRef.current.start(stream, (snap) => {
         setAudioSnap(snap);
       });
@@ -530,23 +907,35 @@ export function RecitePage() {
         recorderRef.current = null;
       }
 
+      phaseRef.current = 'active';
+      setPhase('active');
+      setSheikhStateSync('LISTENING');
+
       if (speechSupported && isOnline) {
         attachSpeechRecognition();
       }
-
-      setPhase('active');
     } catch {
+      setSheikhStateSync('IDLE');
       setRecError('تعذر الوصول إلى الميكروفون. يرجى السماح بإذن الميكروفون من إعدادات المتصفح.');
     }
   };
 
   const pauseSession = () => {
+    clearTimers();
+    stopHelpAudio();
+    phaseRef.current = 'paused';
     setPhase('paused');
+    setSheikhStateSync('PAUSED');
     shouldRestartAsrRef.current = false;
     monitorRef.current.setPaused(true);
+    processedResultTextRef.current.clear();
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        if (typeof recognitionRef.current.abort === 'function') {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current.stop();
+        }
       } catch {
         // ignore
       }
@@ -561,8 +950,14 @@ export function RecitePage() {
   };
 
   const resumeSession = () => {
+    phaseRef.current = 'active';
     setPhase('active');
+    const nextState: SheikhSessionState =
+      engineRef.current.status === 'locked_error' ? 'WAITING_REPEAT' : 'LISTENING';
+    setSheikhStateSync(nextState);
+    processedResultTextRef.current.clear();
     monitorRef.current.setPaused(false);
+    monitorRef.current.resetSilenceTimer();
     setEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
     if (recorderRef.current && recorderRef.current.state === 'paused') {
       try {
@@ -584,7 +979,9 @@ export function RecitePage() {
   const endSession = () => {
     stopHelpAudio();
     teardownStreams();
+    phaseRef.current = 'ended';
     setPhase('ended');
+    setSheikhStateSync('IDLE');
   };
 
   const resetSession = () => {
@@ -594,27 +991,37 @@ export function RecitePage() {
     setEngine(fresh);
     engineRef.current = fresh;
     setLiveTranscript('');
+    setBriefPromptNote(null);
     setAudioSnap(IDLE_AUDIO);
     setSaveFeedback(null);
     setRevealInTestMode(false);
+    phaseRef.current = 'idle';
     setPhase('idle');
+    setSheikhStateSync('IDLE');
   };
 
   const restartCurrentAyah = () => {
     if (!activeToken) return;
     const firstIdx = tokens.findIndex((t) => t.ayahNumber === activeToken.ayahNumber);
     if (firstIdx < 0) return;
-    setEngine((prev) => ({
-      ...prev,
-      cursorIndex: firstIdx,
-      status: 'listening',
-      activeError: null,
-      lastUncertainMessage: null,
-      currentWordAttempts: 0,
-      hintLevel: 0,
-      lastAcceptedNorm: firstIdx > 0 ? tokens[firstIdx - 1].normalized : '',
-      lastSpeechAtMs: Date.now(),
-    }));
+    setBriefPromptNote(null);
+    setEngine((prev) => {
+      const next: EngineState = {
+        ...prev,
+        cursorIndex: firstIdx,
+        status: 'listening',
+        activeError: null,
+        lastUncertainMessage: null,
+        currentWordAttempts: 0,
+        hintLevel: 0,
+        promptedGlobalIndices: [],
+        lastAcceptedNorm: firstIdx > 0 ? tokens[firstIdx - 1].normalized : '',
+        lastSpeechAtMs: Date.now(),
+      };
+      engineRef.current = next;
+      return next;
+    });
+    if (phaseRef.current === 'active') setSheikhStateSync('LISTENING');
   };
 
   const requestExtraHint = () => {
@@ -637,12 +1044,30 @@ export function RecitePage() {
   };
 
   const handleSaveSession = async () => {
-    if (!user || !user.emailVerified) {
-      setSaveFeedback({ type: 'err', text: 'يرجى تسجيل الدخول وتوثيق البريد الإلكتروني لحفظ الجلسة وربطها بالمراجعة.' });
-      return;
-    }
     setSavingSession(true);
     setSaveFeedback(null);
+    const mastered = canMarkRangeAsMastered(engine, tokens.length);
+
+    // Always persist metadata locally so Guest Report & offline recovery never lose progress
+    const localRes = recordGuestRecitationSession({
+      surahNumber,
+      startAyah,
+      endAyah,
+      transcriptPreview: liveTranscript,
+      totalWords: tokens.length,
+      state: engine,
+      mastered,
+    });
+
+    if (!user || !user.emailVerified) {
+      setSaveFeedback({
+        type: 'ok',
+        text: `تم حفظ تقرير الجلسة محليًا على جهازك (${localRes.savedWordsCount} كلمة صعبة، ${localRes.savedPromptedCount} تلقين). سجّل الدخول ووثّق بريدك لمزامنتها سحابيًا.`,
+      });
+      setSavingSession(false);
+      return;
+    }
+
     try {
       const res = await syncSmartRecitationSession({
         uid: user.uid,
@@ -658,17 +1083,48 @@ export function RecitePage() {
         type: 'ok',
         text: res.markedMastered
           ? 'تم حفظ الجلسة بنجاح وتحديث جدول المراجعة المتباعدة وتوثيق إتقان هذا النطاق.'
-          : `تم حفظ الجلسة (${res.savedWordsCount} كلمة صعبة) وجدولة المراجعة القريبة تلقائيًا دون اعتبار الآيات متقنة.`,
+          : `تم حفظ الجلسة (${res.savedWordsCount} كلمة صعبة، ${engine.promptedWords.length} تلقين) وجدولة المراجعة القريبة تلقائيًا.`,
       });
     } catch {
-      setSaveFeedback({ type: 'err', text: 'تعذر حفظ الجلسة في قاعدة البيانات. تحقق من الاتصال.' });
+      setSaveFeedback({
+        type: 'err',
+        text: 'حُفظت الجلسة محليًا، لكن تعذر رفعها الآن إلى السحابة. يمكنك المزامنة لاحقًا من تقرير الكلمات الصعبة.',
+      });
     } finally {
       setSavingSession(false);
     }
   };
 
-  const handleMarkWordResolved = async (id: string) => {
+  const handleSyncGuestReport = async () => {
     if (!user || !user.emailVerified) return;
+    setSyncingGuest(true);
+    setReportError(null);
+    try {
+      await syncGuestDataToCloud(user);
+      await fetchReport();
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'تعذرت المزامنة حاليًا.');
+    } finally {
+      setSyncingGuest(false);
+    }
+  };
+
+  const handleMarkWordResolved = async (id: string) => {
+    setReportError(null);
+    if (!user || !user.emailVerified || report?.source === 'local') {
+      markGuestDifficultWordResolved(id);
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              difficultWords: prev.difficultWords.map((w) =>
+                w.id === id ? { ...w, resolved: true } : w,
+              ),
+            }
+          : prev,
+      );
+      return;
+    }
     try {
       await updateDoc(doc(db, 'difficult_words', id), {
         resolved: true,
@@ -685,7 +1141,7 @@ export function RecitePage() {
           : prev,
       );
     } catch {
-      // ignore error silently
+      setReportError('تعذر تحديث حالة الكلمة في قاعدة البيانات. تحقق من الاتصال بالإنترنت.');
     }
   };
 
@@ -694,7 +1150,6 @@ export function RecitePage() {
     await refreshClips();
   };
 
-  // Group verified tokens by ayah for crisp Mushaf-like display
   const tokensByAyah = useMemo(() => {
     const groups: Array<{ ayahNumber: number; words: typeof tokens }> = [];
     for (const t of tokens) {
@@ -712,8 +1167,8 @@ export function RecitePage() {
   const accuracyPct = tokens.length ? Math.round((engine.matchedCount / tokens.length) * 100) : 0;
   const currentHintText = mode === 'memorize' ? computeHintText(activeToken ?? undefined, engine.hintLevel) : null;
   const isMasteredResult = canMarkRangeAsMastered(engine, tokens.length);
+  const promptedWordsCount = engine.promptedWords.length;
 
-  // Error counts by type for session summary
   const errorBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const e of engine.errors) {
@@ -722,20 +1177,27 @@ export function RecitePage() {
     return Object.entries(counts);
   }, [engine.errors]);
 
+  const sheikhBadgeClasses =
+    sheikhState === 'LISTENING'
+      ? 'bg-[#EEF4F1] text-[#1B5E4A] border-[#1B5E4A]/30 dark:bg-[#192822] dark:text-[#66C2A3] dark:border-[#4DA88A]/30'
+      : sheikhState === 'CORRECTING' || sheikhState === 'PROMPTING' || sheikhState === 'WAITING_REPEAT'
+        ? 'bg-[#FAF4E8] text-[#7D5E24] border-[#9C7A3C]/40 dark:bg-[#282217] dark:text-[#E5C98A] dark:border-[#C5A059]/40'
+        : 'bg-[#F3F2ED] text-[#5A635E] border-[#E5E2DA] dark:bg-[#222D28] dark:text-[#A3B0A9] dark:border-[#2E3B36]';
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-      {/* Header */}
+      {/* Header with pure Arabic RTL eyebrow */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
-            HIFZ by AMIR · Smart Recitation · رواية حفص عن عاصم · مجاني بالكامل
+            حِفْظ بواسطة أمير · التسميع الذكي · رواية حفص عن عاصم · مجاني بالكامل
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-2.5 pt-0.5 font-editorial text-3xl font-bold leading-[1.45] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             التسميع الذكي المباشر
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-            استماع مستمر ومتابعة كلمة بكلمة فوق النص القرآني المعتمد (Tanzil v1.1 – SHA-256)، مع منع تخطي الكلمات
-            وتتبع التوقفات والتلميحات المتدرجة والربط التلقائي بنظام المراجعة.
+            متابعة كلمة بكلمة فوق النص القرآني المعتمد (حفص عن عاصم)، مع تصحيح وتلقين تفاعلي بصوت الشيخ المختار
+            وعزل كامل للصدى وتقارير محلية وسحابية.
           </p>
         </div>
 
@@ -773,17 +1235,16 @@ export function RecitePage() {
           <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
           <div>
             <strong>شفافية علمية وتقنية:</strong> يعمل النظام مجانًا عبر مراقبة الصوت محليًا (Web Audio API) والتعرف
-            الصوتي المباشر في المتصفح (Web Speech API). لا يُستخدم الذكاء الاصطناعي (Gemini) لتوليد أو تعديل النص
-            القرآني مطلقًا. هذه الأداة <strong>مساعدة لمتابعة الكلمات والاسترجاع فقط وليست بديلًا عن معلم مجاز</strong>؛
-            لا يمكنها الحكم القطعي على أحكام التجويد (المدود، الغنة، الإخفاء، القلقلة، المخارج).
+            الصوتي في المتصفح (Web Speech API). لا يُستخدم الذكاء الاصطناعي لتوليد أو تعديل النص القرآني مطلقًا. هذه الأداة{' '}
+            <strong>مساعدة لمتابعة الكلمات والاسترجاع وليست بديلًا عن معلم مجاز</strong>.
             {!speechSupported && (
               <span className="mt-1 block font-semibold text-red-700 dark:text-red-400">
-                متصفحك الحالي لا يدعم التعرف الصوتي المستمر؛ يمكنك استخدام الإدخال اليدوي للاختبار أو التسجيل المحلي للاستماع لنفسك.
+                متصفحك الحالي لا يدعم التعرف الصوتي المستمر؛ يمكنك استخدام الإدخال اليدوي للاختبار أو التسجيل المحلي.
               </span>
             )}
             {!isOnline && (
               <span className="mt-1 block font-semibold text-amber-800 dark:text-amber-300">
-                أنت غير متصل بالإنترنت حاليًا: يعمل فحص جودة الميكروفون محليًا، بينما يحتاج التعرف الصوتي في المتصفح إلى اتصال إنترنت.
+                أنت غير متصل بالإنترنت حاليًا: فحص الميكروفون والتقرير المحلي يعملان، بينما يحتاج التعرف الصوتي إلى إنترنت.
               </span>
             )}
           </div>
@@ -792,20 +1253,45 @@ export function RecitePage() {
 
       {tab === 'report' ? (
         <section className="mt-6 space-y-6">
-          {!user || !user.emailVerified ? (
-            <div className="rounded-xl border border-[#E5E2DA] bg-white p-8 text-sm text-[#4C5550] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#A3B0A9]">
-              سجّل الدخول ووثّق بريدك الإلكتروني لعرض تقرير الكلمات الصعبة والآيات المتقنة وجلسات التسميع عبر حسابك.
+          {/* Guest notice & Cloud Sync trigger */}
+          {(!user || !user.emailVerified) ? (
+            <div className="rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-xs leading-6 text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+              <strong>وضع الزائر المحلي:</strong> تُعرض تقاريرك (الكلمات الصعبة، الكلمات التي احتاجت تلقينًا، والنطاقات
+              المتقنة) من ذاكرة جهازك مباشرة. يمكنك تسجيل الدخول وتوثيق بريدك الإلكتروني لاحقًا لمزامنتها مع حسابك السحابي.
             </div>
-          ) : loadingReport ? (
-            <p className="text-sm text-[#5A635E]">جاري تحميل تقريرك الحقيقي من قاعدة البيانات...</p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3.5 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
+              <span className="text-[#4C5550] dark:text-[#A3B0A9]">
+                يُعرض التقرير من حسابك الموثق. إذا كانت لديك جلسات سابقة في وضع الزائر يمكنك مزامنتها الآن.
+              </span>
+              <button
+                type="button"
+                disabled={syncingGuest}
+                onClick={() => void handleSyncGuestReport()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1B5E4A] px-3.5 font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-60 dark:border-[#4DA88A] dark:text-[#4DA88A]"
+              >
+                <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{syncingGuest ? 'جاري المزامنة...' : 'مزامنة تقارير الزائر'}</span>
+              </button>
+            </div>
+          )}
+
+          {reportError && (
+            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+              {reportError}
+            </p>
+          )}
+
+          {loadingReport ? (
+            <p className="text-sm text-[#5A635E]">جاري تحميل تقريرك...</p>
           ) : report ? (
             <>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
                   { label: 'عدد جلسات التسميع', val: String(report.totalSessions) },
                   { label: 'نطاقات متقنة بدون أخطاء', val: String(report.masteredRanges.length) },
-                  { label: 'نطاقات تحتاج مراجعة', val: String(report.reviewRanges.filter((r) => r.needsHardReview).length) },
                   { label: 'كلمات صعبة نشطة', val: String(report.difficultWords.filter((w) => !w.resolved).length) },
+                  { label: 'كلمات احتاجت تلقينًا', val: String(report.promptedWords.length) },
                 ].map((k) => (
                   <div
                     key={k.label}
@@ -818,7 +1304,7 @@ export function RecitePage() {
               </div>
 
               <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-                <h2 className="text-base font-semibold">الكلمات الصعبة والأخطاء المتكررة عبر الجلسات</h2>
+                <h2 className="text-base font-semibold">الكلمات الصعبة والأخطاء المتكررة</h2>
                 {report.difficultWords.length === 0 ? (
                   <p className="mt-3 text-sm text-[#5A635E]">لا توجد كلمات صعبة مسجلة حتى الآن.</p>
                 ) : (
@@ -834,7 +1320,6 @@ export function RecitePage() {
                           </p>
                           <p className="mt-0.5 text-xs text-[#5A635E] tabular-nums">
                             {errorTypeLabelAr(w.lastErrorType)} · {w.errorCount} أخطاء في {w.sessionCount} جلسات
-                            {w.sessionCount >= 2 && !w.resolved && ' · يُنصح بإعادة حفظ الآية'}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -871,15 +1356,20 @@ export function RecitePage() {
 
               <div className="grid gap-6 md:grid-cols-2">
                 <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-                  <h2 className="text-base font-semibold">نطاقات متقنة</h2>
-                  {report.masteredRanges.length === 0 ? (
-                    <p className="mt-3 text-sm text-[#5A635E]">لم يُوثّق نطاق خالٍ من الأخطاء بعد.</p>
+                  <h2 className="text-base font-semibold">كلمات احتاجت تلقينًا عند السكوت</h2>
+                  {report.promptedWords.length === 0 ? (
+                    <p className="mt-3 text-sm text-[#5A635E]">لا توجد كلمات احتاجت تلقينًا بعد.</p>
                   ) : (
                     <ul className="mt-3 space-y-2 text-sm tabular-nums">
-                      {report.masteredRanges.map((r, i) => (
-                        <li key={i} className="flex items-center justify-between">
-                          <span>سورة {r.surahNumber} · الآيات {r.startAyah}–{r.endAyah}</span>
-                          <span className="text-xs text-[#1B5E4A] dark:text-[#4DA88A]">متقن</span>
+                      {report.promptedWords.slice(0, 15).map((p) => (
+                        <li key={p.id} className="flex items-center justify-between gap-2">
+                          <span>
+                            <strong className="font-editorial text-lg">{p.wordText}</strong>{' '}
+                            <span className="text-xs text-[#6B746F]">
+                              (سورة {p.surahNumber} · آية {p.ayahNumber})
+                            </span>
+                          </span>
+                          <span className="text-xs text-[#9C7A3C] dark:text-[#C5A059]">{p.promptCount}×</span>
                         </li>
                       ))}
                     </ul>
@@ -887,17 +1377,15 @@ export function RecitePage() {
                 </div>
 
                 <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-                  <h2 className="text-base font-semibold">المراجعة المجدولة تلقائيًا</h2>
-                  {report.reviewRanges.length === 0 ? (
-                    <p className="mt-3 text-sm text-[#5A635E]">لا توجد مراجعات مجدولة بعد.</p>
+                  <h2 className="text-base font-semibold">نطاقات متقنة</h2>
+                  {report.masteredRanges.length === 0 ? (
+                    <p className="mt-3 text-sm text-[#5A635E]">لم يُوثّق نطاق خالٍ من الأخطاء والتلقين بعد.</p>
                   ) : (
                     <ul className="mt-3 space-y-2 text-sm tabular-nums">
-                      {report.reviewRanges.slice(0, 10).map((r, i) => (
+                      {report.masteredRanges.map((r, i) => (
                         <li key={i} className="flex items-center justify-between">
                           <span>سورة {r.surahNumber} · الآيات {r.startAyah}–{r.endAyah}</span>
-                          <span className={`text-xs ${r.needsHardReview ? 'text-amber-700 dark:text-amber-400' : 'text-[#5A635E]'}`}>
-                            {r.needsHardReview ? 'مراجعة عاجلة' : new Date(r.dueDateIso).toLocaleDateString('ar-EG')}
-                          </span>
+                          <span className="text-xs text-[#1B5E4A] dark:text-[#4DA88A]">متقن</span>
                         </li>
                       ))}
                     </ul>
@@ -911,13 +1399,13 @@ export function RecitePage() {
         <>
           {/* Mode Switch + Surah Selector + Settings Toggle */}
           <div className="mt-6 rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={phase === 'active' || phase === 'paused'}
                   onClick={() => setMode('memorize')}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium cursor-pointer disabled:opacity-60 ${
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     mode === 'memorize'
                       ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]'
                       : 'border-[#D4CFC3] text-[#4C5550] dark:border-[#2E3B36] dark:text-[#A3B0A9]'
@@ -930,32 +1418,34 @@ export function RecitePage() {
                   type="button"
                   disabled={phase === 'active' || phase === 'paused'}
                   onClick={() => setMode('test')}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium cursor-pointer disabled:opacity-60 ${
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     mode === 'test'
                       ? 'border-[#9C7A3C] bg-[#FAF4E8] text-[#7D5E24] dark:border-[#C5A059] dark:bg-[#282217] dark:text-[#E5C98A]'
                       : 'border-[#D4CFC3] text-[#4C5550] dark:border-[#2E3B36] dark:text-[#A3B0A9]'
                   }`}
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>وضع الاختبار (بدون تلميحات تلقائية)</span>
+                  <span>وضع الاختبار</span>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowSettings((p) => !p)}
+                aria-expanded={showSettings}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
               >
                 <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>إعدادات التسميع والتدرج</span>
+                <span>إعدادات الشيخ والتسميع</span>
               </button>
             </div>
 
             {quran && currentSurah && (
               <div className="mt-4 grid gap-4 sm:grid-cols-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#5A635E]">السورة</label>
+                  <label htmlFor="recite-surah" className="block text-xs font-medium text-[#5A635E]">السورة</label>
                   <select
+                    id="recite-surah"
                     disabled={phase === 'active' || phase === 'paused'}
                     value={surahNumber}
                     onChange={(e) => {
@@ -976,8 +1466,9 @@ export function RecitePage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">من آية</label>
+                  <label htmlFor="recite-start-ayah" className="block text-xs font-medium text-[#5A635E]">من آية</label>
                   <input
+                    id="recite-start-ayah"
                     disabled={phase === 'active' || phase === 'paused'}
                     type="number"
                     min={1}
@@ -993,8 +1484,9 @@ export function RecitePage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">إلى آية</label>
+                  <label htmlFor="recite-end-ayah" className="block text-xs font-medium text-[#5A635E]">إلى آية</label>
                   <input
+                    id="recite-end-ayah"
                     disabled={phase === 'active' || phase === 'paused'}
                     type="number"
                     min={startAyah}
@@ -1010,101 +1502,176 @@ export function RecitePage() {
               </div>
             )}
 
+            {/* Expanded Interactive Sheikh & Recitation Settings */}
             {showSettings && (
-              <div className="mt-5 grid gap-4 border-t border-[#E5E2DA] pt-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#28332F]">
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">القارئ المعتمد للتصحيح الصوتي</label>
-                  <select
-                    value={reciterFolder}
-                    onChange={(e) => setReciterFolder(e.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
-                  >
-                    {VERIFIED_RECITERS.map((r) => (
-                      <option key={r.id} value={r.folder}>{r.nameAr}</option>
-                    ))}
-                  </select>
+              <div className="mt-5 space-y-5 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
+                {/* Section 1: Sheikh Mistake Correction */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="sm:col-span-2 flex items-center gap-2.5 pt-2">
+                    <input
+                      id="opt-auto-correct"
+                      type="checkbox"
+                      checked={autoCorrectEnabled}
+                      onChange={(e) => setAutoCorrectEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#1B5E4A]"
+                    />
+                    <label htmlFor="opt-auto-correct" className="text-xs font-medium text-[#1E2421] dark:text-[#EDF1EE] cursor-pointer">
+                      تفعيل التصحيح الصوتي التلقائي عند الخطأ
+                    </label>
+                  </div>
+                  <div>
+                    <label htmlFor="opt-correct-after" className="block text-xs font-medium text-[#5A635E]">
+                      التصحيح الصوتي بعد خطأ رقم (1–5)
+                    </label>
+                    <input
+                      id="opt-correct-after"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={correctAfterAttempt}
+                      onChange={(e) =>
+                        setCorrectAfterAttempt(Math.max(1, Math.min(5, Number(e.target.value) || 2)))
+                      }
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="opt-correct-scope" className="block text-xs font-medium text-[#5A635E]">
+                      نطاق التصحيح الصوتي
+                    </label>
+                    <select
+                      id="opt-correct-scope"
+                      value={correctionScope}
+                      onChange={(e) => setCorrectionScope(e.target.value as CorrectionScope)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      <option value="single_word">كلمة واحدة فقط</option>
+                      <option value="with_previous">كلمة مع السابقة</option>
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">مدة الانتظار قبل التلميح (ثوانٍ)</label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={20}
-                    value={pauseWaitSec}
-                    onChange={(e) => setPauseWaitSec(Math.max(3, Math.min(20, Number(e.target.value) || 6)))}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
-                  />
+
+                {/* Section 2: Sheikh Silence / Hesitation Prompting */}
+                <div className="grid gap-4 border-t border-[#ECEAE3] pt-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#25302C]">
+                  <div>
+                    <label htmlFor="opt-silence-wait" className="block text-xs font-medium text-[#5A635E]">
+                      مدة الانتظار قبل التلقين (ثوانٍ)
+                    </label>
+                    <input
+                      id="opt-silence-wait"
+                      type="number"
+                      min={2}
+                      max={20}
+                      value={silenceWaitSec}
+                      onChange={(e) =>
+                        setSilenceWaitSec(Math.max(2, Math.min(20, Number(e.target.value) || 5)))
+                      }
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="opt-silence-behavior" className="block text-xs font-medium text-[#5A635E]">
+                      سلوك الشيخ عند السكوت
+                    </label>
+                    <select
+                      id="opt-silence-behavior"
+                      value={silenceBehavior}
+                      onChange={(e) => setSilenceBehavior(e.target.value as SilenceBehavior)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      <option value="visual_hint">تلميح بصري فقط (أول حرف)</option>
+                      <option value="one_word">تلقين كلمة واحدة بصوت الشيخ</option>
+                      <option value="two_words">تلقين كلمتين بصوت الشيخ</option>
+                      <option value="full_ayah">تشغيل الآية كاملة</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2 pt-5">
+                    <input
+                      id="opt-reveal-prompt-test"
+                      type="checkbox"
+                      checked={revealPromptInTest}
+                      onChange={(e) => setRevealPromptInTest(e.target.checked)}
+                      className="h-4 w-4 accent-[#9C7A3C]"
+                    />
+                    <label htmlFor="opt-reveal-prompt-test" className="text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
+                      كشف الكلمة الملقَّنة مؤقتًا في الاختبار
+                    </label>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">أقصى مستوى مساعدة تلقائية (1–5)</label>
-                  <select
-                    value={maxHelpLevel}
-                    onChange={(e) => setMaxHelpLevel(Number(e.target.value))}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
-                  >
-                    <option value={1}>1 – انتظار وتنبيه فقط</option>
-                    <option value={2}>2 – تلميح أول حرف</option>
-                    <option value={3}>3 – جزء مساعد من الكلمة</option>
-                    <option value={4}>4 – تشغيل الآية من القارئ</option>
-                    <option value={5}>5 – طلب إعادة الآية</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">نطاق لغة المتصفح الصوتي</label>
-                  <select
-                    value={speechLang}
-                    onChange={(e) => setSpeechLang(e.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
-                  >
-                    <option value="ar-SA">العربية (ar-SA) – الأفضل للفصحى</option>
-                    <option value="ar-EG">العربية (ar-EG)</option>
-                    <option value="ar-AE">العربية (ar-AE)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">إعطاء تلميح بعد خطأ رقم</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={escalation.hintAfterAttempts}
-                    onChange={(e) =>
-                      setEscalation((p) => ({
-                        ...p,
-                        hintAfterAttempts: Math.max(1, Math.min(5, Number(e.target.value) || 2)),
-                      }))
-                    }
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A635E]">تشغيل القارئ بعد خطأ رقم</label>
-                  <input
-                    type="number"
-                    min={2}
-                    max={6}
-                    value={escalation.replayWordAfterAttempts}
-                    onChange={(e) =>
-                      setEscalation((p) => ({
-                        ...p,
-                        replayWordAfterAttempts: Math.max(2, Math.min(6, Number(e.target.value) || 3)),
-                      }))
-                    }
-                    className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex items-center gap-2 pt-4">
-                  <input
-                    id="opt-local-audio"
-                    type="checkbox"
-                    checked={saveAudioLocally}
-                    onChange={(e) => setSaveAudioLocally(e.target.checked)}
-                    className="h-4 w-4 accent-[#1B5E4A]"
-                  />
-                  <label htmlFor="opt-local-audio" className="text-xs text-[#4C5550] dark:text-[#A3B0A9]">
-                    حفظ نسخة صوتية <strong>محليًا على جهازي فقط (IndexedDB)</strong> للمراجعة الذاتية
-                    {isKid && ' (معطل افتراضيًا لحماية خصوصية الأطفال)'}
-                  </label>
+
+                {/* Section 3: Reciter, Language, Existing Progressive Settings & Local Audio */}
+                <div className="grid gap-4 border-t border-[#ECEAE3] pt-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#25302C]">
+                  <div>
+                    <label htmlFor="opt-reciter" className="block text-xs font-medium text-[#5A635E]">القارئ المعتمد</label>
+                    <select
+                      id="opt-reciter"
+                      value={reciterFolder}
+                      onChange={(e) => setReciterFolder(e.target.value)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      {VERIFIED_RECITERS.map((r) => (
+                        <option key={r.id} value={r.folder}>{r.nameAr}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="opt-speech-lang" className="block text-xs font-medium text-[#5A635E]">نطاق لغة المتصفح الصوتي</label>
+                    <select
+                      id="opt-speech-lang"
+                      value={speechLang}
+                      onChange={(e) => setSpeechLang(e.target.value)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      <option value="ar-SA">العربية (ar-SA) – الأفضل للفصحى</option>
+                      <option value="ar-EG">العربية (ar-EG)</option>
+                      <option value="ar-AE">العربية (ar-AE)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="opt-max-help" className="block text-xs font-medium text-[#5A635E]">أقصى مستوى تلميح تلقائي (1–5)</label>
+                    <select
+                      id="opt-max-help"
+                      value={maxHelpLevel}
+                      onChange={(e) => setMaxHelpLevel(Number(e.target.value))}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      <option value={1}>1 – انتظار وتنبيه فقط</option>
+                      <option value={2}>2 – تلميح أول حرف</option>
+                      <option value={3}>3 – جزء مساعد من الكلمة</option>
+                      <option value={4}>4 – تصحيح صوتي</option>
+                      <option value={5}>5 – طلب إعادة الآية</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="opt-hint-after" className="block text-xs font-medium text-[#5A635E]">إعطاء تلميح بصري بعد خطأ رقم</label>
+                    <input
+                      id="opt-hint-after"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={escalation.hintAfterAttempts}
+                      onChange={(e) =>
+                        setEscalation((p) => ({
+                          ...p,
+                          hintAfterAttempts: Math.max(1, Math.min(5, Number(e.target.value) || 2)),
+                        }))
+                      }
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-4 flex items-center gap-2 pt-1">
+                    <input
+                      id="opt-local-audio"
+                      type="checkbox"
+                      checked={saveAudioLocally}
+                      onChange={(e) => setSaveAudioLocally(e.target.checked)}
+                      className="h-4 w-4 accent-[#1B5E4A]"
+                    />
+                    <label htmlFor="opt-local-audio" className="text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
+                      حفظ نسخة صوتية <strong>محليًا على جهازي فقط</strong> للمراجعة الذاتية
+                      {isKid && ' (معطل افتراضيًا لحماية خصوصية الأطفال)'}
+                    </label>
+                  </div>
                 </div>
               </div>
             )}
@@ -1122,12 +1689,12 @@ export function RecitePage() {
               />
               <label htmlFor="privacy-consent-recite" className="cursor-pointer">
                 أوافق على استخدام الميكروفون للاستماع المباشر. أعلم أن التعرف الصوتي في المتصفح (Web Speech API) يعالج
-                الصوت عبر خدمة المتصفح المجانية، وأن منصة HIFZ by AMIR <strong>لا ترفع صوتي إلى خوادمها أو تخزنه سحابيًا</strong>.
+                الصوت عبر خدمة المتصفح المجانية، وأن منصة حِفْظ بواسطة أمير <strong>لا ترفع صوتي إلى خوادمها أو تخزنه سحابيًا</strong>.
               </label>
             </div>
           )}
 
-          {/* Live Control Bar & Audio Quality Indicator */}
+          {/* Live Control Bar & Deterministic Sheikh State Indicator */}
           <div className="mt-4 rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1135,7 +1702,7 @@ export function RecitePage() {
                   <button
                     type="button"
                     onClick={() => void startSession()}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-6 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
                   >
                     <Mic className="h-4 w-4" aria-hidden="true" />
                     <span>{phase === 'ended' ? 'بدء جلسة جديدة' : 'بدء التسميع المباشر'}</span>
@@ -1146,7 +1713,7 @@ export function RecitePage() {
                       <button
                         type="button"
                         onClick={pauseSession}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#D4CFC3] px-5 text-sm font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36]"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#D4CFC3] px-4 text-sm font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36]"
                       >
                         <Pause className="h-4 w-4" aria-hidden="true" />
                         <span>إيقاف مؤقت</span>
@@ -1155,7 +1722,7 @@ export function RecitePage() {
                       <button
                         type="button"
                         onClick={resumeSession}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-sm font-medium text-white cursor-pointer"
                       >
                         <Play className="h-4 w-4" aria-hidden="true" />
                         <span>استكمال التسميع</span>
@@ -1165,7 +1732,7 @@ export function RecitePage() {
                     <button
                       type="button"
                       onClick={endSession}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-red-700 px-5 text-sm font-medium text-white cursor-pointer hover:bg-red-800"
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-red-700 px-4 text-sm font-medium text-white cursor-pointer hover:bg-red-800"
                     >
                       <Square className="h-4 w-4" aria-hidden="true" />
                       <span>إنهاء الجلسة</span>
@@ -1186,33 +1753,43 @@ export function RecitePage() {
 
                 <button
                   type="button"
-                  onClick={() => (playingHelpAudio ? stopHelpAudio() : playVerifiedAyahAudio(activeAyahNumber))}
+                  onClick={() =>
+                    playingHelpAudio
+                      ? stopHelpAudio(engineRef.current.status === 'locked_error' ? 'WAITING_REPEAT' : 'LISTENING')
+                      : void playSheikhSegment({
+                          purpose: 'manual',
+                          ayahNumber: activeAyahNumber,
+                          wordStartIndex: 0,
+                          wordEndIndex: 0,
+                          forceFullAyah: true,
+                          afterState: engineRef.current.status === 'locked_error' ? 'WAITING_REPEAT' : 'LISTENING',
+                        })
+                  }
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36]"
                 >
                   <Volume2 className="h-3.5 w-3.5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-                  <span>{playingHelpAudio ? 'إيقاف القارئ' : `تشغيل التلاوة الصحيحة (${activeReciter.nameAr})`}</span>
+                  <span>{playingHelpAudio ? 'إيقاف القارئ' : `تلاوة الآية (${activeReciter.nameAr})`}</span>
                 </button>
               </div>
 
-              {/* Live Mic Quality Meter */}
-              <div className="flex items-center gap-3 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-medium">
-                  {phase === 'active' ? (
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true" />
+              {/* Sheikh State Badge + Mic Quality Meter */}
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium ${sheikhBadgeClasses}`}
+                >
+                  {sheikhState === 'LISTENING' ? (
+                    <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true" />
+                  ) : sheikhState === 'CORRECTING' || sheikhState === 'PROMPTING' ? (
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
-                    <MicOff className="h-3.5 w-3.5 text-[#6B746F]" aria-hidden="true" />
+                    <MicOff className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
                   )}
-                  <span>
-                    {phase === 'active'
-                      ? audioSnap.isSpeaking
-                        ? 'يستمع لك الآن'
-                        : 'في انتظار الصوت'
-                      : phase === 'paused'
-                        ? 'متوقف مؤقتًا'
-                        : 'جاهز للبدء'}
-                  </span>
+                  <span>{SHEIKH_STATE_LABELS_AR[sheikhState]}</span>
                 </span>
-                <div className="h-2 w-20 overflow-hidden rounded-full bg-[#ECEAE3] dark:bg-[#222D28]" aria-label="مستوى الصوت">
+
+                <div className="h-2 w-16 overflow-hidden rounded-full bg-[#ECEAE3] dark:bg-[#222D28]" aria-label="مستوى الصوت">
                   <div
                     className={`h-full transition-all duration-100 ${
                       audioSnap.isClipping ? 'bg-red-600' : 'bg-[#1B5E4A] dark:bg-[#4DA88A]'
@@ -1234,37 +1811,57 @@ export function RecitePage() {
               </div>
             </div>
 
-            {recError && <p className="mt-3 text-xs text-red-700 dark:text-red-400">{recError}</p>}
+            {fallbackBadgeReason && (
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#FAF4E8] px-2.5 py-1 text-[11px] font-medium text-[#7D5E24] dark:bg-[#282217] dark:text-[#E5C98A]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{fallbackBadgeReason}</span>
+              </p>
+            )}
 
-            {/* Live Status Strip */}
+            {recError && (
+              <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">
+                {recError}
+              </p>
+            )}
+
+            {/* Live Status Strip with separate Mistake & Prompted counters */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E2DA] pt-3.5 text-xs tabular-nums dark:border-[#28332F]">
               <span>
-                {currentSurah?.name ?? `سورة ${surahNumber}`} · الآية الحالية: <strong>{activeAyahNumber}</strong> ·
+                {currentSurah?.name ?? `سورة ${surahNumber}`} · الآية: <strong>{activeAyahNumber}</strong> ·
                 التقدم: <strong>{progressPct}%</strong> ({engine.cursorIndex}/{tokens.length} كلمة)
               </span>
-              <span>
-                الأخطاء المسجلة: <strong className="text-red-700 dark:text-red-400">{engine.errors.length}</strong> ·
-                محاولات الكلمة الحالية: <strong>{engine.currentWordAttempts}</strong> ·
-                قراءات غير مؤكدة تم تجاهلها: <strong>{engine.uncertainCount}</strong>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  الأخطاء المسجلة: <strong className="text-red-700 dark:text-red-400">{engine.errors.length}</strong>
+                </span>
+                <span>
+                  كلمات احتاجت تلقين: <strong className="text-[#9C7A3C] dark:text-[#E5C98A]">{promptedWordsCount}</strong>
+                </span>
+                <span>
+                  غير مؤكد: <strong>{engine.uncertainCount}</strong>
+                </span>
               </span>
             </div>
           </div>
 
-          {/* Active Error / Uncertain / Progressive Hint Panel */}
-          {(engine.activeError || engine.lastUncertainMessage || currentHintText || engine.status === 'paused_forgotten') && (
+          {/* Active Error / Sheikh Prompt / Uncertain Banner */}
+          {(engine.activeError || engine.lastUncertainMessage || currentHintText || briefPromptNote || sheikhState === 'WAITING_REPEAT') && (
             <div
+              role="status"
+              aria-live="polite"
               className={`mt-4 rounded-xl border p-5 text-sm ${
-                engine.status === 'locked_error'
+                engine.activeError
                   ? 'border-red-300 bg-red-50/70 dark:border-red-900/60 dark:bg-red-950/20'
                   : engine.status === 'uncertain'
                     ? 'border-amber-300 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/20'
                     : 'border-[#D9CFC0] bg-[#FAF7F2] dark:border-[#3D3628] dark:bg-[#1E1C17]'
               }`}
             >
-              {engine.status === 'locked_error' && engine.activeError && (
+              {engine.activeError && (
                 <div>
                   <p className="font-semibold text-red-800 dark:text-red-300">
-                    تم إيقاف التقدم عند موضع الخطأ — {errorTypeLabelAr(engine.activeError.type)} (محاولة #{engine.activeError.attemptNumber})
+                    {errorTypeLabelAr(engine.activeError.type)} (محاولة #{engine.activeError.attemptNumber})
+                    {sheikhState === 'WAITING_REPEAT' ? ' — أعد الكلمة الصحيحة للمتابعة' : ''}
                   </p>
                   <p className="mt-1 text-xs leading-6 text-red-700 dark:text-red-200">{engine.activeError.messageAr}</p>
                   {engine.activeError.spokenWord && (
@@ -1275,14 +1872,12 @@ export function RecitePage() {
                 </div>
               )}
 
-              {engine.status === 'uncertain' && engine.lastUncertainMessage && (
-                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">{engine.lastUncertainMessage}</p>
+              {briefPromptNote && (
+                <p className="mt-2 text-xs font-medium text-[#7D5E24] dark:text-[#E5C98A]">{briefPromptNote}</p>
               )}
 
-              {engine.status === 'paused_forgotten' && (
-                <p className="text-xs font-medium text-[#7D5E24] dark:text-[#E5C98A]">
-                  توقفت لمدة تتجاوز {pauseWaitSec} ثوانٍ عند الآية {activeAyahNumber}. خذ وقتك أو استعن بالتلميح.
-                </p>
+              {engine.lastUncertainMessage && (
+                <p className="mt-2 text-xs font-medium text-amber-900 dark:text-amber-200">{engine.lastUncertainMessage}</p>
               )}
 
               {currentHintText && mode === 'memorize' && (
@@ -1293,9 +1888,6 @@ export function RecitePage() {
 
               {mode === 'memorize' && engine.hintLevel >= 5 && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-[#7D5E24] dark:text-[#E5C98A]">
-                    المستوى 5: يُنصح بإعادة الآية {activeAyahNumber} من بدايتها لتثبيت الحفظ.
-                  </span>
                   <button
                     type="button"
                     onClick={restartCurrentAyah}
@@ -1309,11 +1901,11 @@ export function RecitePage() {
             </div>
           )}
 
-          {/* Verified Quran Text Board with Live Word Tracking */}
-          <div className="mt-5 rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
+          {/* Verified Quran Text Board with Live Word-by-Word <span> Tracking */}
+          <div className="mt-5 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
               <span className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
-                النص القرآني المعتمد (Tanzil v1.1 – حفص عن عاصم) · لا يُعدَّل النص أبدًا
+                النص القرآني المعتمد (حفص عن عاصم) · لا يُعدَّل النص أبدًا
               </span>
               {mode === 'test' && (
                 <button
@@ -1334,7 +1926,7 @@ export function RecitePage() {
                 {tokensByAyah.map((group) => (
                   <div
                     key={group.ayahNumber}
-                    className={`rounded-xl p-4 transition-colors ${
+                    className={`rounded-xl p-3 sm:p-4 transition-colors ${
                       group.ayahNumber === activeAyahNumber && phase !== 'idle'
                         ? 'bg-[#F7F6F2] ring-1 ring-[#1B5E4A]/25 dark:bg-[#141A18] dark:ring-[#4DA88A]/30'
                         : ''
@@ -1344,8 +1936,17 @@ export function RecitePage() {
                       {group.words.map((token) => {
                         const isMatched = token.globalIndex < engine.cursorIndex;
                         const isCurrent = token.globalIndex === engine.cursorIndex && phase !== 'idle' && phase !== 'ended';
-                        const isErrorLocked = isCurrent && engine.status === 'locked_error';
-                        const shouldMask = mode === 'test' && !isMatched && !revealInTestMode && phase !== 'ended';
+                        const isErrorLocked = isCurrent && Boolean(engine.activeError);
+                        const isPrompted = engine.promptedGlobalIndices.includes(token.globalIndex);
+                        const allowPromptReveal = mode === 'memorize' || revealPromptInTest;
+                        // In Test Mode: highlight wrong word clearly WITHOUT exposing other hidden words
+                        const shouldMask =
+                          mode === 'test' &&
+                          !isMatched &&
+                          !revealInTestMode &&
+                          phase !== 'ended' &&
+                          !(isPrompted && allowPromptReveal) &&
+                          !(isErrorLocked && sheikhState === 'CORRECTING');
 
                         return (
                           <span
@@ -1355,9 +1956,11 @@ export function RecitePage() {
                                 ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
                                 : isErrorLocked
                                   ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
-                                  : isCurrent
-                                    ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]'
-                                    : 'text-[#6B746F] dark:text-[#7F8C85]'
+                                  : isPrompted
+                                    ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
+                                    : isCurrent
+                                      ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
+                                      : 'text-[#6B746F] dark:text-[#7F8C85]'
                             }`}
                           >
                             {shouldMask ? '••••' : token.originalText}
@@ -1373,7 +1976,6 @@ export function RecitePage() {
               </div>
             )}
 
-            {/* Live Transcript & Optional Fallback Verification Input */}
             {(liveTranscript || phase === 'active' || !speechSupported) && (
               <div className="mt-6 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
                 {liveTranscript && (
@@ -1387,12 +1989,14 @@ export function RecitePage() {
 
                 {phase === 'active' && (
                   <form onSubmit={handleManualWordCheck} className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="manual-word-check" className="sr-only">اختبار يدوي للكلمة</label>
                     <input
+                      id="manual-word-check"
                       type="text"
                       value={manualInput}
                       onChange={(e) => setManualInput(e.target.value)}
                       placeholder="اختبار يدوي للمحرك أو عند غياب دعم الصوت في المتصفح…"
-                      className="h-9 flex-1 min-w-[200px] rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-xs dark:border-[#2E3B36]"
+                      className="h-9 flex-1 min-w-[180px] rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-xs dark:border-[#2E3B36]"
                     />
                     <button
                       type="submit"
@@ -1423,7 +2027,7 @@ export function RecitePage() {
                     isMasteredResult ? 'text-[#1B5E4A] dark:text-[#4DA88A]' : 'text-amber-700 dark:text-amber-300'
                   }`}
                 >
-                  {isMasteredResult ? 'مؤهل للتسجيل كمتقن (0 أخطاء)' : 'يحتاج مراجعة قبل اعتباره متقنًا'}
+                  {isMasteredResult ? 'مؤهل للتسجيل كمتقن (0 أخطاء و0 تلقين)' : 'يحتاج مراجعة قبل اعتباره متقنًا'}
                 </span>
               </div>
 
@@ -1439,14 +2043,12 @@ export function RecitePage() {
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#F7F6F2] p-4 dark:bg-[#111614]">
-                  <p className="text-xs text-[#5A635E]">عدد الأخطاء والتوقفات</p>
+                  <p className="text-xs text-[#5A635E]">الأخطاء المسجلة</p>
                   <p className="mt-1 font-editorial text-2xl font-bold tabular-nums">{engine.errors.length}</p>
                 </div>
                 <div className="rounded-lg bg-[#F7F6F2] p-4 dark:bg-[#111614]">
-                  <p className="text-xs text-[#5A635E]">آيات تحتاج إعادة مراجعة</p>
-                  <p className="mt-1 font-editorial text-2xl font-bold tabular-nums">
-                    {engine.ayahsWithErrors.length ? engine.ayahsWithErrors.join('، ') : 'لا يوجد'}
-                  </p>
+                  <p className="text-xs text-[#5A635E]">كلمات احتاجت تلقين</p>
+                  <p className="mt-1 font-editorial text-2xl font-bold tabular-nums">{promptedWordsCount}</p>
                 </div>
               </div>
 
@@ -1467,7 +2069,7 @@ export function RecitePage() {
                   onClick={() => void handleSaveSession()}
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer disabled:opacity-60 dark:bg-[#2F7D63]"
                 >
-                  <span>{savingSession ? 'جاري الحفظ...' : 'حفظ النتيجة والربط بجدول المراجعة'}</span>
+                  <span>{savingSession ? 'جاري الحفظ...' : 'حفظ التقرير وتحديث المراجعة'}</span>
                 </button>
                 <button
                   type="button"
@@ -1479,6 +2081,7 @@ export function RecitePage() {
               </div>
               {saveFeedback && (
                 <p
+                  role="status"
                   className={`mt-3 text-xs ${
                     saveFeedback.type === 'ok'
                       ? 'text-[#1B5E4A] dark:text-[#4DA88A]'

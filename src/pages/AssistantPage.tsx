@@ -1,6 +1,7 @@
-import { Send } from 'lucide-react';
+import { BookOpen, RotateCcw, Send } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import type { AppRoute } from '../types/navigation';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -15,12 +16,16 @@ const SUGGESTIONS = [
   'اشرح الفرق التعليمي العام بين الإظهار والإخفاء في التجويد.',
 ];
 
-export function AssistantPage() {
+interface AssistantPageProps {
+  onNavigate?: (route: AppRoute) => void;
+}
+
+export function AssistantPage({ onNavigate }: AssistantPageProps) {
   const { profile } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; unavailableEndpoint: boolean } | null>(null);
 
   const sendPrompt = async (promptText: string) => {
     const clean = promptText.trim();
@@ -38,17 +43,46 @@ export function AssistantPage() {
           ageGroup: profile?.ageGroup || 'adults',
         }),
       });
-      const data = await res.json();
+
+      if (res.status === 404 || res.status === 405) {
+        setError({
+          text: 'المساعد الذكي المباشر غير متاح على الاستضافة الثابتة الحالية لأنه يتطلب خادمًا خلفيًا نشطًا. يمكنك مواصلة تنظيم حفظك ومراجعتك مباشرة عبر أدوات المنصة.',
+          unavailableEndpoint: true,
+        });
+        return;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setError({
+          text: 'تعذر قراءة استجابة المساعد لأن نقطة الخادم غير مفعّلة في هذا الرابط. يمكنك استخدام أدوات الحفظ والمراجعة المجانية بدلًا منه.',
+          unavailableEndpoint: true,
+        });
+        return;
+      }
+
+      const data = (await res.json()) as { error?: string; reply?: string; disclaimer?: string };
       if (!res.ok) {
-        setError(data.error || 'تعذر الوصول للمساعد التعليمي الآن.');
-      } else {
+        setError({
+          text: data.error || 'تعذر الوصول للمساعد التعليمي الآن. يمكنك المتابعة عبر أدوات الحفظ والمراجعة.',
+          unavailableEndpoint: res.status >= 500 || res.status === 503,
+        });
+      } else if (data.reply) {
         setMessages((prev) => [
           ...prev,
-          { role: 'assistant', text: data.reply, disclaimer: data.disclaimer },
+          { role: 'assistant', text: data.reply as string, disclaimer: data.disclaimer },
         ]);
+      } else {
+        setError({
+          text: 'لم تصل إجابة نصية من المساعد. يرجى إعادة المحاولة لاحقًا.',
+          unavailableEndpoint: false,
+        });
       }
     } catch {
-      setError('تعذر الاتصال بالخادم المحلي لمساعد Gemini.');
+      setError({
+        text: 'المساعد الذكي المباشر يتطلب اتصالًا بخادم خلفي نشط غير متوفر حاليًا. جميع أدوات الحفظ والمراجعة والتسميع تعمل بشكل طبيعي.',
+        unavailableEndpoint: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -57,9 +91,11 @@ export function AssistantPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
       <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
-        المساعد التعليمي · يعمل عبر الخادم (gemini-helium)
+        المساعد التعليمي · تنظيم الحفظ والمراجعة
       </p>
-      <h1 className="mt-1.5 font-editorial text-3xl font-bold sm:text-4xl">مساعد تنظيم الحفظ والمراجعة</h1>
+      <h1 className="mt-3 pt-1 font-editorial text-3xl font-bold leading-[1.5] sm:text-4xl">
+        مساعد تنظيم الحفظ والمراجعة
+      </h1>
 
       <div className="mt-4 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-xs leading-7 text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
         ضوابط صارمة: هذا المساعد <strong>ممنوع من توليد أو تعديل الآيات القرآنية</strong> أو اختراع الأحاديث أو إصدار
@@ -103,9 +139,33 @@ export function AssistantPage() {
         ))}
         {busy && <p className="text-xs text-[#5A635E]">جاري إعداد الإرشاد التعليمي...</p>}
         {error && (
-          <p className="rounded-lg border border-[#B45309]/30 bg-[#FEF6EE] px-4 py-3 text-xs text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]">
-            {error}
-          </p>
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-[#B45309]/30 bg-[#FEF6EE] px-5 py-4 text-xs leading-6 text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]"
+          >
+            <p>{error.text}</p>
+            {error.unavailableEndpoint && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => (onNavigate ? onNavigate('memorize') : (window.location.hash = '#/memorize'))}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-3.5 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>فتح خطة الحفظ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (onNavigate ? onNavigate('review') : (window.location.hash = '#/review'))}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#1B5E4A] bg-white px-3.5 text-xs font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>الذهاب للمراجعة المتباعدة</span>
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -116,7 +176,11 @@ export function AssistantPage() {
         }}
         className="mt-6 flex gap-2"
       >
+        <label htmlFor="assistant-prompt-input" className="sr-only">
+          اكتب سؤالك حول تنظيم الحفظ أو خطة المراجعة
+        </label>
         <input
+          id="assistant-prompt-input"
           type="text"
           maxLength={1200}
           placeholder="اكتب سؤالك حول تنظيم الحفظ أو خطة المراجعة..."

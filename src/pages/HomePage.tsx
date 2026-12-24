@@ -33,7 +33,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               رواية حفص عن عاصم · منصة تعليمية مجانية · للأطفال والكبار
             </p>
 
-            <h1 className="mt-4 font-editorial text-4xl font-bold leading-[1.3] text-balance text-[#1E2421] sm:text-5xl dark:text-[#EDF1EE]">
+            <h1 className="mt-5 pt-1 font-editorial text-4xl font-bold leading-[1.55] text-balance text-[#1E2421] sm:text-5xl dark:text-[#EDF1EE]">
               حفظٌ متقن ومراجعةٌ هادئة لكتاب الله الكريم
             </h1>
 

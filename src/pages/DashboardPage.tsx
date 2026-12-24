@@ -52,7 +52,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
         completedSurahs: surahSet.size,
         lastSurah: local.sessions[0]?.surahNumber ?? null,
         dueRevisions: due,
-        recitationSessions: 0,
+        recitationSessions: local.recitationSessions.length,
         quizAttempts: 0,
         badges: local.achievements,
         recentSessions: local.sessions.slice(0, 8).map((s) => ({
@@ -116,7 +116,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
           completedSurahs: 0,
           lastSurah: local.sessions[0]?.surahNumber ?? null,
           dueRevisions: local.revisions.length,
-          recitationSessions: 0,
+          recitationSessions: local.recitationSessions.length,
           quizAttempts: 0,
           badges: local.achievements,
           recentSessions: local.sessions.slice(0, 8),

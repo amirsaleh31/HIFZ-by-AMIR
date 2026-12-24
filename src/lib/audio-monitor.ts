@@ -28,6 +28,7 @@ export class LiveAudioMonitor {
   private noiseFloor = 0.015;
   private lastVoiceMs = Date.now();
   private paused = false;
+  private suppressUntilMs = 0;
 
   start(stream: MediaStream, onSample: (snap: AudioMonitorSnapshot) => void): void {
     this.stop();
@@ -44,9 +45,10 @@ export class LiveAudioMonitor {
     this.lastVoiceMs = Date.now();
     this.noiseFloor = 0.015;
     this.paused = false;
+    this.suppressUntilMs = 0;
 
     this.timer = window.setInterval(() => {
-      if (this.paused || !this.analyser || !this.data) return;
+      if (this.paused || Date.now() < this.suppressUntilMs || !this.analyser || !this.data) return;
       this.analyser.getFloatTimeDomainData(this.data);
       let sumSq = 0;
       let peak = 0;
@@ -91,6 +93,19 @@ export class LiveAudioMonitor {
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (!paused) this.lastVoiceMs = Date.now();
+  }
+
+  /**
+   * Suppresses sampling briefly after Sheikh audio ends to prevent speaker decay echo.
+   */
+  suppressFor(durationMs: number): void {
+    const safeMs = Math.max(0, durationMs);
+    this.suppressUntilMs = Math.max(this.suppressUntilMs, Date.now() + safeMs);
+    this.lastVoiceMs = this.suppressUntilMs;
+  }
+
+  isSuppressed(): boolean {
+    return this.paused || Date.now() < this.suppressUntilMs;
   }
 
   resetSilenceTimer(): void {

@@ -4,6 +4,28 @@ export type RecitationMode = 'memorize' | 'test';
 
 export type AudioQualityLevel = 'good' | 'fair' | 'low';
 
+/** Deterministic state machine states for the interactive Sheikh recitation flow. */
+export type SheikhSessionState =
+  | 'IDLE'
+  | 'LISTENING'
+  | 'CORRECTING'
+  | 'PROMPTING'
+  | 'WAITING_REPEAT'
+  | 'PAUSED';
+
+export const SHEIKH_STATE_LABELS_AR: Record<SheikhSessionState, string> = {
+  IDLE: 'جاهز للبدء',
+  LISTENING: 'أستمع لتلاوتك...',
+  CORRECTING: 'الشيخ يصحح الكلمة...',
+  PROMPTING: 'الشيخ يلقّنك الكلمة...',
+  WAITING_REPEAT: 'أعد الكلمة الصحيحة',
+  PAUSED: 'متوقف مؤقتًا',
+};
+
+export type CorrectionScope = 'single_word' | 'with_previous';
+
+export type SilenceBehavior = 'visual_hint' | 'one_word' | 'two_words' | 'full_ayah';
+
 export type RecitationErrorType =
   | 'substitution'
   | 'omission'
@@ -53,6 +75,15 @@ export interface ErrorEvent {
   timestampMs: number;
 }
 
+export interface PromptedWordEvent {
+  id: string;
+  surahNumber: number;
+  ayahNumber: number;
+  wordIndex: number;
+  wordText: string;
+  timestampMs: number;
+}
+
 export interface EngineState {
   cursorIndex: number;
   status: 'listening' | 'locked_error' | 'uncertain' | 'paused_forgotten' | 'completed';
@@ -64,8 +95,12 @@ export interface EngineState {
   hintLevel: number;
   /** Total matched words in order. */
   matchedCount: number;
-  /** Recorded confirmed error events (never includes low-confidence uncertain reads). */
+  /** Recorded confirmed error events (never includes low-confidence uncertain reads or silence prompts). */
   errors: ErrorEvent[];
+  /** Words prompted by Sheikh upon silence/hesitation (tracked separately from errors). */
+  promptedWords: PromptedWordEvent[];
+  /** Global token indices briefly revealed/highlighted during Sheikh prompting. */
+  promptedGlobalIndices: number[];
   /** Per-word attempt counts keyed by globalIndex. */
   wordFailureCounts: Record<number, number>;
   /** Last recognized valid word normalized text (used to spot immediate repetitions). */
@@ -200,6 +235,8 @@ export function createInitialEngineState(nowMs = Date.now()): EngineState {
     hintLevel: 0,
     matchedCount: 0,
     errors: [],
+    promptedWords: [],
+    promptedGlobalIndices: [],
     wordFailureCounts: {},
     lastAcceptedNorm: '',
     lastSpeechAtMs: nowMs,
@@ -266,6 +303,8 @@ export interface ProcessWordInput {
   minConfidence?: number;
   config?: EscalationConfig;
   nowMs?: number;
+  /** True while Sheikh audio is playing, paused, or inside the post-audio echo cooldown. */
+  suppressed?: boolean;
 }
 
 /**
@@ -284,7 +323,11 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
     minConfidence = 0.55,
     config = DEFAULT_ESCALATION_CONFIG,
     nowMs = Date.now(),
+    suppressed = false,
   } = input;
+
+  // Strict echo prevention: ignore any buffered/delayed input while Sheikh audio is active or cooling down.
+  if (suppressed) return state;
 
   if (state.status === 'completed' || state.cursorIndex >= tokens.length) {
     return { ...state, status: 'completed' };
@@ -303,7 +346,9 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
     } else {
       return {
         ...state,
-        status: 'uncertain',
+        status: state.activeError ? 'locked_error' : 'uncertain',
+        // Preserve activeError when locked so the correction prompt isn't silently erased
+        activeError: state.activeError,
         uncertainCount: state.uncertainCount + 1,
         lastSpeechAtMs: nowMs,
         lastUncertainMessage:
@@ -326,6 +371,7 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
       lastUncertainMessage: null,
       currentWordAttempts: 0,
       hintLevel: 0,
+      promptedGlobalIndices: [],
       matchedCount: state.matchedCount + 1,
       lastAcceptedNorm: expected.normalized,
       lastSpeechAtMs: nowMs,
@@ -426,6 +472,151 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
 }
 
 /**
+ * Decides whether Sheikh audio correction should trigger on the latest mistake attempt,
+ * and whether to play a single word, word+previous, or escalate to full ayah.
+ */
+export function resolveErrorCorrectionAction(params: {
+  enabled: boolean;
+  attemptNumber: number;
+  triggerAfterAttempt: number;
+  scope: CorrectionScope;
+  ayahWords: QuranWordToken[];
+  currentWordIndexInAyah: number;
+}): {
+  shouldPlay: boolean;
+  isEscalatedFullAyah: boolean;
+  wordStartIndex: number;
+  wordEndIndex: number;
+} {
+  if (!params.enabled || params.attemptNumber < params.triggerAfterAttempt) {
+    return {
+      shouldPlay: false,
+      isEscalatedFullAyah: false,
+      wordStartIndex: params.currentWordIndexInAyah,
+      wordEndIndex: params.currentWordIndexInAyah,
+    };
+  }
+
+  const escalateThreshold = Math.max(params.triggerAfterAttempt + 2, 4);
+  if (params.attemptNumber >= escalateThreshold) {
+    return {
+      shouldPlay: true,
+      isEscalatedFullAyah: true,
+      wordStartIndex: 0,
+      wordEndIndex: Math.max(0, params.ayahWords.length - 1),
+    };
+  }
+
+  const startIdx =
+    params.scope === 'with_previous' && params.currentWordIndexInAyah > 0
+      ? params.currentWordIndexInAyah - 1
+      : params.currentWordIndexInAyah;
+
+  return {
+    shouldPlay: true,
+    isEscalatedFullAyah: false,
+    wordStartIndex: startIdx,
+    wordEndIndex: params.currentWordIndexInAyah,
+  };
+}
+
+/**
+ * Resolves the exact word range to prompt when the student hesitates / stays silent.
+ * Completely independent from the error-count escalation ladder.
+ */
+export function resolveSilencePromptTarget(
+  ayahWords: QuranWordToken[],
+  currentWordIndexInAyah: number,
+  behavior: SilenceBehavior,
+): {
+  mode: 'visual_hint' | 'word_segment' | 'full_ayah';
+  wordStartIndex: number;
+  wordEndIndex: number;
+  globalIndices: number[];
+} {
+  const cur = ayahWords[currentWordIndexInAyah];
+  if (!cur) {
+    return { mode: 'visual_hint', wordStartIndex: 0, wordEndIndex: 0, globalIndices: [] };
+  }
+  if (behavior === 'visual_hint') {
+    return {
+      mode: 'visual_hint',
+      wordStartIndex: currentWordIndexInAyah,
+      wordEndIndex: currentWordIndexInAyah,
+      globalIndices: [cur.globalIndex],
+    };
+  }
+  if (behavior === 'full_ayah') {
+    return {
+      mode: 'full_ayah',
+      wordStartIndex: 0,
+      wordEndIndex: Math.max(0, ayahWords.length - 1),
+      globalIndices: [cur.globalIndex],
+    };
+  }
+  const count = behavior === 'two_words' ? 2 : 1;
+  const endIdx = Math.min(ayahWords.length - 1, currentWordIndexInAyah + count - 1);
+  const globalIndices = ayahWords.slice(currentWordIndexInAyah, endIdx + 1).map((t) => t.globalIndex);
+  return {
+    mode: 'word_segment',
+    wordStartIndex: currentWordIndexInAyah,
+    wordEndIndex: endIdx,
+    globalIndices,
+  };
+}
+
+/**
+ * Records a Sheikh silence/hesitation prompt WITHOUT inflating recorded mistakes (errors)
+ * or advancing the student's cursor. Separate from the error-count escalation ladder.
+ */
+export function registerSilencePrompt(
+  state: EngineState,
+  tokens: QuranWordToken[],
+  promptedGlobalIndices: number[],
+  behavior: SilenceBehavior,
+  nowMs = Date.now(),
+  suppressed = false,
+): EngineState {
+  if (suppressed || state.status === 'completed' || state.cursorIndex >= tokens.length) {
+    return state;
+  }
+  const expected = tokens[state.cursorIndex];
+  const alreadyRecorded = state.promptedWords.some(
+    (p) =>
+      p.surahNumber === expected.surahNumber &&
+      p.ayahNumber === expected.ayahNumber &&
+      p.wordIndex === expected.wordIndexInAyah,
+  );
+  const promptedWords = alreadyRecorded
+    ? state.promptedWords
+    : [
+        ...state.promptedWords,
+        {
+          id: `prompt_${nowMs}_${expected.globalIndex}`,
+          surahNumber: expected.surahNumber,
+          ayahNumber: expected.ayahNumber,
+          wordIndex: expected.wordIndexInAyah,
+          wordText: expected.originalText,
+          timestampMs: nowMs,
+        },
+      ];
+
+  const nextHintLevel =
+    behavior === 'visual_hint' ? Math.max(state.hintLevel, 2) : state.hintLevel;
+
+  return {
+    ...state,
+    status: state.activeError || state.status === 'locked_error' ? 'locked_error' : 'paused_forgotten',
+    activeError: state.activeError,
+    hintLevel: nextHintLevel,
+    promptedWords,
+    promptedGlobalIndices,
+    lastSpeechAtMs: nowMs,
+  };
+}
+
+/**
+ * Legacy helper retained for backward compatibility with existing tests/callers.
  * Handles prolonged silence/pause detection after the configured wait threshold.
  */
 export function registerPauseTimeout(
@@ -472,7 +663,8 @@ export function registerPauseTimeout(
 
   return {
     ...state,
-    status: 'paused_forgotten',
+    status: state.activeError || state.status === 'locked_error' ? 'locked_error' : 'paused_forgotten',
+    activeError: state.activeError,
     hintLevel: nextHintLevel,
     errors,
     ayahsWithErrors: nextAyahsWithErrors,
@@ -493,9 +685,10 @@ export function extractNewTranscriptWords(previousText: string, currentText: str
 
 /**
  * Determines whether an ayah range is allowed to be marked as mastered based on real session data.
+ * Requires completion with zero confirmed errors AND zero Sheikh prompts.
  */
 export function canMarkRangeAsMastered(state: EngineState, tokensLength: number): boolean {
   if (tokensLength <= 0) return false;
   if (state.cursorIndex < tokensLength) return false;
-  return state.errors.length === 0;
+  return state.errors.length === 0 && (state.promptedWords?.length ?? 0) === 0;
 }

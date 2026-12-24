@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 import { OfflineBanner, PWAUpdateNotice } from './components/common/PWAStatusWidgets';
 import { SplashScreen } from './components/common/SplashScreen';
 import { Footer } from './components/layout/Footer';
@@ -76,6 +77,7 @@ function HifzShell() {
   const [reciterRouteId, setReciterRouteId] = useState<string | null>(initialLoc.reciterId);
   const [isDark, setIsDark] = useState<boolean>(getInitialTheme);
   const [quranTarget, setQuranTarget] = useState<{ surah: number; ayah: number } | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const { hasActiveTrack, activeReciter } = useAudioPlayer();
   const showMiniPlayer = shouldShowMiniPlayer(
     hasActiveTrack,
@@ -108,6 +110,17 @@ function HifzShell() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [route, reciterRouteId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const navigate = (next: AppRoute) => {
     setRoute(next);
@@ -183,7 +196,7 @@ function HifzShell() {
       case 'kids':
         return <KidsPage onNavigate={navigate} />;
       case 'assistant':
-        return <AssistantPage />;
+        return <AssistantPage onNavigate={navigate} />;
       case 'dashboard':
         return <DashboardPage onNavigate={navigate} />;
       case 'admin':
@@ -218,9 +231,18 @@ function HifzShell() {
         onNavigate={navigate}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
+        onOpenSearch={() => setSearchOpen(true)}
       />
       <main className="flex-1">{renderPage()}</main>
       <Footer onNavigate={navigate} />
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={navigate}
+        onOpenMemorize={openMemorizeAt}
+        onOpenTafsir={openTafsirAt}
+        onSelectReciter={selectReciterRoute}
+      />
       <MiniAudioPlayer
         currentRoute={route}
         currentReciterId={reciterRouteId}

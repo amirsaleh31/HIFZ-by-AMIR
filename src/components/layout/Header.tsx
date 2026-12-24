@@ -1,4 +1,4 @@
-import { ChevronDown, Menu, Moon, Sun, X } from 'lucide-react';
+import { ChevronDown, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { HifzLogo } from '../common/HifzLogo';
 import { PWAInstallButton } from '../common/PWAStatusWidgets';
@@ -9,6 +9,7 @@ interface HeaderProps {
   onNavigate: (route: AppRoute) => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  onOpenSearch: () => void;
 }
 
 const PRIMARY_LINKS: Array<{ route: AppRoute; label: string }> = [
@@ -33,7 +34,7 @@ const MORE_LINKS: Array<{ route: AppRoute; label: string }> = [
   { route: 'install', label: 'تثبيت ومشاركة التطبيق' },
 ];
 
-export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: HeaderProps) {
+export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpenSearch }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -153,8 +154,18 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
           </div>
         </nav>
 
-        {/* Zone 3: Theme toggle & primary account action */}
+        {/* Zone 3: Search, theme toggle & primary account action */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="بحث شامل في الموقع"
+            title="بحث شامل (Ctrl+K)"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -188,6 +199,17 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme }: Head
       {/* Unified mobile navigation drawer */}
       {mobileOpen && (
         <div className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-[#E5E2DA] bg-[#FFFFFF] px-4 py-4 md:hidden dark:border-[#28332F] dark:bg-[#161D1A]">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenSearch();
+            }}
+            className="mb-3 flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-[#D4CFC3] bg-[#FAF9F6] px-3 text-right text-sm text-[#4C5550] cursor-pointer dark:border-[#2E3B36] dark:bg-[#131917] dark:text-[#A3B0A9]"
+          >
+            <Search className="h-4 w-4 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+            <span>ابحث عن أي شيء في الموقع...</span>
+          </button>
           <nav className="flex flex-col gap-1" aria-label="قائمة الجوال">
             {[...PRIMARY_LINKS, ...MORE_LINKS].map((link) => {
               const active = currentRoute === link.route;
