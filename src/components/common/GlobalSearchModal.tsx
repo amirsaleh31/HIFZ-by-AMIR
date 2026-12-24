@@ -148,7 +148,7 @@ export function GlobalSearchModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث عن آية، سورة، 2:255، قارئ، حديث، تفسير، سيرة، تجويد، قسم..."
-            className="h-10 flex-1 bg-transparent text-sm sm:text-base text-[#1E2421] placeholder:text-[#7D8781] focus:outline-none dark:text-[#EDF1EE] dark:placeholder:text-[#7D8B84]"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm sm:text-base text-[#1E2421] placeholder:text-[#7D8781] focus:outline-none dark:text-[#EDF1EE] dark:placeholder:text-[#7D8B84]"
           />
           {query && (
             <button

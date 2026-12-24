@@ -163,13 +163,13 @@ export function HifzLogo({
 
   // Compact header lockup: clean single-line presence
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 select-none">
-      <HifzMark className="h-8 w-8 shrink-0" tone={tone} />
+    <span className="inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 select-none">
+      <HifzMark className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" tone={tone} />
       <span className="inline-flex flex-col items-start leading-none" dir="ltr">
-        <span className={`font-sans text-[15px] font-bold tracking-[0.14em] ${brandColor}`}>
+        <span className={`font-sans text-[13px] sm:text-[15px] font-bold tracking-[0.12em] sm:tracking-[0.14em] ${brandColor}`}>
           HIFZ
         </span>
-        <span className={`mt-0.5 font-sans text-[9px] font-semibold tracking-[0.18em] uppercase ${goldColor}`}>
+        <span className={`mt-0.5 font-sans text-[8.5px] sm:text-[9px] font-semibold tracking-[0.15em] sm:tracking-[0.18em] uppercase ${goldColor}`}>
           by AMIR
         </span>
       </span>

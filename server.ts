@@ -139,8 +139,24 @@ app.post('/api/assistant', async (req, res) => {
 async function startServer() {
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8 injects /@vite/client which tries to connect to :24678 even when hmr/ws are false
+    // in middlewareMode. Swap in a no-op transport (instead of skipping connect) so WebSocket
+    // handshakes are avoided AND callers like vite-plugin-pwa never throw SendBeforeConnectError.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) return next();
+        const patched = result.code.replace(
+          /const transport = normalizeModuleRunnerTransport\([\s\S]*?\}\)\(\)\);/,
+          'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });',
+        );
+        res.type('application/javascript').send(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {

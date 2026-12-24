@@ -69,7 +69,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E5E2DA] bg-[#F7F6F2]/95 backdrop-blur-sm dark:border-[#28332F] dark:bg-[#111614]/95">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 sm:gap-4 lg:gap-6 px-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-1.5 sm:gap-4 lg:gap-6 px-2.5 sm:px-6 lg:px-8">
         {/* Zone 1: Single-line brand mark */}
         <button
           type="button"
@@ -161,9 +161,10 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
             onClick={onOpenSearch}
             aria-label="بحث شامل في الموقع"
             title="بحث شامل (Ctrl+K)"
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
+            className="inline-flex h-9 min-w-9 sm:h-10 md:w-10 items-center justify-center gap-1 rounded-lg border border-[#1B5E4A]/35 bg-[#EEF4F1] px-2 min-[360px]:px-2.5 md:px-0 text-[#1B5E4A] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#DFEBE5] dark:border-[#4DA88A]/45 dark:bg-[#192822] dark:text-[#7ED3B6] dark:hover:bg-[#21352D]"
           >
-            <Search className="h-4 w-4" aria-hidden="true" />
+            <Search className="h-4 w-4 shrink-0 stroke-[2.2]" aria-hidden="true" />
+            <span className="hidden min-[360px]:inline md:hidden text-xs font-semibold">بحث</span>
           </button>
 
           <button
@@ -171,7 +172,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
             onClick={onToggleTheme}
             aria-label={isDark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
             title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -179,7 +180,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
           <button
             type="button"
             onClick={() => handleNav('auth')}
-            className="inline-flex h-9 sm:h-10 items-center justify-center rounded-lg bg-[#1B5E4A] px-3 sm:px-4 text-xs sm:text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            className="inline-flex h-9 sm:h-10 items-center justify-center rounded-lg bg-[#1B5E4A] px-2.5 sm:px-4 text-xs sm:text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
           >
             الحساب
           </button>
