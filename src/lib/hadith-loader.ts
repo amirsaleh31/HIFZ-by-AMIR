@@ -138,10 +138,51 @@ export const HADITH_COLLECTIONS: HadithCollectionMeta[] = [
   },
 ];
 
+const BUKHARI_BOOK_LABELS_AR: Record<string, string> = {
+  '1': 'بدء الوحي',
+  '2': 'الإيمان',
+  '3': 'العلم',
+  '4': 'الوضوء',
+  '5': 'الغسل',
+  '6': 'الحيض',
+  '7': 'التيمم',
+  '8': 'الصلاة',
+  '9': 'مواقيت الصلاة',
+  '10': 'الأذان',
+  '11': 'الجمعة',
+  '12': 'صلاة الخوف',
+  '13': 'العيدين',
+  '14': 'الوتر',
+  '15': 'الاستسقاء',
+  '16': 'الكسوف',
+  '17': 'سجود القرآن',
+  '18': 'التقصير',
+  '19': 'التهجد',
+  '20': 'فضل الصلاة في مسجد مكة والمدينة',
+  '21': 'العمل في الصلاة',
+  '22': 'السهو',
+  '23': 'الجنائز',
+  '24': 'الزكاة',
+  '25': 'الحج',
+  '26': 'العمرة',
+  '30': 'الصوم',
+  '34': 'البيوع',
+  '56': 'الجهاد والسير',
+  '60': 'أحاديث الأنبياء',
+  '65': 'التفسير',
+  '66': 'فضائل القرآن',
+  '67': 'النكاح',
+  '78': 'الأدب',
+  '80': 'الدعوات',
+  '81': 'الرقاق',
+  '97': 'التوحيد',
+};
+
 const HADITH_CDN_BASE = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1';
 
 let infoCache: Record<string, { metadata?: { sections?: Record<string, string>; section_details?: Record<string, { hadithnumber_first?: number; hadithnumber_last?: number }> } }> | null = null;
 const sectionCache = new Map<string, HadithItem[]>();
+const fullCollectionCache = new Map<string, HadithItem[]>();
 
 export function getHadithCollection(id: string): HadithCollectionMeta | undefined {
   return HADITH_COLLECTIONS.find((c) => c.id === id);
@@ -176,9 +217,10 @@ export async function fetchCollectionSections(collection: HadithCollectionMeta):
     const last = Number(d?.hadithnumber_last ?? 0);
     if (!id || id === '0' || (!title && last <= 0)) continue;
     if (last <= 0) continue;
+    const arPrefix = collection.id === 'bukhari' ? BUKHARI_BOOK_LABELS_AR[id] : undefined;
     list.push({
       id,
-      title: title || `كتاب ${id}`,
+      title: arPrefix ? `${arPrefix} (${title || `Book ${id}`})` : title || `كتاب ${id}`,
       firstNumber: first,
       lastNumber: last,
     });
@@ -186,6 +228,30 @@ export async function fetchCollectionSections(collection: HadithCollectionMeta):
 
   list.sort((a, b) => Number(a.id) - Number(b.id));
   return list;
+}
+
+function normalizeHadithPayload(payload: unknown): HadithItem[] {
+  const rawHadiths =
+    payload && typeof payload === 'object' && Array.isArray((payload as { hadiths?: unknown }).hadiths)
+      ? ((payload as { hadiths: Array<{ hadithnumber?: number; arabicnumber?: number; text?: string; grades?: Array<{ name?: string; grade?: string }> }> }).hadiths)
+      : null;
+
+  if (!rawHadiths) {
+    throw new Error('بنية بيانات الحديث الواردة من المصدر غير متوقعة.');
+  }
+
+  return rawHadiths
+    .filter((h) => typeof h?.text === 'string' && h.text.trim().length > 0 && typeof h?.hadithnumber === 'number')
+    .map((h) => ({
+      hadithnumber: Number(h.hadithnumber),
+      arabicnumber: Number(h.arabicnumber ?? h.hadithnumber),
+      text: String(h.text).trim(),
+      grades: Array.isArray(h.grades)
+        ? h.grades
+            .filter((g) => typeof g?.name === 'string' && typeof g?.grade === 'string')
+            .map((g) => ({ name: String(g.name), grade: String(g.grade) }))
+        : [],
+    }));
 }
 
 /**
@@ -196,6 +262,10 @@ export async function fetchHadithSectionItems(
   collection: HadithCollectionMeta,
   sectionId: string,
 ): Promise<HadithItem[]> {
+  if (sectionId === '__all__') {
+    return fetchAllCollectionHadiths(collection);
+  }
+
   const key = `${collection.id}:${sectionId}`;
   const cached = sectionCache.get(key);
   if (cached) return cached;
@@ -209,33 +279,26 @@ export async function fetchHadithSectionItems(
     throw new Error(`تعذر جلب الأحاديث من المصدر (HTTP ${res.status}).`);
   }
 
-  const payload = (await res.json()) as {
-    hadiths?: Array<{
-      hadithnumber?: number;
-      arabicnumber?: number;
-      text?: string;
-      grades?: Array<{ name?: string; grade?: string }>;
-    }>;
-  };
+  const items = normalizeHadithPayload(await res.json());
+  sectionCache.set(key, items);
+  return items;
+}
 
-  if (!Array.isArray(payload.hadiths)) {
-    throw new Error('بنية بيانات الحديث الواردة من المصدر غير متوقعة.');
+/**
+ * Fetches ALL available hadiths for a collection (e.g., all 7,589 hadiths of Sahih al-Bukhari).
+ */
+export async function fetchAllCollectionHadiths(collection: HadithCollectionMeta): Promise<HadithItem[]> {
+  const cached = fullCollectionCache.get(collection.id);
+  if (cached) return cached;
+
+  const url = `${HADITH_CDN_BASE}/editions/${collection.editionKey}.min.json`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`تعذر تحميل الكتاب الكامل من المصدر (HTTP ${res.status}).`);
   }
 
-  const items: HadithItem[] = payload.hadiths
-    .filter((h) => typeof h.text === 'string' && h.text.trim().length > 0 && typeof h.hadithnumber === 'number')
-    .map((h) => ({
-      hadithnumber: Number(h.hadithnumber),
-      arabicnumber: Number(h.arabicnumber ?? h.hadithnumber),
-      text: String(h.text).trim(),
-      grades: Array.isArray(h.grades)
-        ? h.grades
-            .filter((g) => typeof g?.name === 'string' && typeof g?.grade === 'string')
-            .map((g) => ({ name: String(g.name), grade: String(g.grade) }))
-        : [],
-    }));
-
-  sectionCache.set(key, items);
+  const items = normalizeHadithPayload(await res.json());
+  fullCollectionCache.set(collection.id, items);
   return items;
 }
 

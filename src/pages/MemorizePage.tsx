@@ -17,18 +17,27 @@ import {
   ShieldAlert,
   ShieldCheck,
   BookOpen,
+  Lightbulb,
+  Shuffle,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { QuranAyahReference } from '../components/kids/QuranAyahReference';
 import { useAuth } from '../context/AuthContext';
+import { getMutashabihatForSurah, JUZ_STARTS, resolveMushafPageStart } from '../data/quranMutashabihat';
+import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
 import { VERIFIED_RECITERS, buildEveryAyahUrl } from '../lib/audio-recitation';
 import { db } from '../lib/firebase';
-import { OperationType, handleFirestoreError } from '../lib/firestore-errors';
+import { OperationType, handleFirestoreError, isOfflineOrUnavailableError } from '../lib/firestore-errors';
+import { addGuestListeningSeconds, recordGuestSession } from '../lib/guest-store';
 import {
   loadVerifiedQuran,
   verifySurahIntegrity,
   type VerifiedQuranState,
 } from '../lib/quran-loader';
 import { computeNextRevision } from '../lib/spaced-repetition';
+import { fetchSurahTafsir } from '../lib/tafsir-loader';
 import type { AppRoute } from '../types/navigation';
 
 interface MemorizePageProps {
@@ -58,6 +67,15 @@ export function MemorizePage({
   const [revealMode, setRevealMode] = useState<RevealMode>('all');
   const [gradualCount, setGradualCount] = useState<number>(1);
   const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
+  const [hintIds, setHintIds] = useState<Record<number, boolean>>({});
+
+  // Page 1-604 jump & Word/Ayah meaning popover (Jalalayn)
+  const [pageInput, setPageInput] = useState<number>(1);
+  const [pageJumpMsg, setPageJumpMsg] = useState<string | null>(null);
+  const [pageLoading, setPageLoading] = useState<boolean>(false);
+  const [meaningAyah, setMeaningAyah] = useState<{ number: number; text: string } | null>(null);
+  const [meaningLoading, setMeaningLoading] = useState<boolean>(false);
+  const listenStartRef = useRef<number | null>(null);
 
   // Audio player state (EveryAyah.com)
   const [reciterFolder, setReciterFolder] = useState<string>(VERIFIED_RECITERS[0].folder);
@@ -152,6 +170,11 @@ export function MemorizePage({
   }, [currentSurah, startAyah, endAyah]);
 
   const stopAudio = () => {
+    if (listenStartRef.current) {
+      const elapsedSec = (Date.now() - listenStartRef.current) / 1000;
+      if (elapsedSec >= 3) addGuestListeningSeconds(elapsedSec);
+      listenStartRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.src = '';
@@ -170,7 +193,10 @@ export function MemorizePage({
     setActiveAudioAyah(ayahNum);
     audioRef.current
       .play()
-      .then(() => setIsPlaying(true))
+      .then(() => {
+        setIsPlaying(true);
+        if (!listenStartRef.current) listenStartRef.current = Date.now();
+      })
       .catch(() => {
         setIsPlaying(false);
         setAudioError('تعذر تشغيل التلاوة من EveryAyah.com. تحقق من الاتصال بالإنترنت أو جرّب قارئًا آخر.');
@@ -214,15 +240,81 @@ export function MemorizePage({
 
   useEffect(() => () => stopAudio(), []);
 
+  const handleJumpJuz = (juzNum: number) => {
+    const target = JUZ_STARTS.find((j) => j.juz === juzNum);
+    if (!target || !quran) return;
+    stopAudio();
+    const s = quran.bundle.surahs.find((x) => x.number === target.surah);
+    if (!s) return;
+    setSurahNumber(s.number);
+    setStartAyah(target.ayah);
+    setEndAyah(Math.min(s.numberOfAyahs, target.ayah + 6));
+    setRevealedIds({});
+    setHintIds({});
+    setPageJumpMsg(null);
+  };
+
+  const handleJumpPage = async () => {
+    if (!quran) return;
+    const safePage = Math.max(1, Math.min(604, Math.floor(pageInput || 1)));
+    setPageLoading(true);
+    setPageJumpMsg(null);
+    try {
+      const coords = await resolveMushafPageStart(safePage);
+      const s = quran.bundle.surahs.find((x) => x.number === coords.surah);
+      if (s) {
+        stopAudio();
+        setSurahNumber(s.number);
+        setStartAyah(coords.ayah);
+        setEndAyah(Math.min(s.numberOfAyahs, coords.ayah + 6));
+        setRevealedIds({});
+        setHintIds({});
+        setPageJumpMsg(`تم الانتقال إلى بداية صفحة ${safePage}: ${s.name} · آية ${coords.ayah}.`);
+      }
+    } catch (err) {
+      setPageJumpMsg(err instanceof Error ? err.message : 'تعذر تحديد بداية الصفحة.');
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
+  const handleRandomTest = () => {
+    if (!currentSurah) return;
+    const maxStart = Math.max(1, currentSurah.numberOfAyahs - 3);
+    const randStart = Math.floor(Math.random() * maxStart) + 1;
+    const randEnd = Math.min(currentSurah.numberOfAyahs, randStart + 2);
+    setStartAyah(randStart);
+    setEndAyah(randEnd);
+    setRevealMode('hidden');
+    setRevealedIds({});
+    setHintIds({});
+    setSaveMsg({
+      type: 'ok',
+      text: `اختبار عشوائي: تم اختيار الآيات ${randStart}–${randEnd} وإخفاؤها لتسميعك.`,
+    });
+  };
+
+  const handleShowMeaning = async (ayahNum: number) => {
+    setMeaningLoading(true);
+    setMeaningAyah({ number: ayahNum, text: '' });
+    try {
+      const loaded = await fetchSurahTafsir('ar.jalalayn', surahNumber, currentSurah?.numberOfAyahs);
+      const text = loaded.entries[ayahNum];
+      setMeaningAyah({
+        number: ayahNum,
+        text: text || 'المعنى غير متوفر حاليًا لهذه الآية في تفسير الجلالين.',
+      });
+    } catch {
+      setMeaningAyah({
+        number: ayahNum,
+        text: 'تعذر تحميل معنى الآية من تفسير الجلالين حاليًا. تحقق من الاتصال وحاول مجددًا.',
+      });
+    } finally {
+      setMeaningLoading(false);
+    }
+  };
+
   const handleRecordMemorized = async () => {
-    if (!user) {
-      setSaveMsg({ type: 'err', text: 'سجّل الدخول أولًا لحفظ تقدمك ومزامنته مع تطبيق Android.' });
-      return;
-    }
-    if (!user.emailVerified) {
-      setSaveMsg({ type: 'err', text: 'يرجى توثيق بريدك الإلكتروني أولًا لتسجيل التقدم في قاعدة البيانات.' });
-      return;
-    }
     if (!currentSurah || !surahVerified) {
       setSaveMsg({ type: 'err', text: 'لا يمكن تسجيل التقدم قبل اجتياز التحقق من سلامة السورة.' });
       return;
@@ -233,6 +325,37 @@ export function MemorizePage({
     const rangeCount = selectedAyahs.length;
     const status = mastery >= 4 ? 'memorized' : mastery >= 2 ? 'learning' : 'needs_review';
     const sm2 = computeNextRevision(0, 2.5, mastery);
+
+    // Guest Mode (or unverified email): save cleanly to localStorage so user never loses progress
+    if (!user || !user.emailVerified) {
+      recordGuestSession(
+        {
+          surahNumber: currentSurah.number,
+          startAyah,
+          endAyah,
+          masteryLevel: mastery,
+          status,
+          memorizedCount: status === 'memorized' ? rangeCount : 0,
+          mistakeCount: mastery < 3 ? 1 : 0,
+        },
+        {
+          surahNumber: currentSurah.number,
+          startAyah,
+          endAyah,
+          intervalDays: sm2.intervalDays,
+          easeFactor: sm2.easeFactor,
+          qualityScore: mastery,
+          dueDateIso: sm2.dueDateIso,
+          needsHardReview: sm2.needsHardReview,
+        },
+      );
+      setSaveMsg({
+        type: 'ok',
+        text: `حُفظت جلستك محليًا في وضع الزائر (${currentSurah.name} · الآيات ${startAyah}–${endAyah}) والمراجعة بعد ${formatDayCount(sm2.intervalDays)}. يمكنك مزامنتها عند تسجيل الدخول.`,
+      });
+      setSaving(false);
+      return;
+    }
 
     try {
       await addDoc(collection(db, 'memorization_progress'), {
@@ -282,9 +405,37 @@ export function MemorizePage({
 
       setSaveMsg({
         type: 'ok',
-        text: `تم تسجيل الجلسة (${currentSurah.name} · الآيات ${startAyah}–${endAyah}) وجدولة المراجعة التالية بعد ${sm2.intervalDays} يوم.`,
+        text: `تم تسجيل الجلسة (${currentSurah.name} · الآيات ${startAyah}–${endAyah}) وجدولة المراجعة التالية بعد ${formatDayCount(sm2.intervalDays)}.`,
       });
     } catch (error) {
+      if (isOfflineOrUnavailableError(error)) {
+        recordGuestSession(
+          {
+            surahNumber: currentSurah.number,
+            startAyah,
+            endAyah,
+            masteryLevel: mastery,
+            status,
+            memorizedCount: status === 'memorized' ? rangeCount : 0,
+            mistakeCount: mastery < 3 ? 1 : 0,
+          },
+          {
+            surahNumber: currentSurah.number,
+            startAyah,
+            endAyah,
+            intervalDays: sm2.intervalDays,
+            easeFactor: sm2.easeFactor,
+            qualityScore: mastery,
+            dueDateIso: sm2.dueDateIso,
+            needsHardReview: sm2.needsHardReview,
+          },
+        );
+        setSaveMsg({
+          type: 'ok',
+          text: 'تعذر الوصول للخادم مؤقتًا؛ حُفظت جلستك محليًا ويمكنك مزامنتها من لوحة التقدم عند عودة الاتصال.',
+        });
+        return;
+      }
       handleFirestoreError(error, OperationType.CREATE, 'memorization_progress');
     } finally {
       setSaving(false);
@@ -347,8 +498,7 @@ export function MemorizePage({
             {currentSurah.name}
           </h1>
           <p className="mt-1 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
-            {currentSurah.revelationType} · {currentSurah.numberOfAyahs} آية · بصمة SHA-256:{' '}
-            <span className="font-mono">{quran.verifiedBundleSha256.slice(0, 16)}…</span>
+            {currentSurah.revelationType} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
           </p>
         </div>
 
@@ -390,7 +540,7 @@ export function MemorizePage({
           >
             {quran.bundle.surahs.map((s) => (
               <option key={s.number} value={s.number}>
-                {s.number}. {s.name} ({s.numberOfAyahs} آية)
+                {s.number}. {s.name} ({formatAyahCount(s.numberOfAyahs)})
               </option>
             ))}
           </select>
@@ -442,6 +592,63 @@ export function MemorizePage({
           </select>
         </div>
       </section>
+
+      {/* Juz 1-30 & Mushaf Page 1-604 Quick Navigation */}
+      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#E5E2DA] bg-[#FAF8F3] px-4 py-3 text-xs dark:border-[#2C3A34] dark:bg-[#141D19]">
+        <label className="inline-flex items-center gap-1.5 text-[#4C5550] dark:text-[#A3B0A9]">
+          <span>الجزء:</span>
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) handleJumpJuz(Number(e.target.value));
+            }}
+            className="h-8 rounded-lg border border-[#D4CFC3] bg-white px-2 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+          >
+            <option value="">اختر جزءًا (1–30)</option>
+            {JUZ_STARTS.map((j) => (
+              <option key={j.juz} value={j.juz}>
+                {j.juz}. {j.nameAr}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="inline-flex items-center gap-1.5">
+          <label htmlFor="mushaf-page-num" className="text-[#4C5550] dark:text-[#A3B0A9]">
+            الصفحة (1–604):
+          </label>
+          <input
+            id="mushaf-page-num"
+            type="number"
+            min={1}
+            max={604}
+            value={pageInput}
+            onChange={(e) => setPageInput(Math.max(1, Math.min(604, Number(e.target.value) || 1)))}
+            className="h-8 w-20 rounded-lg border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+          />
+          <button
+            type="button"
+            disabled={pageLoading}
+            onClick={() => void handleJumpPage()}
+            className="h-8 rounded-lg border border-[#1B5E4A] bg-white px-3 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-50 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6]"
+          >
+            {pageLoading ? 'جارٍ...' : 'انتقال'}
+          </button>
+        </div>
+
+        {!audioOnlyMode && (
+          <button
+            type="button"
+            onClick={handleRandomTest}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#9C7A3C] bg-white px-3 text-xs font-medium text-[#7D602B] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C7A667] dark:bg-[#18201D] dark:text-[#DEC388]"
+          >
+            <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>اختبار عشوائي</span>
+          </button>
+        )}
+
+        {pageJumpMsg && <span className="text-[#1B5E4A] dark:text-[#7ED3B6]">{pageJumpMsg}</span>}
+      </div>
 
       {/* Audio & Masking Controls */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3.5 dark:border-[#28332F] dark:bg-[#18201D]">
@@ -604,6 +811,33 @@ export function MemorizePage({
                         </button>
                       )}
 
+                      {!audioOnlyMode && (
+                        <button
+                          type="button"
+                          onClick={() => void handleShowMeaning(ayah.number)}
+                          className="inline-flex items-center gap-1 font-medium text-[#7D602B] cursor-pointer hover:underline dark:text-[#DEC388]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>المعنى</span>
+                        </button>
+                      )}
+
+                      {!audioOnlyMode && revealMode === 'hidden' && isHidden && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHintIds((prev) => ({
+                              ...prev,
+                              [ayah.number]: !prev[ayah.number],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#7ED3B6]"
+                        >
+                          <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{hintIds[ayah.number] ? 'إخفاء التلميح' : 'تلميح'}</span>
+                        </button>
+                      )}
+
                       {!audioOnlyMode && revealMode === 'hidden' && (
                         <button
                           type="button"
@@ -623,22 +857,29 @@ export function MemorizePage({
                   </div>
 
                   {isHidden ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (revealMode === 'gradual') {
-                          setGradualCount((c) => Math.max(c, idx + 1));
-                        } else {
-                          setRevealedIds((prev) => ({ ...prev, [ayah.number]: true }));
-                        }
-                      }}
-                      className="w-full rounded-md bg-[#F4F2EC] py-5 text-center text-sm text-[#5A635E] cursor-pointer hover:bg-[#ECE9E0] dark:bg-[#111614] dark:text-[#9BA8A1] dark:hover:bg-[#1B2420]"
-                    >
-                      الآية مخفية لاختبار الحفظ — اضغط لإظهارها كما وردت في المصدر المعتمد
-                    </button>
+                    <div className="space-y-2">
+                      {hintIds[ayah.number] && (
+                        <p className="rounded-md border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2 font-quran text-xl text-[#1B5E4A] dark:border-[#2C3A34] dark:bg-[#141D19] dark:text-[#7ED3B6]">
+                          تلميح: {ayah.text.trim().split(/\s+/).slice(0, 2).join(' ')} …
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (revealMode === 'gradual') {
+                            setGradualCount((c) => Math.max(c, idx + 1));
+                          } else {
+                            setRevealedIds((prev) => ({ ...prev, [ayah.number]: true }));
+                          }
+                        }}
+                        className="w-full rounded-md bg-[#F4F2EC] py-5 text-center text-sm text-[#5A635E] cursor-pointer hover:bg-[#ECE9E0] dark:bg-[#111614] dark:text-[#9BA8A1] dark:hover:bg-[#1B2420]"
+                      >
+                        الآية مخفية لاختبار الحفظ — اضغط لإظهارها كما وردت في المصدر المعتمد
+                      </button>
+                    </div>
                   ) : (
                     <p
-                      className="font-editorial text-2xl leading-[2.2] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
+                      className="font-quran text-2xl leading-[2.35] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
                       dir="rtl"
                     >
                       {ayah.text}{' '}
@@ -744,9 +985,96 @@ export function MemorizePage({
             <a href="https://tanzil.net" target="_blank" rel="noopener noreferrer" className="underline">
               tanzil.net
             </a>
-            . النتيجة البرمجية للتحقق لا تغني عن مراجعة بشرية من متخصص قرآني مؤهل.
           </p>
         </section>
+      )}
+
+      {/* Classical Mutashabihat (المتشابهات اللفظية) for current surah */}
+      {(() => {
+        const mutList = getMutashabihatForSurah(currentSurah.number);
+        if (mutList.length === 0) return null;
+        return (
+          <section className="mt-6 rounded-xl border border-[#DFD9CB] bg-[#FAF8F3] p-6 dark:border-[#2C3A34] dark:bg-[#141D19]">
+            <h2 className="font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              المتشابهات اللفظية في {currentSurah.name}
+            </h2>
+            <p className="mt-1 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+              مقارنة الآيات المتشابهة نصيًا من النسخة الموثقة لمساعدتك على التثبيت وعدم الالتباس.
+            </p>
+            <div className="mt-4 space-y-5">
+              {mutList.map((entry) => (
+                <article key={entry.id} className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
+                  <h3 className="text-sm font-bold text-[#1B5E4A] dark:text-[#7ED3B6]">{entry.title}</h3>
+                  <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">{entry.differenceNote}</p>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    {entry.refs.map((r) => (
+                      <QuranAyahReference
+                        key={`${entry.id}-${r.surah}-${r.ayah}`}
+                        quranRef={{ surah: r.surah, startAyah: r.ayah, label: r.label }}
+                        compact
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[11px] text-[#6B746F] dark:text-[#8A9890]">المصدر: {entry.sourceRef}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Word / Ayah Meaning Modal (Jalalayn classical commentary) */}
+      {meaningAyah && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="معنى الآية من تفسير الجلالين"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-[#E5E2DA] bg-white p-6 shadow-xl dark:border-[#28332F] dark:bg-[#18201D]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
+              <div>
+                <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#DEC388]">معاني الكلمات والبيان الموجز (تفسير الجلالين)</p>
+                <h3 className="mt-0.5 font-editorial text-xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                  {currentSurah.name} — الآية {meaningAyah.number}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMeaningAyah(null)}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] cursor-pointer dark:border-[#28332F]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-4 text-sm leading-8 text-[#2B332F] dark:text-[#DFE6E2]">
+              {meaningLoading ? 'جارٍ تحميل المعنى من تفسير الجلالين...' : meaningAyah.text}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              {onOpenTafsir && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const num = meaningAyah.number;
+                    setMeaningAyah(null);
+                    onOpenTafsir(currentSurah.number, num);
+                  }}
+                  className="rounded-lg border border-[#1B5E4A] px-4 py-2 text-xs font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:text-[#7ED3B6]"
+                >
+                  فتح التفسير الكامل
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setMeaningAyah(null)}
+                className="rounded-lg bg-[#1B5E4A] px-4 py-2 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

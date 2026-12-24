@@ -1,9 +1,21 @@
 import { collection, getDocs, limit, query } from 'firebase/firestore';
-import { Lock } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CheckCircle2, Clock, Lock, ShieldAlert, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import {
+  buildGovernedCatalog,
+  fetchContentReviewDecisions,
+  getEffectiveContentStatus,
+  GOVERNED_CATEGORY_LABELS_AR,
+  REVIEW_STATUS_LABELS_AR,
+  saveContentReviewDecision,
+  type ContentReviewDecision,
+  type GovernedCatalogEntry,
+  type GovernedCategory,
+} from '../lib/content-governance';
 import { db } from '../lib/firebase';
 import { OperationType, handleFirestoreError } from '../lib/firestore-errors';
+import type { ReviewStatus } from '../types/kids';
 
 interface HealthStatus {
   verified: boolean;
@@ -23,6 +35,15 @@ export function AdminPage() {
   const [usersCount, setUsersCount] = useState<number>(0);
   const [logsCount, setLogsCount] = useState<number>(0);
 
+  // 3-state Religious Content Review Queue
+  const catalog = useMemo(() => buildGovernedCatalog(), []);
+  const [decisions, setDecisions] = useState<Record<string, ContentReviewDecision>>({});
+  const [categoryFilter, setCategoryFilter] = useState<'all' | GovernedCategory>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | ReviewStatus>('all');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+
   useEffect(() => {
     fetch('/api/quran/status')
       .then((r) => r.json())
@@ -30,21 +51,81 @@ export function AdminPage() {
       .catch(() => setHealth({ verified: false }));
   }, []);
 
-  useEffect(() => {
+  const loadAdminData = useCallback(async () => {
     if (!authReady || !isAdmin) return;
-    (async () => {
-      try {
-        const [uSnap, lSnap] = await Promise.all([
-          getDocs(query(collection(db, 'users'), limit(100))),
-          getDocs(query(collection(db, 'system_logs'), limit(50))),
-        ]);
-        setUsersCount(uSnap.size);
-        setLogsCount(lSnap.size);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, 'admin_overview');
-      }
-    })();
+    try {
+      const [uSnap, lSnap, reviewMap] = await Promise.all([
+        getDocs(query(collection(db, 'users'), limit(100))),
+        getDocs(query(collection(db, 'system_logs'), limit(50))),
+        fetchContentReviewDecisions(),
+      ]);
+      setUsersCount(uSnap.size);
+      setLogsCount(lSnap.size);
+      setDecisions(reviewMap);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'admin_overview');
+    }
   }, [authReady, isAdmin]);
+
+  useEffect(() => {
+    void loadAdminData();
+  }, [loadAdminData]);
+
+  const counts = useMemo(() => {
+    let approved = 0;
+    let pending = 0;
+    let rejected = 0;
+    for (const item of catalog) {
+      const st = getEffectiveContentStatus(item.id, item.defaultStatus, decisions);
+      if (st === 'approved') approved += 1;
+      else if (st === 'rejected') rejected += 1;
+      else pending += 1;
+    }
+    return { approved, pending, rejected };
+  }, [catalog, decisions]);
+
+  const filteredCatalog = useMemo(() => {
+    return catalog.filter((item) => {
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      const st = getEffectiveContentStatus(item.id, item.defaultStatus, decisions);
+      if (statusFilter !== 'all' && st !== statusFilter) return false;
+      return true;
+    });
+  }, [catalog, categoryFilter, statusFilter, decisions]);
+
+  const handleSetStatus = async (item: GovernedCatalogEntry, status: ReviewStatus) => {
+    if (!user || !isAdmin) return;
+    setSavingId(item.id);
+    setReviewMsg(null);
+    const note = noteDrafts[item.id] ?? decisions[item.id]?.reviewerNote ?? '';
+    try {
+      await saveContentReviewDecision({
+        item,
+        status,
+        reviewerNote: note,
+        reviewerUid: user.uid,
+      });
+      setDecisions((prev) => ({
+        ...prev,
+        [item.id]: {
+          itemId: item.id,
+          category: item.category,
+          status,
+          sourceRef: item.sourceRef,
+          reviewerNote: note.trim() || undefined,
+          reviewedByUid: user.uid,
+          reviewedByAi: false,
+          updatedAtIso: new Date().toISOString(),
+        },
+      }));
+      setReviewMsg(`تم تحديث حالة «${item.title}» إلى «${REVIEW_STATUS_LABELS_AR[status]}» وحفظ القرار البشري.`);
+    } catch (error) {
+      setReviewMsg('تعذر حفظ قرار المراجعة الآن. تأكد من الاتصال وصلاحية الحساب الموثق.');
+      handleFirestoreError(error, OperationType.WRITE, `content_reviews/${item.id}`);
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   if (!authReady) return null;
 
@@ -63,7 +144,7 @@ export function AdminPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
       <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">لوحة الإدارة المنفصلة</p>
-      <h1 className="mt-1 font-editorial text-3xl font-bold sm:text-4xl">إدارة المنصة وحالة التحقق</h1>
+      <h1 className="mt-1 font-editorial text-3xl font-bold sm:text-4xl">إدارة المنصة واعتماد المحتوى الديني</h1>
 
       <div className="mt-6 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-sm text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
         <span className="inline-flex items-center gap-2 font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
@@ -72,7 +153,8 @@ export function AdminPage() {
         </span>
         <p className="mt-1 text-xs leading-6">
           لا تسمح لوحة الإدارة ولا قواعد firestore.rules بتعديل نص القرآن الكريم أو بيانات `content_sources`. أي تحديث
-          للمصدر يتم عبر إصدار مراجَع من متخصص مؤهل مع بصمة SHA-256 جديدة.
+          للمصدر يتم عبر إصدار مراجَع من متخصص مؤهل مع بصمة SHA-256 جديدة. كما يُمنع الذكاء الاصطناعي من تغيير حالة أي
+          محتوى ديني تلقائيًا.
         </p>
       </div>
 
@@ -85,7 +167,7 @@ export function AdminPage() {
         </div>
         <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
           <p className="text-xs text-[#5A635E]">حالة Gemini على الخادم</p>
-          <p className="mt-2 text-lg font-bold">{health?.services?.geminiConfigured ? 'مهيأ' : 'ينتظر المفتاح'}</p>
+          <p className="mt-2 text-lg font-bold">{health?.services?.geminiConfigured ? 'مهيأ' : 'غير مهيأ'}</p>
         </div>
         <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
           <p className="text-xs text-[#5A635E]">الحسابات المسجلة (حتى 100)</p>
@@ -109,6 +191,153 @@ export function AdminPage() {
           </p>
         </section>
       )}
+
+      {/* 3-State Religious Content Review System */}
+      <section className="mt-8 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAE7DF] pb-4 dark:border-[#25302C]">
+          <div>
+            <h2 className="font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              نظام اعتماد المحتوى الديني (٣ حالات)
+            </h2>
+            <p className="mt-1 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
+              لا يظهر للمستخدمين في قسم «براعم الإيمان» إلا المحتوى بحالة <strong>معتمد</strong> بقرار بشري موثّق
+              (`reviewedByAi: false` مفروض على الخادم).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#EAF4EF] px-3 py-1.5 text-[#144838] dark:bg-[#172B24] dark:text-[#A7DEC9]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>معتمد: {counts.approved}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#FAF3E6] px-3 py-1.5 text-[#705320] dark:bg-[#282013] dark:text-[#E7CE98]">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>قيد المراجعة: {counts.pending}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#FBEAE9] px-3 py-1.5 text-[#8A2C27] dark:bg-[#2D1817] dark:text-[#F4A7A3]">
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>مرفوض: {counts.rejected}</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#D9CFC0] bg-[#FAF7F2] px-4 py-3 text-xs text-[#5A4B32] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[#9C7A3C]" aria-hidden="true" />
+          <span>
+            تذكير الأمانة العلمية: لا تعتمد أي عنصر قبل التحقق البشري من مصدره الشرعي وخلوّه من الروايات غير الثابتة أو
+            الإسرائيليات.
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">تصفية حسب القسم</label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | GovernedCategory)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-xs dark:border-[#2E3B36] dark:bg-[#131917]"
+            >
+              <option value="all">جميع الأقسام ({catalog.length})</option>
+              {(Object.entries(GOVERNED_CATEGORY_LABELS_AR) as Array<[GovernedCategory, string]>).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">تصفية حسب الحالة</label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | ReviewStatus)}
+              className="mt-1 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-xs dark:border-[#2E3B36] dark:bg-[#131917]"
+            >
+              <option value="all">جميع الحالات</option>
+              <option value="pending_review">قيد المراجعة</option>
+              <option value="approved">معتمد</option>
+              <option value="rejected">مرفوض</option>
+            </select>
+          </div>
+        </div>
+
+        {reviewMsg && (
+          <p className="mt-4 rounded-lg border border-[#1B5E4A]/30 bg-[#EEF4F1] px-4 py-2.5 text-xs text-[#144838] dark:border-[#4DA88A]/30 dark:bg-[#172822] dark:text-[#B4E4D1]">
+            {reviewMsg}
+          </p>
+        )}
+
+        <div className="mt-5 max-h-[600px] space-y-3 overflow-y-auto pl-1">
+          {filteredCatalog.map((item) => {
+            const st = getEffectiveContentStatus(item.id, item.defaultStatus, decisions);
+            const busy = savingId === item.id;
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border border-[#EAE7DF] bg-[#FCFBFA] p-4 dark:border-[#25302C] dark:bg-[#131917]"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-medium text-[#9C7A3C] dark:text-[#DEC388]">
+                      {item.categoryLabelAr} · <span className="font-mono">{item.id}</span>
+                    </p>
+                    <h3 className="mt-0.5 text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{item.title}</h3>
+                    <p className="mt-1 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
+                      المصدر: {item.sourceRef}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                      st === 'approved'
+                        ? 'bg-[#EAF4EF] text-[#144838] dark:bg-[#172B24] dark:text-[#A7DEC9]'
+                        : st === 'rejected'
+                          ? 'bg-[#FBEAE9] text-[#8A2C27] dark:bg-[#2D1817] dark:text-[#F4A7A3]'
+                          : 'bg-[#FAF3E6] text-[#705320] dark:bg-[#282013] dark:text-[#E7CE98]'
+                    }`}
+                  >
+                    {REVIEW_STATUS_LABELS_AR[st]}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    type="text"
+                    maxLength={400}
+                    placeholder="ملاحظة المراجع البشري (اختياري)..."
+                    value={noteDrafts[item.id] ?? decisions[item.id]?.reviewerNote ?? ''}
+                    onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                    className="h-9 flex-1 rounded-lg border border-[#D4CFC3] bg-white px-3 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy || st === 'approved'}
+                      onClick={() => void handleSetStatus(item, 'approved')}
+                      className="min-h-[34px] rounded-lg bg-[#1B5E4A] px-3 text-xs font-medium text-white cursor-pointer disabled:opacity-40 dark:bg-[#2F7D63]"
+                    >
+                      اعتماد
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || st === 'pending_review'}
+                      onClick={() => void handleSetStatus(item, 'pending_review')}
+                      className="min-h-[34px] rounded-lg border border-[#9C7A3C]/50 px-3 text-xs font-medium text-[#705320] cursor-pointer disabled:opacity-40 dark:text-[#E7CE98]"
+                    >
+                      قيد المراجعة
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || st === 'rejected'}
+                      onClick={() => void handleSetStatus(item, 'rejected')}
+                      className="min-h-[34px] rounded-lg border border-[#C2410C]/40 px-3 text-xs font-medium text-[#8A2C27] cursor-pointer disabled:opacity-40 dark:text-[#F4A7A3]"
+                    >
+                      رفض
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

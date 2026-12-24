@@ -24,6 +24,12 @@ export interface LoadedSurahTafsir {
   surahNumber: number;
   entries: Record<number, string>;
   loadedAtIso: string;
+  partial?: boolean;
+}
+
+export interface TafsirAdapter {
+  slug: string;
+  fetchSurah: (surahNumber: number) => Promise<Record<number, string>>;
 }
 
 export const TAFSIR_SOURCES: TafsirSourceMeta[] = [
@@ -78,6 +84,146 @@ export const TAFSIR_SOURCES: TafsirSourceMeta[] = [
   },
 ];
 
+async function fetchJsonWithTimeout(url: string, label: string, timeoutMs = 15000): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`تعذر جلب ${label} (HTTP ${res.status}).`);
+    }
+    return await res.json();
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`انتهت مهلة الاتصال بمصدر ${label}. تحقق من الاتصال وحاول مجددًا.`);
+    }
+    if (err instanceof Error && err.message.startsWith('تعذر جلب')) {
+      throw err;
+    }
+    throw new Error(`تعذر الاتصال بمصدر ${label} حاليًا.`);
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+/**
+ * Normalizes spa5k/tafsir_api payloads which can be EITHER:
+ * - A top-level JSON array: [{ ayah, surah, text }, ...]
+ * - An object wrapper: { ayahs: [{ ayah, text }, ...] }
+ */
+export function parseSpa5kTafsirPayload(payload: unknown, label: string): Record<number, string> {
+  const rawList = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object' && Array.isArray((payload as { ayahs?: unknown }).ayahs)
+      ? ((payload as { ayahs: unknown[] }).ayahs)
+      : null;
+
+  if (!rawList) {
+    throw new Error(`بنية البيانات الواردة من مصدر ${label} غير متوقعة.`);
+  }
+
+  const entries: Record<number, string> = {};
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as { ayah?: unknown; numberInSurah?: unknown; number?: unknown; text?: unknown };
+    const ayahNum =
+      typeof obj.ayah === 'number'
+        ? obj.ayah
+        : typeof obj.numberInSurah === 'number'
+          ? obj.numberInSurah
+          : typeof obj.number === 'number'
+            ? obj.number
+            : null;
+    if (ayahNum !== null && ayahNum >= 1 && typeof obj.text === 'string' && obj.text.trim().length > 0) {
+      const cleaned = obj.text.trim();
+      entries[ayahNum] = entries[ayahNum] ? `${entries[ayahNum]}\n\n${cleaned}` : cleaned;
+    }
+  }
+  return entries;
+}
+
+/**
+ * Normalizes alquran.cloud payloads: { data: { ayahs: [{ numberInSurah, text }, ...] } }
+ */
+export function parseAlQuranCloudTafsirPayload(payload: unknown, label: string): Record<number, string> {
+  const ayahs =
+    payload &&
+    typeof payload === 'object' &&
+    (payload as { data?: { ayahs?: unknown } }).data &&
+    Array.isArray((payload as { data: { ayahs?: unknown } }).data.ayahs)
+      ? (payload as { data: { ayahs: unknown[] } }).data.ayahs
+      : null;
+
+  if (!ayahs) {
+    throw new Error(`بنية البيانات الواردة من مصدر ${label} غير متوقعة.`);
+  }
+
+  const entries: Record<number, string> = {};
+  for (const item of ayahs) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as { numberInSurah?: unknown; text?: unknown };
+    if (typeof obj.numberInSurah === 'number' && typeof obj.text === 'string' && obj.text.trim().length > 0) {
+      entries[obj.numberInSurah] = obj.text.trim();
+    }
+  }
+  return entries;
+}
+
+/**
+ * Independent Adapter #1: التفسير الميسر (King Fahd Complex via spa5k/tafsir_api)
+ */
+const muyassarAdapter: TafsirAdapter = {
+  slug: 'ar-tafsir-muyassar',
+  async fetchSurah(surahNumber) {
+    const url = `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafsir-muyassar/${surahNumber}.json`;
+    const payload = await fetchJsonWithTimeout(url, 'التفسير الميسر');
+    return parseSpa5kTafsirPayload(payload, 'التفسير الميسر');
+  },
+};
+
+/**
+ * Independent Adapter #2: تفسير ابن كثير (via spa5k/tafsir_api)
+ */
+const ibnKathirAdapter: TafsirAdapter = {
+  slug: 'ar-tafsir-ibn-kathir',
+  async fetchSurah(surahNumber) {
+    const url = `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafsir-ibn-kathir/${surahNumber}.json`;
+    const payload = await fetchJsonWithTimeout(url, 'تفسير ابن كثير');
+    return parseSpa5kTafsirPayload(payload, 'تفسير ابن كثير');
+  },
+};
+
+/**
+ * Independent Adapter #3: تفسير السعدي (via spa5k/tafsir_api)
+ */
+const saddiAdapter: TafsirAdapter = {
+  slug: 'ar-tafseer-al-saddi',
+  async fetchSurah(surahNumber) {
+    const url = `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafseer-al-saddi/${surahNumber}.json`;
+    const payload = await fetchJsonWithTimeout(url, 'تفسير السعدي');
+    return parseSpa5kTafsirPayload(payload, 'تفسير السعدي');
+  },
+};
+
+/**
+ * Independent Adapter #4: تفسير الجلالين (via alquran.cloud API)
+ */
+const jalalaynAdapter: TafsirAdapter = {
+  slug: 'ar.jalalayn',
+  async fetchSurah(surahNumber) {
+    const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/ar.jalalayn`;
+    const payload = await fetchJsonWithTimeout(url, 'تفسير الجلالين');
+    return parseAlQuranCloudTafsirPayload(payload, 'تفسير الجلالين');
+  },
+};
+
+export const TAFSIR_ADAPTERS: Record<string, TafsirAdapter> = {
+  [muyassarAdapter.slug]: muyassarAdapter,
+  [ibnKathirAdapter.slug]: ibnKathirAdapter,
+  [saddiAdapter.slug]: saddiAdapter,
+  [jalalaynAdapter.slug]: jalalaynAdapter,
+};
+
 const tafsirCache = new Map<string, LoadedSurahTafsir>();
 
 function cacheKey(sourceSlug: string, surahNumber: number): string {
@@ -89,12 +235,13 @@ export function getTafsirSourceMeta(slug: string): TafsirSourceMeta | undefined 
 }
 
 /**
- * Fetches authentic Tafsir text for one surah from a free CORS-enabled public endpoint.
+ * Fetches authentic Tafsir text for one surah using the dedicated source adapter.
  * Never fabricates or synthesizes Tafsir content on failure.
  */
 export async function fetchSurahTafsir(
   sourceSlug: string,
   surahNumber: number,
+  expectedAyahCount?: number,
 ): Promise<LoadedSurahTafsir> {
   if (surahNumber < 1 || surahNumber > 114) {
     throw new Error('رقم السورة غير صالح.');
@@ -105,49 +252,15 @@ export async function fetchSurahTafsir(
   if (cached) return cached;
 
   const meta = getTafsirSourceMeta(sourceSlug);
-  if (!meta) {
+  const adapter = TAFSIR_ADAPTERS[sourceSlug];
+  if (!meta || !adapter) {
     throw new Error('مصدر التفسير المحدد غير معروف.');
   }
 
-  const entries: Record<number, string> = {};
-
-  if (meta.provider === 'spa5k') {
-    const url = `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/${encodeURIComponent(meta.slug)}/${surahNumber}.json`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`تعذر جلب ${meta.nameAr} للسورة ${surahNumber} (HTTP ${res.status}).`);
-    }
-    const data = (await res.json()) as { ayahs?: Array<{ ayah?: number; text?: string }> };
-    if (!Array.isArray(data.ayahs)) {
-      throw new Error(`بنية البيانات الواردة من مصدر ${meta.nameAr} غير متوقعة.`);
-    }
-    for (const item of data.ayahs) {
-      if (typeof item.ayah === 'number' && typeof item.text === 'string' && item.text.trim()) {
-        entries[item.ayah] = item.text.trim();
-      }
-    }
-  } else {
-    const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/${encodeURIComponent(meta.slug)}`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`تعذر جلب ${meta.nameAr} للسورة ${surahNumber} (HTTP ${res.status}).`);
-    }
-    const payload = (await res.json()) as {
-      data?: { ayahs?: Array<{ numberInSurah?: number; text?: string }> };
-    };
-    const ayahs = payload?.data?.ayahs;
-    if (!Array.isArray(ayahs)) {
-      throw new Error(`بنية البيانات الواردة من مصدر ${meta.nameAr} غير متوقعة.`);
-    }
-    for (const item of ayahs) {
-      if (
-        typeof item.numberInSurah === 'number' &&
-        typeof item.text === 'string' &&
-        item.text.trim()
-      ) {
-        entries[item.numberInSurah] = item.text.trim();
-      }
-    }
+  const entries = await adapter.fetchSurah(surahNumber);
+  const loadedCount = Object.keys(entries).length;
+  if (loadedCount === 0) {
+    throw new Error(`لم تُعثر على نصوص مكتملة من ${meta.nameAr} للسورة ${surahNumber}.`);
   }
 
   const result: LoadedSurahTafsir = {
@@ -155,6 +268,7 @@ export async function fetchSurahTafsir(
     surahNumber,
     entries,
     loadedAtIso: new Date().toISOString(),
+    partial: typeof expectedAyahCount === 'number' && loadedCount < expectedAyahCount,
   };
 
   tafsirCache.set(key, result);

@@ -6,6 +6,7 @@ import { useOnlineStatus, usePWAInstall } from '../../hooks/usePWAInstall';
 interface PWAInstallButtonProps {
   className?: string;
   label?: string;
+  variant?: 'primary' | 'outline';
   onOpenInstallPage?: () => void;
 }
 
@@ -18,6 +19,7 @@ interface PWAInstallButtonProps {
 export function PWAInstallButton({
   className = '',
   label = 'تثبيت HIFZ',
+  variant = 'primary',
   onOpenInstallPage,
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
@@ -42,12 +44,17 @@ export function PWAInstallButton({
     setShowGuide(true);
   };
 
+  const variantClasses =
+    variant === 'outline'
+      ? 'border border-[#1B5E4A] bg-white text-[#1B5E4A] hover:bg-[#EEF4F1] dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6] dark:hover:bg-[#1F2E28]'
+      : 'bg-[#1B5E4A] text-white hover:bg-[#144838] dark:bg-[#2F7D63] dark:text-white dark:hover:bg-[#266852]';
+
   return (
     <>
       <button
         type="button"
         onClick={() => void handleClick()}
-        className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852] ${className}`}
+        className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer transition-colors ${variantClasses} ${className}`}
       >
         <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>{label}</span>

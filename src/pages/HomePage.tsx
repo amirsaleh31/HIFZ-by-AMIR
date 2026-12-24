@@ -65,8 +65,9 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
               <PWAInstallButton
                 label="تثبيت HIFZ"
+                variant="outline"
                 onOpenInstallPage={() => onNavigate('install')}
-                className="min-h-[46px] bg-[#FFFFFF] text-[#1B5E4A] border border-[#1B5E4A] hover:bg-[#EEF4F1] dark:bg-transparent dark:text-[#4DA88A] dark:border-[#4DA88A] dark:hover:bg-[#192822]"
+                className="min-h-[46px]"
               />
             </div>
 
@@ -145,18 +146,42 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="flex flex-col gap-3 rounded-xl border border-[#E5E2DA] bg-[#FFFFFF] px-6 py-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#28332F] dark:bg-[#18201D]">
           <div>
             <p className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-              المنصة تعمل فعليًا: نص Tanzil v1.1 (SHA-256) + Firebase Spark المجاني + كل الأقسام الأساسية
+              نص قرآني موثق برواية حفص عن عاصم · جميع الأقسام متاحة مجانًا بالكامل
             </p>
             <p className="mt-1 text-sm text-[#5A635E] dark:text-[#9BA8A1]">
-              تم استيراد جميع السور الـ 114 والآيات الـ 6,236 ومطابقتها هيكليًا مع Quran.com API v4 (0 اختلاف). يظل النشر العام مشروطًا بمراجعة بشرية من متخصص قرآني مؤهل.
+              جميع السور الـ 114 والآيات الـ 6,236 معتمدة من مصدر Tanzil v1.1 مع تحقق رقمي من سلامة النص، بدون إعلانات أو اشتراكات.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('roadmap')}
+            onClick={() => onNavigate('sources')}
             className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-medium text-[#1B5E4A] whitespace-nowrap shrink-0 cursor-pointer hover:underline dark:text-[#4DA88A]"
           >
-            <span>عرض خطة المراحل</span>
+            <span>المصادر والتحقق</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Baraem Al-Iman Islamic Kids Education Banner */}
+        <div className="mt-5 flex flex-col gap-4 rounded-xl border border-[#DFD9CB] bg-[#FAF8F3] px-6 py-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#2C3A34] dark:bg-[#141D19]">
+          <div>
+            <p className="text-xs font-semibold text-[#9C7A3C] dark:text-[#DEC388]">
+              مجاني بالكامل · بدون إعلانات · بدون صور تجسيدية
+            </p>
+            <h2 className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              براعم الإيمان 🌙 — ركن الأطفال والناشئة
+            </h2>
+            <p className="mt-1.5 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+              ١٤ درس عقيدة، الوضوء والصلاة خطوة بخطوة، قصص الأنبياء الـ ٢٥، ٢٠ محطة سيرة نبوية، ١٧ درس آداب، الأذكار
+              والأدعية المأثورة، و١٠ ألعاب تعليمية مع لوحة ولي أمر محمية برمز PIN.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('kids')}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+          >
+            <span>افتح براعم الإيمان</span>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
@@ -412,8 +437,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               حساب واحد يجمع تقدمك على الموقع وتطبيق Android
             </h2>
             <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-              يُربط نظام الحسابات والمزامنة بـ Firebase المجاني (Spark) فور موافقتك على المرحلة الثالثة، دون أي بيانات
-              تجريبية أو كلمات مرور مخزّنة يدويًا.
+              أنشئ حسابًا مجانيًا لحفظ تقدمك ومراجعاتك ومزامنتها عبر أجهزتك بأمان، أو استخدم وضع الزائر مباشرة دون تسجيل.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">
@@ -422,7 +446,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               onClick={() => onNavigate('auth')}
               className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#1B5E4A] px-6 py-2 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
             >
-              تفاصيل الحسابات والدخول
+              الدخول وإنشاء الحساب
             </button>
             <button
               type="button"

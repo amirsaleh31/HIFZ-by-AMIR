@@ -38,6 +38,7 @@ import {
   normalizeArabicSearch,
   type LoadedSurahTafsir,
 } from '../lib/tafsir-loader';
+import { formatAyahCount } from '../lib/arabic-format';
 import type { AppRoute } from '../types/navigation';
 
 interface TafsirFavoriteRecord {
@@ -106,6 +107,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   const [ibnKathirData, setIbnKathirData] = useState<LoadedSurahTafsir | null>(null);
   const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState<number>(0);
 
   const [favorites, setFavorites] = useState<TafsirFavoriteRecord[]>([]);
   const [showFavorites, setShowFavorites] = useState<boolean>(false);
@@ -167,7 +169,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
     setTafsirError(null);
     setTafsirData(null);
 
-    fetchSurahTafsir(sourceSlug, surahNumber)
+    fetchSurahTafsir(sourceSlug, surahNumber, currentSurah?.numberOfAyahs)
       .then((loaded) => {
         if (!active) return;
         setTafsirData(loaded);
@@ -188,7 +190,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
       });
 
     if (sourceSlug !== 'ar-tafsir-ibn-kathir') {
-      fetchSurahTafsir('ar-tafsir-ibn-kathir', surahNumber)
+      fetchSurahTafsir('ar-tafsir-ibn-kathir', surahNumber, currentSurah?.numberOfAyahs)
         .then((loaded) => {
           if (active) setIbnKathirData(loaded);
         })
@@ -200,7 +202,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
     return () => {
       active = false;
     };
-  }, [sourceSlug, surahNumber]);
+  }, [sourceSlug, surahNumber, currentSurah?.numberOfAyahs, retryTick]);
 
   // Persist last reading position locally
   useEffect(() => {
@@ -551,7 +553,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           >
             {quran.bundle.surahs.map((s) => (
               <option key={s.number} value={s.number}>
-                {s.number}. {s.name} ({s.numberOfAyahs} آية)
+                {s.number}. {s.name} ({formatAyahCount(s.numberOfAyahs)})
               </option>
             ))}
           </select>
@@ -693,7 +695,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               )}
 
               <p
-                className="mt-5 font-editorial text-2xl leading-[2.2] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
+                className="mt-5 font-quran text-2xl leading-[2.35] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
                 dir="rtl"
               >
                 {activeAyahObj.text}{' '}
@@ -791,6 +793,13 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   <p className="mt-1 text-xs leading-6">
                     {tafsirError} — تلتزم المنصة بعدم اختراع أو توليد تفسير بديل بالذكاء الاصطناعي.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => setRetryTick((n) => n + 1)}
+                    className="mt-3 rounded-lg border border-[#B45309]/40 bg-white px-3 py-1.5 text-xs font-medium text-[#854D0E] cursor-pointer dark:bg-[#1C1610] dark:text-[#FCD34D]"
+                  >
+                    إعادة المحاولة
+                  </button>
                 </div>
               ) : activeTafsirText ? (
                 <p className="whitespace-pre-line text-base leading-[2] text-[#2B332F] dark:text-[#DFE6E2]">
@@ -803,18 +812,24 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               )}
             </div>
 
-            {/* Source Attribution Footer */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E2DA] pt-4 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
-              <span>{activeSource.licenseNote}</span>
-              <a
-                href={activeSource.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 underline hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
-              >
-                <span>المصدر الأصلي</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
+            {/* Source Attribution & Scholarly Integrity Footer */}
+            <div className="mt-6 space-y-2 border-t border-[#E5E2DA] pt-4 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
+              <p className="leading-6">
+                يُعرض التفسير من مصدره الأصلي منسوبًا إلى مؤلفه دون تعديل أو تلخيص بالذكاء الاصطناعي. وعند وجود خلاف
+                معتبر بين العلماء في التفسير أو الأحكام الفقهية، يُنقل كل قول لصاحبه ولا يُعرض موضع الخلاف على أنه إجماع.
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{activeSource.licenseNote}</span>
+                <a
+                  href={activeSource.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 underline hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                >
+                  <span>المصدر الأصلي</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              </div>
             </div>
           </article>
 

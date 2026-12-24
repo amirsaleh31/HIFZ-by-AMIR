@@ -98,7 +98,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <button type="button" onClick={() => onNavigate('kids')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
-                  قسم الأطفال
+                  براعم الإيمان (الأطفال)
                 </button>
               </li>
             </ul>
@@ -134,19 +134,22 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <button type="button" onClick={() => onNavigate('auth')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
-                  الحسابات وFirebase
+                  الحساب والمزامنة
                 </button>
               </li>
             </ul>
-            <p className="mt-4 text-xs text-[#6B746F] dark:text-[#86948C]">
-              تواصل المشروع: سيُضاف بريد الدعم الرسمي قبل الإطلاق العام.
-            </p>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col gap-3 border-t border-[#E5E2DA] pt-6 text-xs text-[#6B746F] sm:flex-row sm:items-center sm:justify-between dark:border-[#28332F] dark:text-[#86948C]">
           <p>© 2026 HIFZ by AMIR – حِفْظ بواسطة أمير. مشروع تعليمي مستقل ومجاني بالكامل.</p>
-          <p>ملاحظة: لا يُنشر المصحف للعموم قبل استيراد المصدر والتحقق والمراجعة البشرية المتخصصة.</p>
+          <button
+            type="button"
+            onClick={() => onNavigate('privacy')}
+            className="text-right hover:text-[#1B5E4A] underline underline-offset-4 cursor-pointer dark:hover:text-[#4DA88A]"
+          >
+            سياسة الخصوصية وحماية البيانات
+          </button>
         </div>
       </div>
     </footer>

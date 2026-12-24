@@ -199,7 +199,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       <section className="mt-8 rounded-xl border border-[#E5E2DA] bg-[#FAF7F2] p-6 sm:p-8 dark:border-[#3D3628] dark:bg-[#1E1C17]">
         <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">التواصل والدعم</h2>
         <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#C2B9A7]">
-          سيُضاف بريد الدعم الرسمي لمنصة <strong>HIFZ by AMIR</strong> قبل الإطلاق العام. يمكنك حاليًا مراجعة{' '}
+          لتفاصيل التوثيق والخصوصية أو التحقق من المصادر المعتمدة في <strong>HIFZ by AMIR</strong>، يمكنك مراجعة{' '}
           <button
             type="button"
             onClick={() => onNavigate('sources')}

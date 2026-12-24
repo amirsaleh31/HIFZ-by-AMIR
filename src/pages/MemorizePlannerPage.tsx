@@ -53,32 +53,41 @@ export function MemorizePlannerPage({ onNavigate }: MemorizePlannerPageProps) {
           تخطيط الحفظ وحماية النص القرآني
         </h1>
         <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-          يمكنك الآن تجربة حاسبة خطة الحفظ اليومية والأسبوعية والشهرية. أما عرض الآيات نفسه فموقوف مؤقتًا حتى اكتمال
-          استيراد المصدر الموثق وفحص بصمته في المرحلة الرابعة.
+          خطط وتيرة حفظك اليومية والأسبوعية والشهرية بدقة، ثم انتقل مباشرةً إلى صفحة الحفظ لتطبيق الخطة على النص القرآني
+          الموثق (رواية حفص عن عاصم).
         </p>
       </div>
 
-      {/* Fail-Closed Quran Notice */}
+      {/* Verified Quran Source Notice */}
       <div className="mt-8 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] p-6 dark:border-[#3D3628] dark:bg-[#1E1C17]">
         <div className="flex items-start gap-3">
-          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
           <div>
             <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-              حالة نص المصحف: موقوف مؤقتًا التزامًا بسياسة التحقق الصارمة
+              نص المصحف موثق ومطابق للمصدر الأصلي
             </h2>
             <p className="mt-1.5 text-sm leading-7 text-[#4C5550] dark:text-[#B5AEA0]">
-              لا تعرض المنصة أي آيات تجريبية أو مولّدة بالذكاء الاصطناعي. سيتم استيراد نص{' '}
+              تعتمد المنصة حصريًا على نص{' '}
               <strong className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">Tanzil v1.1 (حفص عن عاصم)</strong>{' '}
-              مع بصمة SHA-256 واختبارات المطابقة الآلية في المرحلة الرابعة قبل تفعيل شاشة اختيار السورة وإخفاء الآيات.
+              المطابق حرفيًا دون أي تعديل أو توليد بالذكاء الاصطناعي.
             </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('sources')}
-              className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#4DA88A]"
-            >
-              <span>راجع سياسة المصادر والتحقق</span>
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <div className="mt-3 flex flex-wrap gap-4">
+              <button
+                type="button"
+                onClick={() => onNavigate('memorize')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#4DA88A]"
+              >
+                <span>الانتقال إلى صفحة الحفظ</span>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sources')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5A635E] cursor-pointer hover:underline dark:text-[#9BA8A1]"
+              >
+                <span>راجع سياسة المصادر والتحقق</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -214,7 +223,7 @@ export function MemorizePlannerPage({ onNavigate }: MemorizePlannerPageProps) {
           </div>
 
           <p className="mt-6 text-xs leading-6 text-[#6B746F] dark:text-[#86948C]">
-            حفظ هذه الخطة ومزامنتها بين الموقع وAndroid سيُفعّل عند ربط Firebase Firestore في المرحلة الثالثة.
+            يمكنك حفظ خطتك محليًا في وضع الزائر أو مزامنتها تلقائيًا عند تسجيل الدخول إلى حسابك.
           </p>
         </div>
       </section>

@@ -15,6 +15,15 @@
 
   h1, h2, .font-editorial {
     font-family: var(--font-display);
+    line-height: 1.5;
+  }
+
+  .font-quran {
+    font-family: "Amiri Quran", "Amiri", "Traditional Arabic", Georgia, serif;
+    line-height: 2.35;
+    word-spacing: 0.06em;
+    font-feature-settings: "kern" 1, "liga" 1, "mark" 1, "mkmk" 1;
+    text-rendering: optimizeLegibility;
   }
 
   body {

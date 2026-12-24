@@ -443,6 +443,25 @@
     "/difficult_words/{wordId}": {
       "schema": { "$ref": "DifficultWord" },
       "description": "User-owned cross-session difficult words tracked during smart recitation"
+    },
+    "/content_reviews/{itemId}": {
+      "schema": {
+        "title": "ContentReview",
+        "description": "Human-only 3-state religious content review decision (pending_review, approved, rejected)",
+        "type": "object",
+        "properties": {
+          "itemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "category": { "type": "string", "enum": ["aqidah", "prophets", "seerah_kids", "manners", "adhkar"] },
+          "status": { "type": "string", "enum": ["pending_review", "approved", "rejected"] },
+          "sourceRef": { "type": "string", "minLength": 5, "maxLength": 600 },
+          "reviewerNote": { "type": "string", "maxLength": 500 },
+          "reviewedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reviewedByAi": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["itemId", "category", "status", "sourceRef", "reviewedByUid", "reviewedByAi", "updatedAt"]
+      },
+      "description": "Publicly readable, admin-only human review decisions preventing unapproved or AI-modified religious content from appearing to users"
     }
   }
 }

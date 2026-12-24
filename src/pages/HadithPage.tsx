@@ -38,6 +38,7 @@ import {
   type HadithItem,
   type HadithSectionMeta,
 } from '../lib/hadith-loader';
+import { sanitizeHadithPlainText, splitSafeHadithLines } from '../lib/arabic-format';
 import { normalizeArabicSearch } from '../lib/tafsir-loader';
 import type { AppRoute } from '../types/navigation';
 
@@ -105,6 +106,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
   const [activeNumber, setActiveNumber] = useState<number>(initialLast?.hadithNumber ?? 1);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sidebarPage, setSidebarPage] = useState<number>(1);
   const [largeFont, setLargeFont] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -128,8 +130,19 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
     fetchCollectionSections(activeCollection)
       .then((list) => {
         if (!active) return;
-        setSections(list);
-        setSectionId((prev) => (list.some((s) => s.id === prev) ? prev : (list[0]?.id ?? 'all')));
+        const enriched = activeCollection.singleSection
+          ? list
+          : [
+              ...list,
+              {
+                id: '__all__',
+                title: `جميع أحاديث ${activeCollection.shortNameAr} كاملة`,
+                firstNumber: list[0]?.firstNumber ?? 1,
+                lastNumber: list[list.length - 1]?.lastNumber ?? 0,
+              },
+            ];
+        setSections(enriched);
+        setSectionId((prev) => (enriched.some((s) => s.id === prev) ? prev : (enriched[0]?.id ?? 'all')));
       })
       .catch((err) => {
         if (!active) return;
@@ -155,6 +168,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
       .then((items) => {
         if (!active) return;
         setHadiths(items);
+        setSidebarPage(1);
         setActiveNumber((prev) =>
           items.length > 0 && !items.some((h) => h.hadithnumber === prev)
             ? items[0].hadithnumber
@@ -281,7 +295,8 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
   const handleCopyHadith = async () => {
     if (!activeHadith) return;
-    const content = `${activeHadith.text}\n\n— ${activeCollection.nameAr} (حديث رقم ${activeHadith.hadithnumber})`;
+    const cleanBody = sanitizeHadithPlainText(activeHadith.text);
+    const content = `${cleanBody}\n\n— ${activeCollection.nameAr} (حديث رقم ${activeHadith.hadithnumber})`;
     try {
       await navigator.clipboard.writeText(content);
       setCopied(true);
@@ -310,7 +325,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
         setFavorites((prev) => prev.filter((f) => f.id !== existingFavorite.id));
         setStatusMsg({ type: 'ok', text: 'تمت إزالة الحديث من المفضلة.' });
       } else {
-        const excerpt = activeHadith.text.slice(0, 220);
+        const excerpt = sanitizeHadithPlainText(activeHadith.text).slice(0, 220);
         const created = await addDoc(collection(db, 'hadith_favorites'), {
           ownerId: user.uid,
           collectionId: activeCollection.id,
@@ -544,10 +559,15 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
             >
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.id}. {s.title} ({s.firstNumber}–{s.lastNumber})
+                  {s.id === '__all__' ? s.title : `${s.id}. ${s.title}`} ({s.firstNumber}–{s.lastNumber})
                 </option>
               ))}
             </select>
+            {activeCollection.id === 'bukhari' && sectionId === '1' && (
+              <p className="mt-1.5 text-[11px] text-[#6B5A34] dark:text-[#DEC388]">
+                كتاب بدء الوحي يضم ٧ أحاديث فقط في صحيح البخاري؛ اختر كتابًا آخر من القائمة أو «جميع أحاديث صحيح البخاري كاملة» لتصفح جميع الأحاديث.
+              </p>
+            )}
           </div>
         )}
 
@@ -573,9 +593,9 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
       {loadError && (
         <div className="mt-5 rounded-xl border border-[#B45309]/30 bg-[#FEF6EE] p-5 text-sm text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]">
-          <p className="font-semibold">تعذر تحميل الأحاديث حاليًا</p>
+          <p className="font-semibold">الحديث غير متاح للتحقق حاليًا من المصدر الموثوق</p>
           <p className="mt-1 text-xs leading-6">
-            {loadError} — تلتزم المنصة بعدم توليد أو اختراع أي نص حديث بديل بالذكاء الاصطناعي.
+            {loadError} — أُوقف العرض لحماية الأمانة العلمية؛ ولا تُنشئ المنصة أو تنسب أي حديث بالذكاء الاصطناعي.
           </p>
         </div>
       )}
@@ -603,7 +623,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                     لا توجد نتائج مطابقة داخل هذا الكتاب.
                   </p>
                 ) : (
-                  filteredHadiths.map((h) => {
+                  filteredHadiths.slice((sidebarPage - 1) * 60, sidebarPage * 60).map((h) => {
                     const active = activeHadith?.hadithnumber === h.hadithnumber;
                     const p = progressMap[`${collectionId}:${h.hadithnumber}`];
                     return (
@@ -626,11 +646,36 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                             <span className="text-[#1B5E4A] font-medium dark:text-[#4DA88A]">محفوظ</span>
                           )}
                         </div>
-                        <p className="mt-1 line-clamp-2 font-editorial text-base leading-relaxed">{h.text}</p>
+                        <p className="mt-1 line-clamp-2 font-editorial text-base leading-relaxed">
+                          {sanitizeHadithPlainText(h.text)}
+                        </p>
                       </button>
                     );
                   })
                 )}
+              </div>
+            )}
+            {filteredHadiths.length > 60 && (
+              <div className="mt-3 flex items-center justify-between border-t border-[#E5E2DA] pt-3 text-xs dark:border-[#28332F]">
+                <button
+                  type="button"
+                  disabled={sidebarPage <= 1}
+                  onClick={() => setSidebarPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-[#D4CFC3] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                >
+                  السابق
+                </button>
+                <span className="tabular-nums text-[#5A635E] dark:text-[#9BA8A1]">
+                  صفحة {sidebarPage} / {Math.ceil(filteredHadiths.length / 60)}
+                </span>
+                <button
+                  type="button"
+                  disabled={sidebarPage >= Math.ceil(filteredHadiths.length / 60)}
+                  onClick={() => setSidebarPage((p) => p + 1)}
+                  className="rounded-lg border border-[#D4CFC3] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                >
+                  التالي
+                </button>
               </div>
             )}
           </div>
@@ -677,18 +722,20 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                 </div>
               </div>
 
-              {/* Exact Unmodified Hadith Text */}
-              <p
-                className={`mt-6 font-editorial leading-[2.15] text-[#1E2421] whitespace-pre-line dark:text-[#EDF1EE] ${
+              {/* Exact Unmodified Hadith Text rendered safely line by line (no raw <br> or HTML injection) */}
+              <div
+                className={`mt-6 space-y-2.5 font-editorial leading-[2.2] text-[#1E2421] dark:text-[#EDF1EE] ${
                   largeFont ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'
                 }`}
                 dir="rtl"
               >
-                {activeHadith.text}
-              </p>
+                {splitSafeHadithLines(activeHadith.text).map((line, lineIdx) => (
+                  <p key={lineIdx}>{line}</p>
+                ))}
+              </div>
 
               {/* Source-provided Scholarly Gradings (never invented) */}
-              {activeHadith.grades.length > 0 && (
+              {activeHadith.grades.length > 0 ? (
                 <div className="mt-6 rounded-lg border border-[#EAE7DF] bg-[#FBFBF9] p-4 dark:border-[#25302C] dark:bg-[#131917]">
                   <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
                     درجة الحديث كما وردت من المصدر:
@@ -698,6 +745,11 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                       <li key={i}>• {formatGradeAr(g)}</li>
                     ))}
                   </ul>
+                </div>
+              ) : (
+                <div className="mt-6 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                  لا يتضمن هذا المصدر حكمًا فرديًا مرفقًا للحديث. تلتزم المنصة بعدم توليد أحكام أو تصحيحات بالذكاء
+                  الاصطناعي؛ يُرجى التحقق من درجة الحديث وتخريجه من الطبعات المحققة وأهل العلم المختصين.
                 </div>
               )}
 

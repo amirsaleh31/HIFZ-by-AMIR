@@ -251,6 +251,19 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidContentReview(data, uid) {
+      return data.keys().hasAll(['itemId', 'category', 'status', 'sourceRef', 'reviewedByUid', 'reviewedByAi', 'updatedAt']) &&
+        data.keys().hasOnly(['itemId', 'category', 'status', 'sourceRef', 'reviewerNote', 'reviewedByUid', 'reviewedByAi', 'updatedAt']) &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.category in ['aqidah', 'prophets', 'seerah_kids', 'manners', 'adhkar'] &&
+        data.status in ['pending_review', 'approved', 'rejected'] &&
+        data.sourceRef is string && data.sourceRef.size() >= 5 && data.sourceRef.size() <= 600 &&
+        isOptString(data, 'reviewerNote', 500) &&
+        data.reviewedByUid is string && data.reviewedByUid == uid &&
+        data.reviewedByAi is bool && data.reviewedByAi == false &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Users (PII isolated per owner or admin) ----
     match /users/{userId} {
       allow get: if isValidId(userId) && (isSignedIn() && request.auth.uid == userId || isAdmin());
@@ -531,6 +544,18 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['wordText', 'errorCount', 'sessionCount', 'lastErrorType', 'resolved', 'updatedAt']);
       allow delete: if isVerified() && isValidId(wordId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Content Reviews (Public read for strict approved-only filtering; verified human admin write only) ----
+    match /content_reviews/{itemId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(itemId) && isValidContentReview(incoming(), request.auth.uid) &&
+        incoming().itemId == itemId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(itemId) && isValidContentReview(incoming(), request.auth.uid) &&
+        incoming().itemId == existing().itemId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
     }
   }
 }

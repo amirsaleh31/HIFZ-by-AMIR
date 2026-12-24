@@ -4,7 +4,29 @@ import { VERIFIED_RECITERS, buildEveryAyahUrl, buildFullSurahUrl } from '../src/
 import { computeNextRevision } from '../src/lib/spaced-repetition';
 import { FULL_TAJWEED_LESSONS } from '../src/data/tajweedContent';
 import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
-import { TAFSIR_SOURCES, hasDocumentedAsbabMention } from '../src/lib/tafsir-loader';
+import {
+  TAFSIR_SOURCES,
+  hasDocumentedAsbabMention,
+  parseAlQuranCloudTafsirPayload,
+  parseSpa5kTafsirPayload,
+} from '../src/lib/tafsir-loader';
+import {
+  formatAyahCount,
+  formatDayCount,
+  formatSurahCount,
+  sanitizeHadithPlainText,
+  splitSafeHadithLines,
+} from '../src/lib/arabic-format';
+import { JUZ_STARTS, MUTASHABIHAT_ENTRIES, getMutashabihatForSurah } from '../src/data/quranMutashabihat';
+import { CONTENT_SOURCES } from '../src/data/platformContent';
+import {
+  buildGovernedCatalog,
+  filterApprovedContent,
+  getEffectiveContentStatus,
+  isVisibleToUsers,
+  REVIEW_STATUS_LABELS_AR,
+} from '../src/lib/content-governance';
+import { computeStreakDays, createInitialGuestStore, hasPendingGuestData } from '../src/lib/guest-store';
 import { HADITH_COLLECTIONS, formatGradeAr } from '../src/lib/hadith-loader';
 import { getAuthErrorInfo } from '../src/lib/auth-errors';
 import {
@@ -24,6 +46,17 @@ import {
   registerPauseTimeout,
   tokenizeVerifiedAyahs,
 } from '../src/lib/smart-recitation-engine';
+import { AQIDAH_LESSONS, SALAH_STEPS, WORSHIP_PRACTICAL_QUIZ, WUDU_STEPS } from '../src/data/kidsAqidahAndWorship';
+import { ADHKAR_ITEMS, MANNERS_LESSONS } from '../src/data/kidsMannersAndAdhkar';
+import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../src/data/kidsProphetsAndSeerah';
+import { KIDS_GAMES_LIST, TRUE_FALSE_BANK, MATCH_QA_BANK, COMPLETE_AYAH_REFS } from '../src/data/kidsGamesData';
+import {
+  analyzeQuizPerformance,
+  createInitialKidsProgress,
+  getAgeQuizLimit,
+  getLevelInfo,
+  getUnlockedBadges,
+} from '../src/lib/kids-progress';
 
 // 1. Quran SHA-256 & tamper detection
 execSync('npx tsx scripts/verify-quran.ts', { stdio: 'inherit' });
@@ -289,4 +322,200 @@ assert.ok(validateResetForm('bad').email);
 assert.equal(computePasswordStrength('123').score, 1);
 assert.equal(computePasswordStrength('Abcdef1!').score, 3);
 
-console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, and Account tests passed.');
+// 9. Baraem Al-Iman Islamic Children Education System integrity tests
+assert.equal(AQIDAH_LESSONS.length, 14, 'Expected 14 Aqidah lessons');
+assert.equal(WUDU_STEPS.length, 8, 'Expected 8 Wudu steps');
+assert.equal(SALAH_STEPS.length, 7, 'Expected 7 Salah steps');
+assert.equal(PROPHETS_STORIES.length, 25, 'Expected all 25 Quranic Prophets stories');
+assert.equal(KIDS_SEERAH_STAGES.length, 20, 'Expected 20 children Seerah stages');
+assert.equal(MANNERS_LESSONS.length, 17, 'Expected 17 Islamic manners lessons');
+assert.ok(ADHKAR_ITEMS.length >= 15, 'Expected at least 15 authentic Adhkar items');
+assert.equal(KIDS_GAMES_LIST.length, 10, 'Expected 10 interactive educational games');
+assert.ok(TRUE_FALSE_BANK.length >= 10 && MATCH_QA_BANK.length >= 10 && COMPLETE_AYAH_REFS.length >= 10);
+
+const allKidsQuizzes = [
+  ...AQIDAH_LESSONS.flatMap((l) => l.quiz),
+  ...MANNERS_LESSONS.flatMap((l) => l.quiz),
+  ...PROPHETS_STORIES.flatMap((p) => p.quiz),
+  ...KIDS_SEERAH_STAGES.flatMap((s) => s.quiz),
+  ...WORSHIP_PRACTICAL_QUIZ,
+];
+for (const q of allKidsQuizzes) {
+  assert.ok(q.options.length >= 2, `Quiz ${q.id} must have at least 2 options`);
+  assert.ok(
+    q.correctIndex >= 0 && q.correctIndex < q.options.length,
+    `Invalid correctIndex on kids quiz ${q.id}`,
+  );
+  assert.ok(q.explanation.length > 5, `Missing explanation on kids quiz ${q.id}`);
+}
+
+const sampleKids = createInitialKidsProgress();
+assert.equal(getLevelInfo(0).level, 1);
+assert.equal(getLevelInfo(150).level, 3);
+assert.equal(getAgeQuizLimit('4-6'), 3);
+assert.equal(getAgeQuizLimit('13+'), 10);
+assert.equal(getUnlockedBadges({ ...sampleKids, completedLessons: ['aq-1'] }).length, 1);
+const perfSample = analyzeQuizPerformance([
+  { id: '1', topicId: 't1', topicTitle: 'العقيدة', category: 'العقيدة', score: 4, total: 4, dateIso: '2026-01-01' },
+  { id: '2', topicId: 't2', topicTitle: 'الوضوء', category: 'العبادات', score: 1, total: 4, dateIso: '2026-01-01' },
+]);
+assert.equal(perfSample.strongTopics[0], 'العقيدة');
+assert.equal(perfSample.reviewTopics[0], 'الوضوء');
+assert.equal(perfSample.averagePercent, 63);
+
+// 10. Arabic formatting & safe Hadith line splitting checks
+assert.equal(formatAyahCount(1), 'آية واحدة');
+assert.equal(formatAyahCount(2), 'آيتان');
+assert.equal(formatAyahCount(7), '7 آيات');
+assert.equal(formatAyahCount(15), '15 آية');
+assert.equal(formatDayCount(1), 'يوم واحد');
+assert.equal(formatDayCount(2), 'يومان');
+assert.equal(formatDayCount(5), '5 أيام');
+assert.equal(formatDayCount(14), '14 يومًا');
+assert.equal(formatSurahCount(1), 'سورة واحدة');
+assert.equal(formatSurahCount(2), 'سورتان');
+assert.equal(formatSurahCount(4), '4 سور');
+assert.equal(formatSurahCount(114), '114 سورة');
+
+const hadithLines = splitSafeHadithLines('أول سطر<br>ثاني سطر<br/>ثالث سطر</p><p><b>رابع</b><script>alert(1)</script>');
+assert.deepEqual(hadithLines, ['أول سطر', 'ثاني سطر', 'ثالث سطر', 'رابعalert(1)']);
+assert.ok(!hadithLines.join(' ').includes('<br'));
+assert.ok(!hadithLines.join(' ').includes('<script'));
+assert.equal(sanitizeHadithPlainText('نص أول<br>نص ثانٍ'), 'نص أول\nنص ثانٍ');
+
+// 11. Tafsir adapter parser checks (both top-level array and { ayahs: [...] } shapes)
+const arrayParsed = parseSpa5kTafsirPayload(
+  [
+    { surah: 1, ayah: 1, text: 'تفسير الآية الأولى' },
+    { surah: 1, ayah: 2, text: 'تفسير الآية الثانية' },
+  ],
+  'اختبار مصفوفة',
+);
+assert.equal(arrayParsed[1], 'تفسير الآية الأولى');
+assert.equal(arrayParsed[2], 'تفسير الآية الثانية');
+
+const objectParsed = parseSpa5kTafsirPayload(
+  { ayahs: [{ surah: 1, ayah: 1, text: 'تفسير داخل كائن' }] },
+  'اختبار كائن',
+);
+assert.equal(objectParsed[1], 'تفسير داخل كائن');
+
+const alQuranParsed = parseAlQuranCloudTafsirPayload(
+  { data: { ayahs: [{ numberInSurah: 1, text: 'تفسير الجلالين' }] } },
+  'الجلالين',
+);
+assert.equal(alQuranParsed[1], 'تفسير الجلالين');
+
+// 12. Juz starts & Mutashabihat integrity checks
+assert.equal(JUZ_STARTS.length, 30, 'Expected exactly 30 Juz start coordinates');
+assert.equal(JUZ_STARTS[0].juz, 1);
+assert.equal(JUZ_STARTS[29].juz, 30);
+assert.ok(MUTASHABIHAT_ENTRIES.length >= 8, 'Expected at least 8 classical mutashabihat entries');
+assert.ok(getMutashabihatForSurah(2).length >= 1, 'Expected mutashabihat entries for Surah Al-Baqarah');
+
+// 13. Guest store helpers checks
+const initGuest = createInitialGuestStore();
+assert.equal(hasPendingGuestData(initGuest), false);
+assert.equal(
+  hasPendingGuestData({
+    ...initGuest,
+    sessions: [
+      {
+        id: 's1',
+        surahNumber: 1,
+        startAyah: 1,
+        endAyah: 7,
+        masteryLevel: 4,
+        status: 'memorized',
+        memorizedCount: 7,
+        mistakeCount: 0,
+        createdAtIso: new Date().toISOString(),
+      },
+    ],
+  }),
+  true,
+);
+const today = new Date();
+const isoKey = (offsetDays: number) => {
+  const d = new Date(today);
+  d.setDate(d.getDate() - offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+assert.equal(computeStreakDays({ [isoKey(0)]: 5, [isoKey(1)]: 3, [isoKey(2)]: 4 }), 3);
+assert.equal(computeStreakDays({ [isoKey(1)]: 2 }), 1);
+assert.equal(computeStreakDays({}), 0);
+
+// 14. Strict Religious Content Governance & Quality Integrity Tests
+assert.deepEqual(REVIEW_STATUS_LABELS_AR, {
+  pending_review: 'قيد المراجعة',
+  approved: 'معتمد',
+  rejected: 'مرفوض',
+});
+assert.equal(isVisibleToUsers('approved'), true);
+assert.equal(isVisibleToUsers('pending_review'), false);
+assert.equal(isVisibleToUsers('rejected'), false);
+
+// Default unreviewed content MUST be strictly pending_review and hidden from end users
+const catalog = buildGovernedCatalog();
+assert.ok(catalog.length === 93, `Expected 93 governed religious items (14+25+20+17+17), got ${catalog.length}`);
+const catalogIds = new Set<string>();
+for (const entry of catalog) {
+  assert.equal(catalogIds.has(entry.id), false, `Duplicate religious content ID detected: ${entry.id}`);
+  catalogIds.add(entry.id);
+  assert.ok(entry.sourceRef.trim().length >= 5, `Missing/short sourceRef on governed item ${entry.id}`);
+  assert.equal(entry.defaultStatus, 'pending_review', `Unreviewed item ${entry.id} must default to pending_review`);
+}
+
+// Strict gate checks: pending_review & rejected never leak; reviewedByAi=true cannot approve
+const sampleItems = [
+  { id: 'a', reviewStatus: 'pending_review' as const },
+  { id: 'b', reviewStatus: 'pending_review' as const },
+  { id: 'c', reviewStatus: 'pending_review' as const },
+];
+const decisionsMock = {
+  a: { itemId: 'a', category: 'aqidah' as const, status: 'approved' as const, sourceRef: 'سورة الإخلاص', reviewedByAi: false as const },
+  b: { itemId: 'b', category: 'aqidah' as const, status: 'rejected' as const, sourceRef: 'سورة الفاتحة', reviewedByAi: false as const },
+  c: {
+    itemId: 'c',
+    category: 'aqidah' as const,
+    status: 'approved' as const,
+    sourceRef: 'غير معتمد بشريًا',
+    reviewedByAi: true as unknown as false,
+  },
+};
+const filteredApproved = filterApprovedContent(sampleItems, decisionsMock);
+assert.deepEqual(
+  filteredApproved.map((x) => x.id),
+  ['a'],
+  'Only human-approved items (reviewedByAi === false) may be visible to end users',
+);
+assert.equal(getEffectiveContentStatus('b', 'pending_review', decisionsMock), 'rejected');
+assert.equal(getEffectiveContentStatus('c', 'pending_review', decisionsMock), 'pending_review');
+
+// Zero mixing / duplication checks across Prophets & Seerah & Hadith collections
+const prophetOrders = new Set(PROPHETS_STORIES.map((p) => p.order));
+const prophetNames = new Set(PROPHETS_STORIES.map((p) => p.nameAr));
+assert.equal(prophetOrders.size, PROPHETS_STORIES.length, 'Duplicate prophet order detected');
+assert.equal(prophetNames.size, PROPHETS_STORIES.length, 'Duplicate prophet name detected');
+
+const seerahOrders = new Set(KIDS_SEERAH_STAGES.map((s) => s.order));
+const seerahTitles = new Set(KIDS_SEERAH_STAGES.map((s) => s.titleAr));
+assert.equal(seerahOrders.size, KIDS_SEERAH_STAGES.length, 'Duplicate kids seerah stage order detected');
+assert.equal(seerahTitles.size, KIDS_SEERAH_STAGES.length, 'Duplicate kids seerah stage title detected');
+
+const hadithEditionKeys = new Set(HADITH_COLLECTIONS.map((c) => c.editionKey));
+assert.equal(hadithEditionKeys.size, HADITH_COLLECTIONS.length, 'Duplicate Hadith editionKey detected');
+
+// Validate all HTTPS external source links across platform/tafsir/hadith/reciters
+for (const src of CONTENT_SOURCES) {
+  assert.ok(src.url.startsWith('https://'), `Invalid source URL on CONTENT_SOURCES/${src.id}`);
+  assert.ok(new URL(src.url).hostname.length > 3, `Invalid hostname on CONTENT_SOURCES/${src.id}`);
+}
+for (const src of TAFSIR_SOURCES) {
+  assert.ok(new URL(src.sourceUrl).protocol === 'https:', `Invalid Tafsir URL on ${src.slug}`);
+}
+for (const col of HADITH_COLLECTIONS) {
+  assert.ok(new URL(col.sourceUrl).protocol === 'https:', `Invalid Hadith URL on ${col.id}`);
+}
+
+console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, and Strict Content Governance tests passed.');

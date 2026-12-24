@@ -105,18 +105,22 @@ function HifzShell() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [route, reciterRouteId]);
+
   const navigate = (next: AppRoute) => {
     setRoute(next);
     if (next !== 'reciters') setReciterRouteId(null);
     window.location.hash = next === 'home' ? '' : `#/${next}`;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const selectReciterRoute = (id: string | null) => {
     setReciterRouteId(id);
     setRoute('reciters');
     window.location.hash = id ? `#/reciters/${encodeURIComponent(id)}` : '#/reciters';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const openTafsirAt = (surah: number, ayah: number) => {
