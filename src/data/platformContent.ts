@@ -235,6 +235,26 @@ export const CONTENT_SOURCES: ContentSourceSpec[] = [
     license: 'مستودع بيانات مفتوح مجاني دون مفتاح API · النصوص محفوظة النسبة لمصادرها وأهل العلم',
     notes: 'تُعرض نصوص الأحاديث ودرجاتها كما وردت من المصدر فقط دون أي توليد أو تعديل أو حكم تصحيح بالذكاء الاصطناعي.',
   },
+  {
+    id: 'madinah-mushaf-pages',
+    category: 'صور صفحات المصحف المصوّر (604 صفحة)',
+    name: 'AhmedElaaserAI/islamic-data-json — صفحات مصحف المدينة النبوية',
+    narrationOrFormat: '604 صورة PNG (1200×1941 بكسل) · إجمالي ≈ 157.33 ميجابايت',
+    version: 'jsDelivr CDN مع CORS مفتوح وبصمات Git Blob SHA-1 لكل صفحة',
+    url: 'https://github.com/AhmedElaaserAI/islamic-data-json',
+    license: 'رخصة المستودع MIT · حقوق طبعة مصحف المدينة الأصلية تعود لمجمع الملك فهد لطباعة المصحف الشريف (KFGQPC)',
+    notes: 'لا تُحمَّل الصور للعمل دون اتصال إلا بموافقة صريحة من المستخدم داخل IndexedDB المعزول، مع فحص ترويسة PNG والحجم وبصمة SHA-1 لكل صفحة قبل عرضها أو حفظها.',
+  },
+  {
+    id: 'mushaf-meta-604',
+    category: 'فهرس مواضع الصفحات والأجزاء والأحزاب (604 صفحة)',
+    name: 'فهرس المصحف المحلي الموثق (/quran/mushaf-meta.json)',
+    narrationOrFormat: '604 صفحة · 30 جزءًا · 60 حزبًا · 240 ربعًا · 15 سجدة · 6,236 آية',
+    version: 'مبني محليًا ومطابق هيكليًا مع api.alquran.cloud/v1/meta (0 اختلاف)',
+    url: 'https://alquran.cloud/api',
+    license: 'بيانات فهرسة هيكلية مربوطة ببصمة SHA-256 مع حزمة Tanzil v1.1',
+    notes: 'يُفحص الملف ببصمة SHA-256 قبل التشغيل ويُغلق العرض تلقائيًا عند أي عدم تطابق مع النص القرآني الموثق.',
+  },
 ];
 
 export const FAQ_ITEMS: FaqItem[] = [

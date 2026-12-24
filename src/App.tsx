@@ -18,6 +18,7 @@ import { HomePage } from './pages/HomePage';
 import { InstallPage } from './pages/InstallPage';
 import { KidsPage } from './pages/KidsPage';
 import { MemorizePage } from './pages/MemorizePage';
+import { MushafPage } from './pages/MushafPage';
 import { RecitePage } from './pages/RecitePage';
 import { RecitersPage } from './pages/RecitersPage';
 import { ReviewPage } from './pages/ReviewPage';
@@ -29,6 +30,7 @@ import type { AppRoute } from './types/navigation';
 
 const VALID_ROUTES: AppRoute[] = [
   'home',
+  'mushaf',
   'memorize',
   'review',
   'listen',
@@ -148,6 +150,20 @@ function HifzShell() {
 
   const renderPage = () => {
     switch (route) {
+      case 'mushaf':
+        return (
+          <MushafPage
+            isDark={isDark}
+            onNavigate={navigate}
+            initialTarget={quranTarget}
+            onOpenMemorize={openMemorizeAt}
+            onOpenTafsir={openTafsirAt}
+            onOpenRecite={(s, a) => {
+              setQuranTarget({ surah: s, ayah: a });
+              navigate('recite');
+            }}
+          />
+        );
       case 'memorize':
         return (
           <MemorizePage

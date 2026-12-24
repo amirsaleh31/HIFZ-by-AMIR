@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { VERIFIED_RECITERS, buildEveryAyahUrl, buildFullSurahUrl } from '../src/lib/audio-recitation';
+import {
+  getHizbStartPage,
+  getJuzPageRange,
+  getJuzStartPage,
+  getPageForAyah,
+  getPageSegmentsFromVerifiedBundle,
+  getSurahStartPage,
+  type MushafMeta,
+  type MushafPagesManifest,
+} from '../src/lib/mushaf-meta';
+import {
+  createDefaultMushafProgress,
+  mergeMushafProgress,
+  verifyMushafPageBytes,
+} from '../src/lib/mushaf-storage';
+import { decodePagesReadMask, encodePagesReadMask } from '../src/lib/mushaf-sync';
+import type { QuranBundle } from '../src/lib/quran-loader';
 import { computeNextRevision } from '../src/lib/spaced-repetition';
 import { FULL_TAJWEED_LESSONS } from '../src/data/tajweedContent';
 import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
@@ -787,4 +807,173 @@ if (mismatchPlan.mode === 'full_ayah_fallback') {
   assert.equal(mismatchPlan.reason, 'word_mismatch');
 }
 
-console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, and Global Search tests passed.');
+// 17. Offline Digital Mushaf integrity, continuity, tamper rejection, bitmask & conflict-safe merge tests
+async function runMushafTests() {
+  const root = process.cwd();
+  const quranBundleRaw = readFileSync(resolve(root, 'public/quran/quran-uthmani.json'));
+  const quranBundleSha = createHash('sha256').update(quranBundleRaw).digest('hex');
+  const quranBundle = JSON.parse(quranBundleRaw.toString('utf8')) as QuranBundle;
+
+  const metaRaw = readFileSync(resolve(root, 'public/quran/mushaf-meta.json'));
+  const metaSha = createHash('sha256').update(metaRaw).digest('hex');
+  const meta = JSON.parse(metaRaw.toString('utf8')) as MushafMeta;
+
+  const pagesManifestRaw = readFileSync(resolve(root, 'public/quran/mushaf-pages-manifest.json'));
+  const pagesManifest = JSON.parse(pagesManifestRaw.toString('utf8')) as MushafPagesManifest;
+
+  // SHA-256 link & manifest integrity
+  assert.equal(metaSha, pagesManifest.metaSha256, 'mushaf-meta.json SHA-256 must match mushaf-pages-manifest.json');
+  assert.equal(meta.linkedQuranBundleSha256, quranBundleSha, 'Mushaf meta must match Tanzil bundle SHA-256');
+  assert.equal(pagesManifest.totalPages, 604);
+  assert.equal(Object.keys(pagesManifest.pages).length, 604);
+
+  // Structural counts
+  assert.equal(meta.pages.length, 604);
+  assert.equal(meta.juzs.length, 30);
+  assert.equal(meta.hizbs.length, 60);
+  assert.equal(meta.sajdas.length, 15);
+  assert.equal(Object.keys(meta.surahStartPages).length, 114);
+  assert.equal(meta.counts.ayahs, 6236);
+
+  // Continuous 604-page coverage of all 6,236 ayahs with ZERO gaps or overlaps
+  const orderedAyahs: Array<{ s: number; a: number; text: string }> = [];
+  for (const s of quranBundle.surahs) {
+    for (const a of s.ayahs) {
+      orderedAyahs.push({ s: s.number, a: a.number, text: a.text });
+    }
+  }
+  assert.equal(orderedAyahs.length, 6236);
+
+  let cursor = 0;
+  for (let p = 1; p <= 604; p++) {
+    const entry = meta.pages[p - 1];
+    assert.equal(entry.page, p, `Page number sequence mismatch at ${p}`);
+    assert.ok(entry.ayahCount > 0, `Empty page ${p}`);
+    const first = orderedAyahs[cursor];
+    const last = orderedAyahs[cursor + entry.ayahCount - 1];
+    assert.ok(first && last, `Out-of-bounds ayah cursor at page ${p}`);
+    assert.equal(entry.startSurah, first.s, `Start surah mismatch on page ${p}`);
+    assert.equal(entry.startAyah, first.a, `Start ayah mismatch on page ${p}`);
+    assert.equal(entry.endSurah, last.s, `End surah mismatch on page ${p}`);
+    assert.equal(entry.endAyah, last.a, `End ayah mismatch on page ${p}`);
+
+    // Verify binary search lookup matches
+    assert.equal(getPageForAyah(meta, first.s, first.a), p, `getPageForAyah failed for page ${p} start`);
+    assert.equal(getPageForAyah(meta, last.s, last.a), p, `getPageForAyah failed for page ${p} end`);
+
+    // Verify Mushaf page manifest asset spec is sane
+    const spec = pagesManifest.pages[String(p)];
+    assert.ok(spec && spec.bytes > 10_000 && /^[0-9a-f]{40}$/.test(spec.gitBlobSha1), `Invalid asset spec on page ${p}`);
+
+    cursor += entry.ayahCount;
+  }
+  assert.equal(cursor, 6236, 'Pages must cover all 6,236 ayahs exactly once');
+
+  // Juz/Hizb/Surah navigation helpers
+  assert.equal(getSurahStartPage(meta, 1), 1);
+  assert.equal(getSurahStartPage(meta, 2), 2);
+  assert.equal(getSurahStartPage(meta, 114), 604);
+  assert.equal(getJuzStartPage(meta, 1), 1);
+  assert.equal(getJuzStartPage(meta, 30), 582);
+  assert.deepEqual(getJuzPageRange(meta, 30), { startPage: 582, endPage: 604 });
+  assert.equal(getHizbStartPage(meta, 1), 1);
+  assert.ok(getHizbStartPage(meta, 60) >= 582 && getHizbStartPage(meta, 60) <= 604);
+
+  // Verbatim Tanzil text slicing checks (including Surah 9 no-bismillah rule & multi-surah page 604)
+  for (const samplePage of [1, 2, 187, 582, 604]) {
+    const segs = getPageSegmentsFromVerifiedBundle(quranBundle, meta, samplePage);
+    assert.ok(segs.length >= 1, `Expected segments on page ${samplePage}`);
+    for (const seg of segs) {
+      if (seg.surah.number === 1 || seg.surah.number === 9) {
+        assert.equal(seg.showBismillah, false, `Surah ${seg.surah.number} must not prepend standalone bismillah`);
+      }
+      for (const ayah of seg.ayahs) {
+        const expectedText = quranBundle.surahs[seg.surah.number - 1].ayahs[ayah.number - 1].text;
+        assert.equal(ayah.text, expectedText, `Verbatim text mismatch at ${seg.surah.number}:${ayah.number}`);
+      }
+    }
+  }
+  assert.equal(getPageSegmentsFromVerifiedBundle(quranBundle, meta, 604).length, 3, 'Page 604 must hold Surahs 112-114');
+
+  // PNG & Git Blob SHA-1 integrity / tamper rejection checks
+  const emptyCheck = await verifyMushafPageBytes(new Uint8Array(0));
+  assert.equal(emptyCheck.ok, false, 'Empty image bytes must fail');
+
+  const wrongHeader = new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+  assert.equal((await verifyMushafPageBytes(wrongHeader)).ok, false, 'Non-PNG header must fail');
+
+  const syntheticPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const validSpec = await verifyMushafPageBytes(syntheticPng);
+  assert.equal(validSpec.ok, true, 'Valid PNG without expected spec should pass header check');
+  const expectedAsset = { bytes: syntheticPng.byteLength, gitBlobSha1: validSpec.gitBlobSha1 };
+  assert.equal((await verifyMushafPageBytes(syntheticPng, expectedAsset)).ok, true);
+
+  const truncated = syntheticPng.slice(0, syntheticPng.byteLength - 1);
+  assert.equal((await verifyMushafPageBytes(truncated, expectedAsset)).ok, false, 'Truncated PNG must fail');
+
+  const tampered = new Uint8Array(syntheticPng);
+  tampered[tampered.byteLength - 1] ^= 0xff;
+  assert.equal((await verifyMushafPageBytes(tampered, expectedAsset)).ok, false, 'Bit-flipped PNG must fail SHA-1 check');
+
+  // Conflict-safe progress merge (newer wins; pagesRead monotonically unioned)
+  const localNewer = {
+    ...createDefaultMushafProgress(),
+    lastPage: 42,
+    lastSurah: 2,
+    lastAyah: 255,
+    pagesRead: [1, 2, 42],
+    clientUpdatedAtMs: 5000,
+  };
+  const mergedOlderRemote = mergeMushafProgress(localNewer, {
+    lastPage: 10,
+    lastSurah: 2,
+    lastAyah: 62,
+    mode: 'image',
+    fontScale: 1.5,
+    pagesRead: [1, 10],
+    clientUpdatedAtMs: 3000,
+  });
+  assert.equal(mergedOlderRemote.winner, 'local', 'Older remote must never overwrite newer local progress');
+  assert.equal(mergedOlderRemote.merged.lastPage, 42);
+  assert.deepEqual(mergedOlderRemote.merged.pagesRead, [1, 2, 10, 42]);
+
+  const mergedNewerRemote = mergeMushafProgress(localNewer, {
+    lastPage: 108,
+    lastSurah: 5,
+    lastAyah: 1,
+    mode: 'image',
+    fontScale: 1.3,
+    pagesRead: [108],
+    clientUpdatedAtMs: 9000,
+  });
+  assert.equal(mergedNewerRemote.winner, 'remote', 'Newer remote should update cursor while keeping unioned pagesRead');
+  assert.equal(mergedNewerRemote.merged.lastPage, 108);
+  assert.equal(mergedNewerRemote.merged.mode, 'image');
+  assert.deepEqual(mergedNewerRemote.merged.pagesRead, [1, 2, 42, 108]);
+
+  // 151-char hex bitmask round-trip including boundary pages 1, 256, 604
+  const samplePages = [1, 2, 15, 256, 512, 603, 604];
+  const mask = encodePagesReadMask(samplePages);
+  assert.equal(mask.length, 151, 'Hex bitmask must always be 151 chars');
+  assert.match(mask, /^[0-9a-f]{151}$/);
+  assert.deepEqual(decodePagesReadMask(mask), samplePages, 'Bitmask round-trip must match exactly');
+  assert.deepEqual(decodePagesReadMask('invalid'), []);
+
+  // Reciters check: all 8 preserved with Alafasy default present
+  assert.ok(VERIFIED_RECITERS.some((r) => r.id === 'alafasy'), 'Alafasy default reciter must be preserved');
+
+  // Ensure Mushaf entry is indexed in global search
+  assert.ok(
+    searchGlobalIndex({ query: 'المصحف الشريف', category: 'pages', staticIndex: emptyReviewIndex, quranBundle: null }).some(
+      (r) => r.id === 'page:mushaf',
+    ),
+    'Mushaf route must be discoverable via global search',
+  );
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, and Offline Digital Mushaf tests passed.');
+}
+
+void runMushafTests().catch((err) => {
+  console.error('✗ Mushaf verification tests failed:', err);
+  process.exit(1);
+});

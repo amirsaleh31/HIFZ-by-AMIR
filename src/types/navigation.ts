@@ -1,5 +1,6 @@
 export type AppRoute =
   | 'home'
+  | 'mushaf'
   | 'memorize'
   | 'review'
   | 'listen'

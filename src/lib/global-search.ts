@@ -113,6 +113,7 @@ export function parseSurahAyahQuery(rawQuery: string): { surah: number; ayah: nu
 
 const SITE_PAGES: Array<{ route: AppRoute; title: string; subtitle: string; keywords: string }> = [
   { route: 'home', title: 'الصفحة الرئيسية', subtitle: 'واجهة HIFZ by AMIR – حِفْظ بواسطة أمير', keywords: 'رئيسيه بدايه home' },
+  { route: 'mushaf', title: 'المصحف الشريف', subtitle: 'قراءة مصحف المدينة المصور (604 صفحة) والمصحف النصي العثماني الموثق مع دعم العمل دون اتصال', keywords: 'مصحف شريف مصور نصي قراءه صفحات مدينه 604 بدون نت اوفلاين جزء حزب علامه' },
   { route: 'memorize', title: 'الحفظ والمصحف', subtitle: 'حفظ السور والآيات والأجزاء والصفحات (1–604) واختبار عشوائي وتلميح', keywords: 'حفظ مصحف قران سوره جزء صفحه اختبار عشوائي تلميح' },
   { route: 'review', title: 'المراجعة المتباعدة', subtitle: 'جدولة مراجعة المحفوظ وسجل الأخطاء المتكررة', keywords: 'مراجعه تثبيت جدول اخطاء نسيان' },
   { route: 'recite', title: 'التسميع الصوتي الذكي', subtitle: 'تسميع الآيات بصوتك مع تسجيل محلي خاص لا يُرفع للخادم', keywords: 'تسميع صوت مايك ميكروفون تسجيل قراءه' },

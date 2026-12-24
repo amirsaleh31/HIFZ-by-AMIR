@@ -264,6 +264,36 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMushafProgress(data, uid) {
+      return data.keys().hasAll(['ownerId', 'lastPage', 'lastSurah', 'lastAyah', 'mode', 'fontScale', 'lineHeight', 'readingTheme', 'pagesReadCount', 'pagesReadMask', 'clientUpdatedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'lastPage', 'lastSurah', 'lastAyah', 'mode', 'fontScale', 'lineHeight', 'readingTheme', 'pagesReadCount', 'pagesReadMask', 'clientUpdatedAtMs', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 604 &&
+        data.lastSurah is int && data.lastSurah >= 1 && data.lastSurah <= 114 &&
+        data.lastAyah is int && data.lastAyah >= 1 && data.lastAyah <= 286 &&
+        data.mode in ['image', 'text'] &&
+        (data.fontScale is int || data.fontScale is float) && data.fontScale >= 0.9 && data.fontScale <= 1.8 &&
+        (data.lineHeight is int || data.lineHeight is float) && data.lineHeight >= 1.9 && data.lineHeight <= 2.9 &&
+        data.readingTheme in ['auto', 'day', 'sepia', 'night'] &&
+        data.pagesReadCount is int && data.pagesReadCount >= 0 && data.pagesReadCount <= 604 &&
+        data.pagesReadMask is string && data.pagesReadMask.size() == 151 && data.pagesReadMask.matches('^[0-9a-fA-F]{151}$') &&
+        data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMushafBookmark(data, uid) {
+      return data.keys().hasAll(['ownerId', 'pageNumber', 'surahNumber', 'ayahNumber', 'label', 'clientUpdatedAtMs', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'pageNumber', 'surahNumber', 'ayahNumber', 'label', 'clientUpdatedAtMs', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.pageNumber is int && data.pageNumber >= 1 && data.pageNumber <= 604 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+        data.label is string && data.label.size() <= 100 &&
+        data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Users (PII isolated per owner or admin) ----
     match /users/{userId} {
       allow get: if isValidId(userId) && (isSignedIn() && request.auth.uid == userId || isAdmin());
@@ -556,6 +586,40 @@ service cloud.firestore {
         incoming().itemId == existing().itemId &&
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // ---- Digital Mushaf Progress (Owner-only verified CRUD, conflict-safe monotonic clientUpdatedAtMs) ----
+    match /mushaf_progress/{userId} {
+      allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidMushafProgress(incoming(), request.auth.uid) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidMushafProgress(incoming(), existing().ownerId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().clientUpdatedAtMs >= existing().clientUpdatedAtMs &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastPage', 'lastSurah', 'lastAyah', 'mode', 'fontScale', 'lineHeight', 'readingTheme', 'pagesReadCount', 'pagesReadMask', 'clientUpdatedAtMs', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // ---- Digital Mushaf Bookmarks (Owner-only verified CRUD) ----
+    match /mushaf_bookmarks/{bookmarkId} {
+      allow get: if isValidId(bookmarkId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(bookmarkId) &&
+        isValidMushafBookmark(incoming(), request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(bookmarkId) &&
+        isValidMushafBookmark(incoming(), existing().ownerId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pageNumber', 'surahNumber', 'ayahNumber', 'label', 'clientUpdatedAtMs', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(bookmarkId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

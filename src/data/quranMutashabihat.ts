@@ -48,6 +48,16 @@ export const JUZ_STARTS: Array<{ juz: number; surah: number; ayah: number; nameA
  */
 export async function resolveMushafPageStart(pageNumber: number): Promise<{ surah: number; ayah: number }> {
   const safePage = Math.max(1, Math.min(604, Math.floor(pageNumber)));
+  try {
+    const { getPageEntry, loadVerifiedMushafMeta } = await import('../lib/mushaf-meta');
+    const state = await loadVerifiedMushafMeta();
+    const entry = getPageEntry(state.meta, safePage);
+    if (entry?.startSurah && entry?.startAyah) {
+      return { surah: entry.startSurah, ayah: entry.startAyah };
+    }
+  } catch {
+    // Fallback to online metadata lookup if local verified metadata cannot be loaded
+  }
   const res = await fetch(`https://api.alquran.cloud/v1/page/${safePage}/ar.muyassar`);
   if (!res.ok) {
     throw new Error('تعذر جلب موضع الصفحة حاليًا من الفهرس.');

@@ -349,6 +349,42 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "surahNumber", "ayahNumber", "wordIndex", "wordText", "errorCount", "sessionCount", "lastErrorType", "resolved", "createdAt", "updatedAt"]
+    },
+    "MushafProgress": {
+      "title": "MushafProgress",
+      "description": "User reading progress, mode, typography preferences, and 604-bit pages-read mask for the Digital Mushaf",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastPage": { "type": "integer" },
+        "lastSurah": { "type": "integer" },
+        "lastAyah": { "type": "integer" },
+        "mode": { "type": "string", "enum": ["image", "text"] },
+        "fontScale": { "type": "number" },
+        "lineHeight": { "type": "number" },
+        "readingTheme": { "type": "string", "enum": ["auto", "day", "sepia", "night"] },
+        "pagesReadCount": { "type": "integer" },
+        "pagesReadMask": { "type": "string", "minLength": 151, "maxLength": 151, "pattern": "^[0-9a-fA-F]{151}$" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "lastPage", "lastSurah", "lastAyah", "mode", "fontScale", "lineHeight", "readingTheme", "pagesReadCount", "pagesReadMask", "clientUpdatedAtMs", "updatedAt"]
+    },
+    "MushafBookmark": {
+      "title": "MushafBookmark",
+      "description": "User-saved page/surah/ayah bookmark inside the Digital Mushaf",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pageNumber": { "type": "integer" },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "label": { "type": "string", "maxLength": 100 },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pageNumber", "surahNumber", "ayahNumber", "label", "clientUpdatedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -462,6 +498,14 @@
         "required": ["itemId", "category", "status", "sourceRef", "reviewedByUid", "reviewedByAi", "updatedAt"]
       },
       "description": "Publicly readable, admin-only human review decisions preventing unapproved or AI-modified religious content from appearing to users"
+    },
+    "/mushaf_progress/{userId}": {
+      "schema": { "$ref": "MushafProgress" },
+      "description": "Owner-only Digital Mushaf last-read position and monotonic pages-read bitmask with conflict-safe clientUpdatedAtMs guard"
+    },
+    "/mushaf_bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "MushafBookmark" },
+      "description": "Owner-only Digital Mushaf saved bookmarks"
     }
   }
 }

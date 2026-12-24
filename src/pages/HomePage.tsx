@@ -75,6 +75,14 @@ export function HomePage({ onNavigate }: HomePageProps) {
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
               <button
                 type="button"
+                onClick={() => onNavigate('mushaf')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#7ED3B6]"
+              >
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                <span>المصحف الشريف</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate('listen')}
                 className="inline-flex min-h-[40px] items-center gap-1.5 font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
               >

@@ -13,6 +13,7 @@ interface HeaderProps {
 }
 
 const PRIMARY_LINKS: Array<{ route: AppRoute; label: string }> = [
+  { route: 'mushaf', label: 'المصحف الشريف' },
   { route: 'memorize', label: 'الحفظ' },
   { route: 'review', label: 'المراجعة' },
   { route: 'recite', label: 'التسميع' },
@@ -81,7 +82,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
         </button>
 
         {/* Zone 2: Unified desktop navigation + "المزيد" dropdown */}
-        <nav className="hidden md:flex items-center gap-2 lg:gap-3.5" aria-label="التنقل الرئيسي">
+        <nav className="hidden md:flex items-center gap-1.5 lg:gap-3" aria-label="التنقل الرئيسي">
           {PRIMARY_LINKS.map((link) => {
             const active = currentRoute === link.route;
             return (
@@ -89,7 +90,7 @@ export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpen
                 key={link.route}
                 type="button"
                 onClick={() => handleNav(link.route)}
-                className={`relative py-1 text-[13px] lg:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
+                className={`relative py-1 text-[12px] lg:text-[13.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
                   active
                     ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
                     : 'text-[#4C5550] hover:text-[#1E2421] dark:text-[#A3B0A9] dark:hover:text-[#EDF1EE]'

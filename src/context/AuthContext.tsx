@@ -436,6 +436,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ['hadith_favorites', 'ownerId'],
       ['hadith_progress', 'ownerId'],
       ['difficult_words', 'ownerId'],
+      ['mushaf_bookmarks', 'ownerId'],
     ];
     for (const [colName, ownerField] of ownedCollections) {
       try {
@@ -449,6 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     try {
+      await deleteDoc(doc(db, 'mushaf_progress', user.uid)).catch(() => {});
       await deleteDoc(doc(db, 'user_settings', user.uid));
       await deleteDoc(doc(db, 'users', user.uid));
       setProfile(null);

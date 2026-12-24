@@ -42,6 +42,11 @@ export function Footer({ onNavigate }: FooterProps) {
             <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">أقسام المنصة</h3>
             <ul className="mt-4 space-y-2.5 text-sm text-[#5A635E] dark:text-[#9BA8A1]">
               <li>
+                <button type="button" onClick={() => onNavigate('mushaf')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
+                  المصحف الشريف (مصور ونصي)
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => onNavigate('memorize')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
                   نظام الحفظ
                 </button>
