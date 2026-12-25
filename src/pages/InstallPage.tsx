@@ -47,7 +47,7 @@ export function InstallPage() {
       <section className="flex flex-col items-center rounded-2xl border border-[#E5E2DA] bg-white px-6 py-12 text-center sm:px-10 dark:border-[#28332F] dark:bg-[#18201D]">
         <HifzLogo variant="stacked" showArabic />
         <p className="mt-4 text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
-          تطبيق ويب قابل للتثبيت (PWA) · بدون متجر · مجاني بالكامل
+          تطبيق قابل للتثبيت مباشرة من المتصفح · بدون متجر · مجاني بالكامل
         </p>
         <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           تثبيت ومشاركة تطبيق HIFZ by AMIR
@@ -153,8 +153,8 @@ export function InstallPage() {
             <p className="font-semibold">يعمل دون إنترنت بعد الفتح الأول:</p>
             <ul className="mt-2 list-disc pr-4 space-y-1">
               <li>واجهة التطبيق الكاملة وجميع الصفحات الأساسية.</li>
-              <li>نص القرآن الكريم المعتمد كاملًا (Tanzil v1.1 – SHA-256).</li>
-              <li>السور التي نزّلتها يدويًا من قسم القراء (IndexedDB).</li>
+              <li>نص القرآن الكريم كاملًا برواية حفص عن عاصم (موثّق ومتحقَّق من سلامته).</li>
+              <li>السور التي نزّلتها يدويًا من قسم القراء للاستماع دون إنترنت.</li>
               <li>صفحات التفسير والأحاديث التي فتحتها سابقًا (مخزنة مؤقتًا).</li>
               <li>دروس التجويد والسيرة وفحص جودة الميكروفون محليًا.</li>
             </ul>
@@ -162,31 +162,14 @@ export function InstallPage() {
           <div className="rounded-lg bg-[#FAF7F2] p-4 text-[#4C5550] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
             <p className="font-semibold">يحتاج اتصال إنترنت:</p>
             <ul className="mt-2 list-disc pr-4 space-y-1">
-              <li>تسجيل الدخول والمزامنة السحابية عبر Firebase Firestore.</li>
+              <li>تسجيل الدخول ومزامنة تقدمك بين أجهزتك.</li>
               <li>بث تلاوة القراء للسور غير المنزّلة محليًا.</li>
               <li>جلب تفاسير أو أحاديث جديدة لم تُفتح من قبل.</li>
-              <li>التعرف الصوتي المباشر المجاني في المتصفح (Web Speech API).</li>
-              <li>المساعد التعليمي (يتطلب خادم Express ومفتاح بيئة).</li>
+              <li>ميزة الاستماع والتعرف الصوتي المباشر أثناء التسميع.</li>
+              <li>المساعد التعليمي المباشر.</li>
             </ul>
           </div>
         </div>
-      </section>
-
-      {/* Free HTTPS Deployment Notes */}
-      <section className="mt-8 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] p-6 sm:p-8 text-xs leading-7 text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
-        <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-          معلومات النشر المجاني مع HTTPS (دون بطاقة بنكية)
-        </h2>
-        <p className="mt-2">
-          التطبيق جاهز للنشر المجاني عبر <strong>Cloudflare Pages</strong> (نطاق <code>.pages.dev</code> مع شهادة HTTPS
-          تلقائية، عرض نطاق غير محدود، 500 بناء شهريًا، بدون بطاقة بنكية أو Firebase Blaze).
-        </p>
-        <p className="mt-2">
-          ملاحظة مهمة: <strong>Cloudflare Pages</strong> يستضيف الواجهة الأمامية (<code>dist/</code>) وFirebase
-          يعمل مباشرة من المتصفح، لذا فإن الحفظ والمراجعة والقراء والأحاديث والتفسير والسيرة والتسميع الصوتي المحلي
-          تعمل جميعها مباشرة بدون خادم. أما مسار <code>/api/assistant</code> فيحتاج استضافة خادم Node إن رغبت بتفعيله
-          لاحقًا. تفاصيل الإعداد موثّقة في الملف <code>/docs/FREE_PWA_DEPLOY_GUIDE.md</code>.
-        </p>
       </section>
     </div>
   );
