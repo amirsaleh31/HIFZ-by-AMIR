@@ -27,7 +27,14 @@ import {
 } from '../src/lib/mushaf-storage';
 import { decodePagesReadMask, encodePagesReadMask } from '../src/lib/mushaf-sync';
 import type { QuranBundle } from '../src/lib/quran-loader';
-import { computeNextRevision } from '../src/lib/spaced-repetition';
+import {
+  buildWeeklyRevisionPlan,
+  classifyMemoryStrength,
+  computeAdaptiveRevision,
+  computeNextRevision,
+} from '../src/lib/spaced-repetition';
+import { buildRealAnalyticsSummary, buildShareableProgressText } from '../src/lib/analytics';
+import { claimActiveAudio, registerAudioStopHandler } from '../src/lib/audio-coordinator';
 import { FULL_TAJWEED_LESSONS } from '../src/data/tajweedContent';
 import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
 import {
@@ -78,6 +85,8 @@ import {
   processSpokenWord,
   registerPauseTimeout,
   registerSilencePrompt,
+  resolveAccuracyConfidenceThreshold,
+  resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
   resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
@@ -1050,7 +1059,148 @@ async function runMushafTests() {
   assert.equal(detectImageMimeType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
   assert.equal(detectImageMimeType(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e])), null);
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, and Smart Pre-Caching tests passed.');
+  // 19. Batches B–E tests: Recitation trigger modes, to_end_of_ayah, Adaptive SR, Analytics, Audio Coordinator
+  assert.deepEqual(resolveCorrectionTriggerConfig('immediate', 3), { enabled: true, triggerAfterAttempt: 1 });
+  assert.deepEqual(resolveCorrectionTriggerConfig('after_n', 4), { enabled: true, triggerAfterAttempt: 4 });
+  assert.deepEqual(resolveCorrectionTriggerConfig('manual_only', 1), { enabled: false, triggerAfterAttempt: 99 });
+  assert.equal(resolveAccuracyConfidenceThreshold(false), 0.55);
+  assert.equal(resolveAccuracyConfidenceThreshold(true), 0.68);
+
+  const sampleTokens = tokenizeVerifiedAyahs(1, [
+    { number: 1, text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' },
+  ]);
+  const toEndTarget = resolveSilencePromptTarget(sampleTokens, 1, 'to_end_of_ayah');
+  assert.equal(toEndTarget.mode, 'word_segment');
+  assert.equal(toEndTarget.wordStartIndex, 1);
+  assert.equal(toEndTarget.wordEndIndex, sampleTokens.length - 1);
+  assert.equal(toEndTarget.globalIndices.length, sampleTokens.length - 1);
+
+  // Adaptive SR: strictly NEVER mastered after 1 or 2 clean attempts; requires 3 consecutive clean reviews
+  const fixedNow = new Date('2026-12-25T10:00:00.000Z');
+  const r1 = computeAdaptiveRevision({
+    currentIntervalDays: 0,
+    currentEase: 2.5,
+    qualityScore: 4,
+    metrics: { successCount: 0, mistakeCount: 0, promptCount: 0, consecutiveClean: 0 },
+    nowDate: fixedNow,
+  });
+  assert.equal(r1.intervalDays, 1);
+  assert.equal(r1.isMastered, false, 'Must NEVER master after 1 clean attempt');
+  assert.equal(r1.consecutiveClean, 1);
+
+  const r2 = computeAdaptiveRevision({
+    currentIntervalDays: r1.intervalDays,
+    currentEase: r1.easeFactor,
+    qualityScore: 5,
+    metrics: r1,
+    nowDate: fixedNow,
+  });
+  assert.equal(r2.intervalDays, 2);
+  assert.equal(r2.isMastered, false, 'Must NEVER master after 2 clean attempts');
+
+  const r3 = computeAdaptiveRevision({
+    currentIntervalDays: r2.intervalDays,
+    currentEase: r2.easeFactor,
+    qualityScore: 5,
+    metrics: r2,
+    nowDate: fixedNow,
+  });
+  assert.equal(r3.intervalDays, 7);
+  assert.equal(r3.isMastered, true, 'Mastered allowed after 3 consecutive clean reviews at >= 7d interval');
+  assert.equal(r3.strength, 'mastered');
+
+  const rFail = computeAdaptiveRevision({
+    currentIntervalDays: r3.intervalDays,
+    currentEase: r3.easeFactor,
+    qualityScore: 1,
+    metrics: r3,
+    nowDate: fixedNow,
+  });
+  assert.equal(rFail.intervalDays, 1);
+  assert.equal(rFail.needsHardReview, true);
+  assert.equal(rFail.consecutiveClean, 0);
+  assert.equal(rFail.isMastered, false);
+  assert.equal(rFail.strength, 'weak');
+
+  assert.equal(
+    classifyMemoryStrength({ successCount: 1, consecutiveClean: 1 }, 10, 5).isMastered,
+    false,
+    'classifyMemoryStrength must enforce multi-success rule',
+  );
+
+  // Weekly plan buckets
+  const planBuckets = buildWeeklyRevisionPlan(
+    [
+      { dueDateIso: '2026-12-20T00:00:00.000Z', needsHardReview: false },
+      { dueDateIso: '2026-12-26T12:00:00.000Z', needsHardReview: false },
+      { dueDateIso: '2027-01-10T00:00:00.000Z', needsHardReview: true },
+    ],
+    fixedNow,
+  );
+  assert.equal(planBuckets.length, 7);
+  assert.equal(planBuckets[0].items.length, 2, 'Overdue and hard-review items must route to Today');
+  assert.equal(planBuckets[1].items.length, 1, 'Tomorrow item must route to bucket[1]');
+
+  // Real analytics helper (empty state must stay honest)
+  const emptyAnalytics = buildRealAnalyticsSummary(createInitialGuestStore(), fixedNow);
+  assert.equal(emptyAnalytics.weeklyPoints.length, 7);
+  assert.equal(emptyAnalytics.monthlyPoints.length, 30);
+  assert.equal(emptyAnalytics.avgAccuracyPct, null);
+  assert.equal(emptyAnalytics.totalRecitationMinutes, 0);
+  assert.equal(emptyAnalytics.topMistakenWords.length, 0);
+
+  const populatedGuest = createInitialGuestStore();
+  populatedGuest.listeningSeconds = 1800;
+  populatedGuest.recitationSessions.push({
+    id: 'rs1',
+    surahNumber: 1,
+    startAyah: 1,
+    endAyah: 7,
+    transcriptPreview: 'بسم الله',
+    matchRatio: 0.9,
+    matchedCount: 9,
+    totalWords: 10,
+    wordsToReviewCount: 1,
+    promptedCount: 0,
+    mastered: false,
+    durationSec: 120,
+    createdAtIso: '2026-12-25T09:00:00.000Z',
+  });
+  const populatedAnalytics = buildRealAnalyticsSummary(populatedGuest, fixedNow);
+  assert.equal(populatedAnalytics.avgAccuracyPct, 90);
+  assert.equal(populatedAnalytics.totalRecitationMinutes, 2);
+  assert.equal(populatedAnalytics.totalListeningMinutes, 30);
+
+  const shareSummary = buildShareableProgressText({
+    memorizedCount: 7,
+    streakDays: 3,
+    avgAccuracyPct: 90,
+    totalSessions: 2,
+    totalMinutes: 32,
+  });
+  assert.ok(shareSummary.includes('90%'));
+  assert.ok(!shareSummary.includes('@'), 'Shareable summary must never contain email addresses');
+
+  // Audio coordinator mutual exclusion check
+  let globalStopped = 0;
+  let memorizeStopped = 0;
+  let reciteStopped = 0;
+  const unregG = registerAudioStopHandler('global', () => { globalStopped += 1; });
+  const unregM = registerAudioStopHandler('memorize', () => { memorizeStopped += 1; });
+  const unregR = registerAudioStopHandler('recite', () => { reciteStopped += 1; });
+  claimActiveAudio('recite');
+  assert.equal(globalStopped, 1);
+  assert.equal(memorizeStopped, 1);
+  assert.equal(reciteStopped, 0, 'Claiming source must never stop itself');
+  claimActiveAudio('global');
+  assert.equal(globalStopped, 1);
+  assert.equal(memorizeStopped, 2);
+  assert.equal(reciteStopped, 1);
+  unregG();
+  unregM();
+  unregR();
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, Analytics, and Audio Coordinator tests passed.');
 }
 
 void runMushafTests().catch((err) => {

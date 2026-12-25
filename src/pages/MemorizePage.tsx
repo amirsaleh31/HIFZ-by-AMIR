@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext';
 import { getMutashabihatForSurah, JUZ_STARTS, resolveMushafPageStart } from '../data/quranMutashabihat';
 import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
 import { VERIFIED_RECITERS, buildEveryAyahUrl } from '../lib/audio-recitation';
+import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
 import { db } from '../lib/firebase';
 import { OperationType, handleFirestoreError, isOfflineOrUnavailableError } from '../lib/firestore-errors';
 import { addGuestListeningSeconds, recordGuestSession } from '../lib/guest-store';
@@ -190,6 +191,7 @@ export function MemorizePage({
 
   const playAyahNumber = (ayahNum: number) => {
     if (!audioRef.current) return;
+    claimActiveAudio('memorize');
     setAudioError(null);
     const url = buildEveryAyahUrl(reciterFolder, surahNumber, ayahNum);
     audioRef.current.src = url;
@@ -242,7 +244,17 @@ export function MemorizePage({
     if (audioRef.current) audioRef.current.playbackRate = playbackRate;
   }, [playbackRate]);
 
-  useEffect(() => () => stopAudio(), []);
+  const stopAudioRef = useRef(stopAudio);
+  stopAudioRef.current = stopAudio;
+  useEffect(() => {
+    const unregister = registerAudioStopHandler('memorize', () => {
+      stopAudioRef.current();
+    });
+    return () => {
+      unregister();
+      stopAudioRef.current();
+    };
+  }, []);
 
   const handleJumpJuz = (juzNum: number) => {
     const target = JUZ_STARTS.find((j) => j.juz === juzNum);

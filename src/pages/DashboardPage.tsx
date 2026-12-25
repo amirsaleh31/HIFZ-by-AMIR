@@ -1,7 +1,11 @@
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { CloudUpload, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { CloudUpload, Copy, Printer, RefreshCw, Share2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import {
+  buildRealAnalyticsSummary,
+  buildShareableProgressText,
+} from '../lib/analytics';
 import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
 import { db } from '../lib/firebase';
 import { OperationType, handleFirestoreError, isOfflineOrUnavailableError } from '../lib/firestore-errors';
@@ -26,7 +30,7 @@ interface DashboardStats {
   recentSessions: Array<{ id: string; surahNumber: number; startAyah: number; endAyah: number; status: string }>;
 }
 
-const WEEKDAY_LABELS = ['أح', 'إث', 'ثل', 'أر', 'خم', 'جم', 'سب'];
+type ChartWindow = 'weekly' | 'monthly';
 
 export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) => void }) {
   const { user, profile, authReady, isAdmin } = useAuth();
@@ -35,6 +39,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [chartWindow, setChartWindow] = useState<ChartWindow>('weekly');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareConsent, setShareConsent] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -151,22 +159,73 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
     }
   };
 
+  const analytics = useMemo(() => buildRealAnalyticsSummary(guestStore), [guestStore]);
+
   if (!authReady) return null;
 
   const percent = stats ? ((stats.memorizedAyahs / 6236) * 100).toFixed(2) : '0.00';
   const streakDays = computeStreakDays(guestStore.dailyActivity);
   const listeningHours = (guestStore.listeningSeconds / 3600).toFixed(1);
+  const totalTrackedMinutes = analytics.totalRecitationMinutes + analytics.totalListeningMinutes;
   const hasPendingLocal = Boolean(user && hasPendingGuestData(guestStore));
 
-  // Build 7-day activity chart bars
-  const weeklyBars = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const value = guestStore.dailyActivity[key] || 0;
-    return { key, label: WEEKDAY_LABELS[d.getDay()], value };
+  const chartPoints = chartWindow === 'weekly' ? analytics.weeklyPoints : analytics.monthlyPoints;
+  const maxBar = Math.max(5, ...chartPoints.map((b) => b.ayahs));
+  const chartWidth = 640;
+  const chartHeight = 160;
+  const barStep = chartWidth / Math.max(1, chartPoints.length);
+  const barWidth = Math.max(6, Math.min(34, barStep * 0.62));
+
+  const shareText = buildShareableProgressText({
+    memorizedCount: stats?.memorizedAyahs ?? 0,
+    streakDays,
+    avgAccuracyPct: analytics.avgAccuracyPct,
+    totalSessions: (stats?.totalSessions ?? 0) + (stats?.recitationSessions ?? 0),
+    totalMinutes: totalTrackedMinutes,
   });
-  const maxBar = Math.max(5, ...weeklyBars.map((b) => b.value));
+
+  const handleCopyShare = async () => {
+    if (!shareConsent) {
+      setShareFeedback('يرجى تأكيد موافقتك أولًا قبل نسخ أو مشاركة ملخص التقدم.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setShareFeedback('تم نسخ ملخص التقدم بدون أي بيانات شخصية.');
+    } catch {
+      setShareFeedback('تعذر النسخ التلقائي؛ يمكنك تحديد النص أعلاه ونسخه يدويًا.');
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!shareConsent) {
+      setShareFeedback('يرجى تأكيد موافقتك أولًا قبل المشاركة.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'تقرير تقدّم الحفظ — HIFZ by AMIR', text: shareText });
+        setShareFeedback('تمت مشاركة الملخص بنجاح.');
+      } catch {
+        // user cancelled share sheet
+      }
+    } else {
+      await handleCopyShare();
+    }
+  };
+
+  // Build SVG polyline points for accuracy trend
+  const accTrend = analytics.accuracyTrend;
+  const accSvgWidth = 640;
+  const accSvgHeight = 130;
+  const accPolyline = accTrend
+    .map((pt, idx) => {
+      const x =
+        accTrend.length === 1 ? accSvgWidth / 2 : 24 + (idx / (accTrend.length - 1)) * (accSvgWidth - 48);
+      const y = accSvgHeight - 20 - (pt.accuracyPct / 100) * (accSvgHeight - 36);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
@@ -175,11 +234,31 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
           <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
             {user ? 'لوحة المتعلم الشخصية' : 'لوحة المتعلم · وضع الزائر (محليًا على جهازك)'}
           </p>
-          <h1 className="mt-1 font-editorial text-3xl font-bold sm:text-4xl">
+          <h1 className="mt-1 font-editorial text-3xl font-bold leading-[1.45] sm:text-4xl">
             أهلًا {user ? profile?.displayName || user.displayName || 'بك' : 'بضيفنا الكريم'}
           </h1>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>طباعة / PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShareConsent(false);
+              setShareFeedback(null);
+              setShareOpen(true);
+            }}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#9C7A3C] px-3.5 text-xs font-medium text-[#7D602B] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C5A059] dark:text-[#E5C98A]"
+          >
+            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>مشاركة ملخص</span>
+          </button>
           {!user && (
             <button
               type="button"
@@ -203,7 +282,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
 
       {/* Guest-to-Cloud One-Click Sync Banner */}
       {hasPendingLocal && (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1B5E4A]/30 bg-[#EEF4F1] px-5 py-4 dark:border-[#4DA88A]/40 dark:bg-[#16241F]">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1B5E4A]/30 bg-[#EEF4F1] px-5 py-4 print:hidden dark:border-[#4DA88A]/40 dark:bg-[#16241F]">
           <div className="text-xs sm:text-sm text-[#144838] dark:text-[#B4E4D1]">
             لديك <strong>{guestStore.sessions.length}</strong> جلسة حفظ و<strong>{guestStore.revisions.length}</strong>{' '}
             مراجعة محفوظة محليًا من وضع الزائر بانتظار المزامنة إلى حسابك.
@@ -226,7 +305,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
 
       {syncMsg && (
         <p
-          className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
+          className={`mt-4 rounded-lg border px-4 py-2.5 text-xs print:hidden ${
             syncMsg.type === 'ok'
               ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
               : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
@@ -246,10 +325,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
               { label: 'إجمالي الآيات المحفوظة', val: formatAyahCount(stats.memorizedAyahs) },
               { label: 'المراجعات المطلوبة الآن', val: String(stats.dueRevisions) },
               { label: 'أيام الاستمرار', val: formatDayCount(streakDays) },
-              { label: 'السور التي أُتقنت منها نطاقات', val: String(stats.completedSurahs) },
-              { label: 'الهدف اليومي', val: formatAyahCount(profile?.dailyAyahGoal ?? guestStore.plan.dailyAyahGoal) },
+              { label: 'متوسط دقة التسميع', val: analytics.avgAccuracyPct !== null ? `${analytics.avgAccuracyPct}%` : '—' },
+              { label: 'وقت التسميع والاستماع', val: `${totalTrackedMinutes} د` },
               { label: 'ساعات الاستماع المسجلة', val: `${listeningHours} س` },
-              { label: 'اختبارات التجويد', val: String(stats.quizAttempts) },
+              { label: 'الهدف اليومي', val: formatAyahCount(profile?.dailyAyahGoal ?? guestStore.plan.dailyAyahGoal) },
             ].map((k) => (
               <div key={k.label} className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
                 <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">{k.label}</p>
@@ -258,49 +337,188 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
             ))}
           </div>
 
-          {/* Weekly Progress Bar Chart */}
+          {/* Weekly / Monthly SVG Activity Chart (Zero paid libraries) */}
           <section className="mt-8 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">التقدم خلال آخر ٧ أيام</h2>
-              <span className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">إجمالي الآيات المتدرب عليها يوميًا</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold">
+                  {chartWindow === 'weekly' ? 'التقدم خلال آخر ٧ أيام' : 'التقدم خلال آخر ٣٠ يومًا'}
+                </h2>
+                <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  بيانات حقيقية مسجلة من جلساتك فقط دون أي أرقام تقديرية.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-[#E5E2DA] p-1 text-xs print:hidden dark:border-[#28332F]">
+                <button
+                  type="button"
+                  onClick={() => setChartWindow('weekly')}
+                  className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+                    chartWindow === 'weekly'
+                      ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
+                      : 'text-[#5A635E] dark:text-[#A3B0A9]'
+                  }`}
+                >
+                  أسبوعي (٧ أيام)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartWindow('monthly')}
+                  className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+                    chartWindow === 'monthly'
+                      ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
+                      : 'text-[#5A635E] dark:text-[#A3B0A9]'
+                  }`}
+                >
+                  شهري (٣٠ يومًا)
+                </button>
+              </div>
             </div>
-            <div className="mt-6 grid grid-cols-7 gap-2 items-end h-36">
-              {weeklyBars.map((bar) => {
-                const heightPct = bar.value > 0 ? Math.max(12, Math.round((bar.value / maxBar) * 100)) : 4;
-                return (
-                  <div key={bar.key} className="flex flex-col items-center gap-2 h-full justify-end">
-                    <span className="text-[11px] font-medium text-[#5A635E] tabular-nums dark:text-[#9BA8A1]">
-                      {bar.value}
-                    </span>
-                    <div
-                      className={`w-full max-w-[38px] rounded-t-md transition-all ${
-                        bar.value > 0
-                          ? 'bg-[#1B5E4A] dark:bg-[#4DA88A]'
-                          : 'bg-[#E5E2DA] dark:bg-[#28332F]'
-                      }`}
-                      style={{ height: `${heightPct}%` }}
-                    />
-                    <span className="text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">{bar.label}</span>
-                  </div>
-                );
-              })}
+
+            <div className="mt-5 w-full overflow-x-auto">
+              <svg
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                className="h-44 w-full min-w-[320px]"
+                role="img"
+                aria-label={chartWindow === 'weekly' ? 'مخطط النشاط الأسبوعي' : 'مخطط النشاط الشهري'}
+              >
+                <line x1="0" y1="128" x2={chartWidth} y2="128" stroke="#E5E2DA" strokeWidth="1" />
+                {chartPoints.map((pt, idx) => {
+                  const barH = pt.ayahs > 0 ? Math.max(8, Math.round((pt.ayahs / maxBar) * 102)) : 3;
+                  const x = idx * barStep + (barStep - barWidth) / 2;
+                  const y = 128 - barH;
+                  const showLabel = chartWindow === 'weekly' || idx % 5 === 0 || idx === chartPoints.length - 1;
+                  return (
+                    <g key={pt.isoDate}>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barWidth}
+                        height={barH}
+                        rx="3"
+                        className={pt.ayahs > 0 ? 'fill-[#1B5E4A] dark:fill-[#4DA88A]' : 'fill-[#E5E2DA] dark:fill-[#28332F]'}
+                      >
+                        <title>{`${pt.labelAr}: ${pt.ayahs} آيات`}</title>
+                      </rect>
+                      {chartWindow === 'weekly' && pt.ayahs > 0 && (
+                        <text
+                          x={x + barWidth / 2}
+                          y={y - 5}
+                          textAnchor="middle"
+                          fontSize="11"
+                          className="fill-[#4C5550] dark:fill-[#C5CFC9]"
+                        >
+                          {pt.ayahs}
+                        </text>
+                      )}
+                      {showLabel && (
+                        <text
+                          x={x + barWidth / 2}
+                          y="148"
+                          textAnchor="middle"
+                          fontSize="10"
+                          className="fill-[#6B746F] dark:fill-[#8A9890]"
+                        >
+                          {pt.labelAr}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </svg>
             </div>
           </section>
 
+          {/* Accuracy % Trend SVG Line Chart */}
+          <section className="mt-6 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">مسار دقة التسميع (%)</h2>
+              <span className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                آخر {accTrend.length} جلسة تسميع محفوظة
+              </span>
+            </div>
+            {accTrend.length === 0 ? (
+              <p className="mt-4 text-sm text-[#5A635E] dark:text-[#9BA8A1]">
+                لا توجد جلسات تسميع محفوظة بعد. أكمل جلسة في قسم التسميع الذكي ليظهر مسار الدقة الحقيقي هنا.
+              </p>
+            ) : (
+              <div className="mt-4 w-full overflow-x-auto">
+                <svg
+                  viewBox={`0 0 ${accSvgWidth} ${accSvgHeight}`}
+                  className="h-36 w-full min-w-[320px]"
+                  role="img"
+                  aria-label="مسار دقة التسميع"
+                >
+                  {[0, 50, 100].map((val) => {
+                    const y = accSvgHeight - 20 - (val / 100) * (accSvgHeight - 36);
+                    return (
+                      <g key={val}>
+                        <line x1="20" y1={y} x2={accSvgWidth - 20} y2={y} stroke="#EAE7DF" strokeDasharray="3 3" />
+                        <text x="16" y={y + 4} fontSize="9" textAnchor="end" className="fill-[#6B746F]">
+                          {val}%
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {accTrend.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#9C7A3C"
+                      strokeWidth="2.5"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={accPolyline}
+                    />
+                  )}
+                  {accTrend.map((pt, idx) => {
+                    const x =
+                      accTrend.length === 1
+                        ? accSvgWidth / 2
+                        : 24 + (idx / (accTrend.length - 1)) * (accSvgWidth - 48);
+                    const y = accSvgHeight - 20 - (pt.accuracyPct / 100) * (accSvgHeight - 36);
+                    return (
+                      <g key={pt.id}>
+                        <circle cx={x} cy={y} r="4.5" className="fill-[#1B5E4A] dark:fill-[#4DA88A]">
+                          <title>{`${pt.labelAr}: ${pt.accuracyPct}%`}</title>
+                        </circle>
+                        <text
+                          x={x}
+                          y={accSvgHeight - 4}
+                          fontSize="9"
+                          textAnchor="middle"
+                          className="fill-[#6B746F] dark:fill-[#8A9890]"
+                        >
+                          {pt.labelAr}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+          </section>
+
           <div className="mt-8 grid gap-6 lg:grid-cols-2">
+            {/* Most-Mistaken Words */}
             <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-              <h2 className="text-base font-semibold">آخر جلسات الحفظ</h2>
-              {stats.recentSessions.length === 0 ? (
-                <p className="mt-3 text-sm text-[#5A635E]">لم تُسجّل جلسات بعد. ابدأ الآن من قسم الحفظ.</p>
+              <h2 className="text-base font-semibold">أكثر الكلمات والآيات حاجةً للمراجعة</h2>
+              {analytics.topMistakenWords.length === 0 ? (
+                <p className="mt-3 text-sm text-[#5A635E]">لا توجد كلمات صعبة مسجلة حتى الآن.</p>
               ) : (
                 <ul className="mt-4 divide-y divide-[#E5E2DA] text-sm dark:divide-[#28332F]">
-                  {stats.recentSessions.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between py-2.5 tabular-nums">
+                  {analytics.topMistakenWords.map((w) => (
+                    <li key={w.id} className="flex items-center justify-between py-2.5 gap-3">
                       <span>
-                        سورة {s.surahNumber} · الآيات {s.startAyah}–{s.endAyah}
+                        <strong className="font-editorial text-lg">{w.wordText}</strong>{' '}
+                        <span className="text-xs text-[#6B746F] tabular-nums">
+                          (سورة {w.surahNumber} · آية {w.ayahNumber})
+                        </span>
                       </span>
-                      <span className="text-xs text-[#5A635E]">
-                        {s.status === 'memorized' ? 'متقن' : s.status === 'learning' ? 'قيد الحفظ' : 'مراجعة'}
+                      <span
+                        className={`text-xs font-medium tabular-nums ${
+                          w.resolved ? 'text-[#1B5E4A] dark:text-[#7ED3B6]' : 'text-red-700 dark:text-red-300'
+                        }`}
+                      >
+                        {w.resolved ? 'مثبّتة ✓' : `${w.errorCount} أخطاء`}
                       </span>
                     </li>
                   ))}
@@ -308,27 +526,135 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
               )}
             </section>
 
+            {/* Session History Drill-Down */}
             <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-              <h2 className="text-base font-semibold">ملخص النشاط والشارات</h2>
-              <p className="mt-3 text-sm text-[#4C5550] tabular-nums dark:text-[#A3B0A9]">
-                جلسات التسميع: {stats.recitationSessions} · اختبارات التجويد: {stats.quizAttempts} · آخر سورة:{' '}
-                {stats.lastSurah ? `رقم ${stats.lastSurah}` : 'لا يوجد'}
-              </p>
-              <div className="mt-4 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
-                <h3 className="text-xs font-medium text-[#5A635E]">الإنجازات والشارات</h3>
-                {stats.badges.length === 0 ? (
-                  <p className="mt-2 text-xs text-[#6B746F]">ستظهر شاراتك هنا عند إتمام أول جلسة حفظ.</p>
-                ) : (
-                  <ul className="mt-2 space-y-1 text-sm text-[#1B5E4A] dark:text-[#7ED3B6]">
-                    {stats.badges.map((b) => (
-                      <li key={b}>• {b}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <h2 className="text-base font-semibold">سجل الجلسات التفصيلي</h2>
+              {analytics.recentSessions.length === 0 && stats.recentSessions.length === 0 ? (
+                <p className="mt-3 text-sm text-[#5A635E]">لم تُسجّل جلسات بعد. ابدأ الآن من قسم الحفظ أو التسميع.</p>
+              ) : (
+                <ul className="mt-4 divide-y divide-[#E5E2DA] text-sm dark:divide-[#28332F]">
+                  {(analytics.recentSessions.length > 0
+                    ? analytics.recentSessions
+                      : stats.recentSessions.map((s) => ({
+                          id: s.id,
+                          kind: 'memorize' as const,
+                          surahNumber: s.surahNumber,
+                          startAyah: s.startAyah,
+                          endAyah: s.endAyah,
+                          createdAtIso: '',
+                          detailAr: s.status === 'memorized' ? 'متقن' : s.status === 'learning' ? 'قيد الحفظ' : 'مراجعة',
+                          durationSec: undefined as number | undefined,
+                        }))
+                  ).map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <p className="font-medium tabular-nums">
+                          سورة {s.surahNumber} · الآيات {s.startAyah}–{s.endAyah}
+                        </p>
+                        <p className="text-[11px] text-[#6B746F] dark:text-[#8A9890]">
+                          {s.detailAr}
+                          {s.durationSec ? ` · ${Math.max(1, Math.round(s.durationSec / 60))} د` : ''}
+                        </p>
+                      </div>
+                      {s.createdAtIso && (
+                        <span className="text-[11px] text-[#5A635E] tabular-nums">
+                          {new Date(s.createdAtIso).toLocaleDateString('ar-EG')}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </div>
+
+          <section className="mt-6 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+            <h2 className="text-base font-semibold">ملخص النشاط والشارات</h2>
+            <p className="mt-2 text-sm text-[#4C5550] tabular-nums dark:text-[#A3B0A9]">
+              جلسات التسميع: {stats.recitationSessions} · وقت التسميع: {analytics.totalRecitationMinutes} د ·
+              اختبارات التجويد: {stats.quizAttempts} · آخر سورة: {stats.lastSurah ? `رقم ${stats.lastSurah}` : 'لا يوجد'}
+            </p>
+            <div className="mt-4 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
+              <h3 className="text-xs font-medium text-[#5A635E]">الإنجازات والشارات</h3>
+              {stats.badges.length === 0 ? (
+                <p className="mt-2 text-xs text-[#6B746F]">ستظهر شاراتك هنا عند إتمام أول جلسة حفظ.</p>
+              ) : (
+                <ul className="mt-2 flex flex-wrap gap-3 text-sm text-[#1B5E4A] dark:text-[#7ED3B6]">
+                  {stats.badges.map((b) => (
+                    <li key={b}>• {b}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </>
+      )}
+
+      {/* Consent-Based Shareable Summary Modal */}
+      {shareOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="مشاركة ملخص التقدم"
+          onClick={() => setShareOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden backdrop-blur-[2px]"
+        >
+          <div
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#DFD9CB] bg-white p-5 shadow-2xl dark:border-[#2C3A34] dark:bg-[#141A18]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="font-editorial text-2xl font-bold leading-[1.4]">مشاركة ملخص التقدم</h2>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] cursor-pointer dark:border-[#2E3B36]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-1.5 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+              لا يتضمن الملخص أي بريد إلكتروني أو معرّف حساب أو بيانات شخصية.
+            </p>
+            <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-[#EAE7DF] bg-[#FAF9F6] p-3.5 font-sans text-xs leading-6 text-[#1E2421] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#EDF1EE]">
+              {shareText}
+            </pre>
+            <label className="mt-3 flex items-start gap-2 text-xs text-[#4C5550] cursor-pointer dark:text-[#A3B0A9]">
+              <input
+                type="checkbox"
+                checked={shareConsent}
+                onChange={(e) => setShareConsent(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-[#1B5E4A]"
+              />
+              <span>أوافق على مشاركة أو نسخ هذا الملخص العام لإنجازي.</span>
+            </label>
+            {shareFeedback && (
+              <p role="status" className="mt-2.5 text-xs text-[#1B5E4A] dark:text-[#7ED3B6]">
+                {shareFeedback}
+              </p>
+            )}
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyShare()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer dark:border-[#2E3B36]"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>نسخ النص</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleNativeShare()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>مشاركة</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

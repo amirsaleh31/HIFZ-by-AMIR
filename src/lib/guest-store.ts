@@ -27,6 +27,11 @@ export interface GuestRevisionItem {
   dueDateIso: string;
   needsHardReview: boolean;
   updatedAtIso: string;
+  successCount?: number;
+  mistakeCount?: number;
+  promptCount?: number;
+  consecutiveClean?: number;
+  flaggedForExtraReview?: boolean;
 }
 
 export interface GuestErrorLogEntry {
@@ -57,6 +62,7 @@ export interface GuestRecitationSession {
   wordsToReviewCount: number;
   promptedCount: number;
   mastered: boolean;
+  durationSec?: number;
   createdAtIso: string;
 }
 
@@ -260,7 +266,21 @@ export function recordGuestSession(
 
 export function updateGuestRevision(
   id: string,
-  patch: Partial<Pick<GuestRevisionItem, 'intervalDays' | 'easeFactor' | 'qualityScore' | 'dueDateIso' | 'needsHardReview'>>,
+  patch: Partial<
+    Pick<
+      GuestRevisionItem,
+      | 'intervalDays'
+      | 'easeFactor'
+      | 'qualityScore'
+      | 'dueDateIso'
+      | 'needsHardReview'
+      | 'successCount'
+      | 'mistakeCount'
+      | 'promptCount'
+      | 'consecutiveClean'
+      | 'flaggedForExtraReview'
+    >
+  >,
 ): GuestStoreState {
   const store = loadGuestStore();
   const nowIso = new Date().toISOString();
@@ -291,6 +311,26 @@ export function updateGuestRevision(
     ...store,
     revisions: nextRevisions,
     errorLogs: nextErrors.slice(0, 100),
+  };
+  saveGuestStore(nextState);
+  return nextState;
+}
+
+export function toggleGuestRevisionExtraFlag(id: string, flagged: boolean): GuestStoreState {
+  const store = loadGuestStore();
+  const nowIso = new Date().toISOString();
+  const nextState: GuestStoreState = {
+    ...store,
+    revisions: store.revisions.map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            flaggedForExtraReview: flagged,
+            needsHardReview: flagged ? true : r.needsHardReview,
+            updatedAtIso: nowIso,
+          }
+        : r,
+    ),
   };
   saveGuestStore(nextState);
   return nextState;
@@ -335,6 +375,7 @@ export function recordGuestRecitationSession(params: {
   totalWords: number;
   state: EngineState;
   mastered: boolean;
+  durationSec?: number;
 }): { savedWordsCount: number; savedPromptedCount: number; store: GuestStoreState } {
   const store = loadGuestStore();
   const nowIso = new Date().toISOString();
@@ -354,6 +395,9 @@ export function recordGuestRecitationSession(params: {
     wordsToReviewCount: uniqueErrorWordIds.size,
     promptedCount: params.state.promptedWords?.length ?? 0,
     mastered: params.mastered,
+    durationSec: typeof params.durationSec === 'number' && params.durationSec > 0
+      ? Math.min(14400, Math.round(params.durationSec))
+      : undefined,
     createdAtIso: nowIso,
   };
 

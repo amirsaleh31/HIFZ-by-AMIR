@@ -18,6 +18,7 @@ import { ADHKAR_ITEMS, MANNERS_LESSONS } from '../../data/kidsMannersAndAdhkar';
 import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../../data/kidsProphetsAndSeerah';
 import { db } from '../../lib/firebase';
 import { handleFirestoreError, isOfflineOrUnavailableError, OperationType } from '../../lib/firestore-errors';
+import { loadGuestStore } from '../../lib/guest-store';
 import {
   analyzeQuizPerformance,
   getTotalCompletedCount,
@@ -203,6 +204,10 @@ export function KidsParentDashboard({
   const perf = analyzeQuizPerformance(progress.quizAttempts);
   const totalCompleted = getTotalCompletedCount(progress);
   const weeklyMinutes = getWeeklyTotalMinutes(progress);
+  const guestSnapshot = loadGuestStore();
+  const localMemorizedAyahs = guestSnapshot.sessions.reduce((acc, s) => acc + s.memorizedCount, 0);
+  const cloudMemorizedAyahs = children.reduce((acc, c) => acc + c.memorizedAyahs, 0);
+  const activeDifficultWords = guestSnapshot.difficultWords.filter((w) => !w.resolved).slice(0, 6);
 
   const reviewSummary = [
     {
@@ -320,6 +325,32 @@ export function KidsParentDashboard({
           )}
         </div>
       </div>
+
+      {/* Quran Memorization & Difficult Words Summary (Read-only, private to parent PIN view) */}
+      <section className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
+        <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">ملخص حفظ القرآن والمواضع الصعبة</h3>
+        <p className="mt-1.5 text-xs text-[#5A635E] tabular-nums dark:text-[#9BA8A1]">
+          آيات مسجلة في ملفات الأطفال: <strong>{cloudMemorizedAyahs}</strong> · آيات مسجلة محليًا على الجهاز:{' '}
+          <strong>{localMemorizedAyahs}</strong>
+        </p>
+        {activeDifficultWords.length === 0 ? (
+          <p className="mt-2.5 text-xs text-[#6B746F] dark:text-[#8A9890]">
+            لا توجد كلمات قرآنية صعبة تحتاج مراجعة حاليًا.
+          </p>
+        ) : (
+          <ul className="mt-3 flex flex-wrap gap-2 text-xs">
+            {activeDifficultWords.map((w) => (
+              <li
+                key={w.id}
+                className="rounded-lg border border-[#E7DCC4] bg-[#FAF6EC] px-3 py-1.5 text-[#5B4D30] dark:border-[#433926] dark:bg-[#221E15] dark:text-[#DEC388]"
+              >
+                <strong className="font-editorial text-sm">{w.wordText}</strong> (سورة {w.surahNumber} · آية{' '}
+                {w.ayahNumber})
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Child Learning Preferences & PIN */}
       <section className="grid gap-5 lg:grid-cols-2">

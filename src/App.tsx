@@ -184,7 +184,7 @@ function HifzShell() {
       case 'review':
         return <ReviewPage onNavigate={navigate} />;
       case 'recite':
-        return <RecitePage />;
+        return <RecitePage initialTarget={quranTarget} />;
       case 'reciters':
         return (
           <RecitersPage

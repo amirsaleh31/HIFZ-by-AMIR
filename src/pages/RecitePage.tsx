@@ -65,17 +65,22 @@ import {
   extractNewTranscriptWords,
   processSpokenWord,
   registerSilencePrompt,
+  resolveAccuracyConfidenceThreshold,
+  resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
   resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
   type AudioQualityLevel,
   type CorrectionScope,
+  type CorrectionTriggerMode,
   type EngineState,
   type EscalationConfig,
   type RecitationMode,
   type SheikhSessionState,
   type SilenceBehavior,
 } from '../lib/smart-recitation-engine';
+import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
+import { ReciteTutorialModal } from '../components/recite/ReciteTutorialModal';
 
 interface SpeechResultAlternativeLike {
   transcript: string;
@@ -120,31 +125,47 @@ const IDLE_AUDIO: AudioMonitorSnapshot = {
   silenceSeconds: 0,
 };
 
-export function RecitePage() {
+const RECITE_TUTORIAL_KEY = 'hifz_recite_tutorial_seen_v1';
+
+interface RecitePageProps {
+  initialTarget?: { surah: number; ayah: number } | null;
+}
+
+export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const { user, profile, settings } = useAuth();
   const { isPlaying: globalAudioPlaying, stopPlaybackKeepingReciter } = useAudioPlayer();
   const isKid = profile?.ageGroup === 'kids';
 
   // Core verified Quran state (Tanzil v1.1 — NEVER modified)
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
-  const [surahNumber, setSurahNumber] = useState<number>(1);
-  const [startAyah, setStartAyah] = useState<number>(1);
-  const [endAyah, setEndAyah] = useState<number>(7);
+  const [surahNumber, setSurahNumber] = useState<number>(initialTarget?.surah ?? 1);
+  const [startAyah, setStartAyah] = useState<number>(initialTarget?.ayah ?? 1);
+  const [endAyah, setEndAyah] = useState<number>(initialTarget ? initialTarget.ayah + 4 : 7);
 
   // Page tab & settings
   const [tab, setTab] = useState<PageTab>('live');
   const [showSettings, setShowSettings] = useState(false);
+  const [showTutorial, setShowTutorial] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(RECITE_TUTORIAL_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [mode, setMode] = useState<RecitationMode>('memorize');
   const [speechLang, setSpeechLang] = useState<string>('ar-SA');
   const [reciterFolder, setReciterFolder] = useState<string>('Alafasy_128kbps');
 
   // Interactive Sheikh settings
-  const [autoCorrectEnabled, setAutoCorrectEnabled] = useState<boolean>(true);
+  const [correctionTriggerMode, setCorrectionTriggerMode] = useState<CorrectionTriggerMode>('after_n');
   const [correctAfterAttempt, setCorrectAfterAttempt] = useState<number>(2);
   const [correctionScope, setCorrectionScope] = useState<CorrectionScope>('single_word');
   const [silenceWaitSec, setSilenceWaitSec] = useState<number>(5);
   const [silenceBehavior, setSilenceBehavior] = useState<SilenceBehavior>('two_words');
   const [revealPromptInTest, setRevealPromptInTest] = useState<boolean>(false);
+  const [eyesClosedExam, setEyesClosedExam] = useState<boolean>(false);
+  const [advancedAccuracy, setAdvancedAccuracy] = useState<boolean>(false);
+  const [lastSessionDurationSec, setLastSessionDurationSec] = useState<number>(0);
 
   // Existing progressive-hint & privacy settings preserved
   const [maxHelpLevel, setMaxHelpLevel] = useState<number>(4);
@@ -152,6 +173,11 @@ export function RecitePage() {
   const [saveAudioLocally, setSaveAudioLocally] = useState<boolean>(false);
   const [privacyAccepted, setPrivacyAccepted] = useState<boolean>(false);
   const [revealInTestMode, setRevealInTestMode] = useState<boolean>(false);
+
+  const effectiveCorrection = useMemo(
+    () => resolveCorrectionTriggerConfig(correctionTriggerMode, correctAfterAttempt),
+    [correctionTriggerMode, correctAfterAttempt],
+  );
 
   // Deterministic Sheikh state machine & engine state
   const [phase, setPhase] = useState<SessionPhase>('idle');
@@ -188,10 +214,11 @@ export function RecitePage() {
   const autoCorrectRef = useRef<boolean>(true);
   const correctAfterRef = useRef<number>(2);
   const correctionScopeRef = useRef<CorrectionScope>('single_word');
+  const advancedAccuracyRef = useRef<boolean>(false);
   const escalationRef = useRef<EscalationConfig>(DEFAULT_ESCALATION_CONFIG);
   const qualityRef = useRef<AudioQualityLevel>('good');
   const reciterFolderRef = useRef<string>('Alafasy_128kbps');
-  const surahNumberRef = useRef<number>(1);
+  const surahNumberRef = useRef<number>(initialTarget?.surah ?? 1);
   const isOnlineRef = useRef<boolean>(true);
   const speechSupportedRef = useRef<boolean>(true);
 
@@ -233,14 +260,15 @@ export function RecitePage() {
     silenceBehaviorRef.current = silenceBehavior;
   }, [silenceBehavior]);
   useEffect(() => {
-    autoCorrectRef.current = autoCorrectEnabled;
-  }, [autoCorrectEnabled]);
-  useEffect(() => {
-    correctAfterRef.current = correctAfterAttempt;
-  }, [correctAfterAttempt]);
+    autoCorrectRef.current = effectiveCorrection.enabled;
+    correctAfterRef.current = effectiveCorrection.triggerAfterAttempt;
+  }, [effectiveCorrection]);
   useEffect(() => {
     correctionScopeRef.current = correctionScope;
   }, [correctionScope]);
+  useEffect(() => {
+    advancedAccuracyRef.current = advancedAccuracy;
+  }, [advancedAccuracy]);
   useEffect(() => {
     escalationRef.current = escalation;
   }, [escalation]);
@@ -441,13 +469,46 @@ export function RecitePage() {
     window.addEventListener('offline', onOffline);
 
     const player = segmentPlayerRef.current;
+    const unregisterAudio = registerAudioStopHandler('recite', () => {
+      player.stop();
+      setPlayingHelpAudio(false);
+    });
     return () => {
+      unregisterAudio();
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       teardownStreams();
       player.dispose();
     };
   }, [teardownStreams]);
+
+  // Apply initialTarget forwarded from MushafPage (and clamp endAyah safely once Quran loads)
+  const appliedTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!quran || !initialTarget) return;
+    const key = `${initialTarget.surah}:${initialTarget.ayah}`;
+    if (appliedTargetRef.current === key) return;
+    const targetSurah = quran.bundle.surahs.find((s) => s.number === initialTarget.surah);
+    if (!targetSurah) return;
+    appliedTargetRef.current = key;
+    const safeStart = Math.max(1, Math.min(targetSurah.numberOfAyahs, initialTarget.ayah));
+    const safeEnd = Math.min(targetSurah.numberOfAyahs, safeStart + 4);
+    setSurahNumber(targetSurah.number);
+    setStartAyah(safeStart);
+    setEndAyah(safeEnd);
+    const fresh = createInitialEngineState(Date.now());
+    setEngine(fresh);
+    engineRef.current = fresh;
+  }, [quran, initialTarget]);
+
+  // Ensure endAyah never exceeds current surah bounds
+  useEffect(() => {
+    if (!quran) return;
+    const targetSurah = quran.bundle.surahs.find((s) => s.number === surahNumber);
+    if (!targetSurah) return;
+    if (startAyah > targetSurah.numberOfAyahs) setStartAyah(1);
+    if (endAyah > targetSurah.numberOfAyahs) setEndAyah(targetSurah.numberOfAyahs);
+  }, [quran, surahNumber, startAyah, endAyah]);
 
   const currentSurah = quran?.bundle.surahs.find((s) => s.number === surahNumber) ?? null;
   const targetAyahs = useMemo(() => {
@@ -525,7 +586,8 @@ export function RecitePage() {
       afterState: 'LISTENING' | 'WAITING_REPEAT';
       promptNoteAr?: string;
     }) => {
-      // Stop any global background reciter track to avoid overlapping audio
+      // Stop any other active audio player (global reciter bar or MemorizePage) to prevent overlap
+      claimActiveAudio('recite');
       if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
       const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === params.ayahNumber);
@@ -691,6 +753,7 @@ export function RecitePage() {
         audioQuality: qualityRef.current,
         mode: modeRef.current,
         maxAutoHelpLevel: maxHelpRef.current,
+        minConfidence: resolveAccuracyConfidenceThreshold(advancedAccuracyRef.current),
         config: escalationRef.current,
         nowMs: Date.now(),
         suppressed: false,
@@ -857,8 +920,11 @@ export function RecitePage() {
       return;
     }
 
+    claimActiveAudio('recite');
     if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
+    startedAtRef.current = Date.now();
+    setLastSessionDurationSec(0);
     const fresh = createInitialEngineState(Date.now());
     setEngine(fresh);
     engineRef.current = fresh;
@@ -978,6 +1044,9 @@ export function RecitePage() {
   };
 
   const endSession = () => {
+    if (startedAtRef.current > 0) {
+      setLastSessionDurationSec(Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)));
+    }
     stopHelpAudio();
     teardownStreams();
     phaseRef.current = 'ended';
@@ -1049,6 +1118,13 @@ export function RecitePage() {
     setSaveFeedback(null);
     const mastered = canMarkRangeAsMastered(engine, tokens.length);
 
+    const durationSec =
+      lastSessionDurationSec > 0
+        ? lastSessionDurationSec
+        : startedAtRef.current > 0
+          ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
+          : 0;
+
     // Always persist metadata locally so Guest Report & offline recovery never lose progress
     const localRes = recordGuestRecitationSession({
       surahNumber,
@@ -1058,6 +1134,7 @@ export function RecitePage() {
       totalWords: tokens.length,
       state: engine,
       mastered,
+      durationSec,
     });
 
     if (!user || !user.emailVerified) {
@@ -1226,6 +1303,15 @@ export function RecitePage() {
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>تقرير الكلمات الصعبة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowTutorial(true)}
+            aria-label="دليل استخدام التسميع الذكي"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3 text-xs font-medium text-[#9C7A3C] cursor-pointer hover:bg-[#FAF4E8] dark:text-[#E5C98A] dark:hover:bg-[#282217]"
+          >
+            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">الدليل</span>
           </button>
         </div>
       </div>
@@ -1506,34 +1592,38 @@ export function RecitePage() {
             {/* Expanded Interactive Sheikh & Recitation Settings */}
             {showSettings && (
               <div className="mt-5 space-y-5 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
-                {/* Section 1: Sheikh Mistake Correction */}
+                {/* Section 1: Sheikh Mistake Correction (3 explicit modes) */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="sm:col-span-2 flex items-center gap-2.5 pt-2">
-                    <input
-                      id="opt-auto-correct"
-                      type="checkbox"
-                      checked={autoCorrectEnabled}
-                      onChange={(e) => setAutoCorrectEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#1B5E4A]"
-                    />
-                    <label htmlFor="opt-auto-correct" className="text-xs font-medium text-[#1E2421] dark:text-[#EDF1EE] cursor-pointer">
-                      تفعيل التصحيح الصوتي التلقائي عند الخطأ
+                  <div className="sm:col-span-2">
+                    <label htmlFor="opt-correction-mode" className="block text-xs font-medium text-[#5A635E]">
+                      وضع التصحيح الصوتي عند الخطأ
                     </label>
+                    <select
+                      id="opt-correction-mode"
+                      value={correctionTriggerMode}
+                      onChange={(e) => setCorrectionTriggerMode(e.target.value as CorrectionTriggerMode)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    >
+                      <option value="immediate">فوري (من أول خطأ مؤكد)</option>
+                      <option value="after_n">بعد عدد محدد من المحاولات</option>
+                      <option value="manual_only">يدوي فقط (عند الضغط على زر القارئ)</option>
+                    </select>
                   </div>
                   <div>
                     <label htmlFor="opt-correct-after" className="block text-xs font-medium text-[#5A635E]">
-                      التصحيح الصوتي بعد خطأ رقم (1–5)
+                      التصحيح بعد خطأ رقم (1–5)
                     </label>
                     <input
                       id="opt-correct-after"
                       type="number"
                       min={1}
                       max={5}
+                      disabled={correctionTriggerMode !== 'after_n'}
                       value={correctAfterAttempt}
                       onChange={(e) =>
                         setCorrectAfterAttempt(Math.max(1, Math.min(5, Number(e.target.value) || 2)))
                       }
-                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
+                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums disabled:opacity-50 dark:border-[#2E3B36]"
                     />
                   </div>
                   <div>
@@ -1583,6 +1673,7 @@ export function RecitePage() {
                       <option value="visual_hint">تلميح بصري فقط (أول حرف)</option>
                       <option value="one_word">تلقين كلمة واحدة بصوت الشيخ</option>
                       <option value="two_words">تلقين كلمتين بصوت الشيخ</option>
+                      <option value="to_end_of_ayah">تلقين حتى نهاية الآية</option>
                       <option value="full_ayah">تشغيل الآية كاملة</option>
                     </select>
                   </div>
@@ -1660,19 +1751,47 @@ export function RecitePage() {
                       className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
                     />
                   </div>
-                  <div className="sm:col-span-2 lg:col-span-4 flex items-center gap-2 pt-1">
-                    <input
-                      id="opt-local-audio"
-                      type="checkbox"
-                      checked={saveAudioLocally}
-                      onChange={(e) => setSaveAudioLocally(e.target.checked)}
-                      className="h-4 w-4 accent-[#1B5E4A]"
-                    />
-                    <label htmlFor="opt-local-audio" className="text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
-                      حفظ نسخة صوتية <strong>محليًا على جهازي فقط</strong> للمراجعة الذاتية
-                      {isKid && ' (معطل افتراضيًا لحماية خصوصية الأطفال)'}
+                  <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
+                    <label htmlFor="opt-eyes-closed" className="inline-flex items-center gap-2 text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
+                      <input
+                        id="opt-eyes-closed"
+                        type="checkbox"
+                        checked={eyesClosedExam}
+                        onChange={(e) => {
+                          setEyesClosedExam(e.target.checked);
+                          if (e.target.checked) setMode('test');
+                        }}
+                        className="h-4 w-4 accent-[#9C7A3C]"
+                      />
+                      <span><strong>امتحان بعيون مغلقة:</strong> إخفاء كامل للنص القرآني حتى إنهاء الجلسة أو الطلب</span>
+                    </label>
+                    <label htmlFor="opt-advanced-accuracy" className="inline-flex items-center gap-2 text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
+                      <input
+                        id="opt-advanced-accuracy"
+                        type="checkbox"
+                        checked={advancedAccuracy}
+                        onChange={(e) => setAdvancedAccuracy(e.target.checked)}
+                        className="h-4 w-4 accent-[#1B5E4A]"
+                      />
+                      <span><strong>وضع الدقة المتقدمة:</strong> رفع عتبة الثقة إلى 68% لتقليل الأخطاء الوهمية</span>
+                    </label>
+                    <label htmlFor="opt-local-audio" className="inline-flex items-center gap-2 text-xs text-[#4C5550] dark:text-[#A3B0A9] cursor-pointer">
+                      <input
+                        id="opt-local-audio"
+                        type="checkbox"
+                        checked={saveAudioLocally}
+                        onChange={(e) => setSaveAudioLocally(e.target.checked)}
+                        className="h-4 w-4 accent-[#1B5E4A]"
+                      />
+                      <span>
+                        حفظ نسخة صوتية <strong>محليًا على جهازي فقط</strong> للمراجعة الذاتية
+                        {isKid && ' (معطل افتراضيًا لحماية خصوصية الأطفال)'}
+                      </span>
                     </label>
                   </div>
+                  <p className="sm:col-span-2 lg:col-span-4 text-[11px] leading-5 text-[#6B746F] dark:text-[#8A9890]">
+                    ملاحظة حول التعرف الصوتي دون إنترنت: يستخدم المتصفح خدمة Web Speech API المجانية عبر الإنترنت؛ لا نقوم بتحميل نماذج WASM ثقيلة غير موثَّقة لضمان خفة التطبيق ومصداقيته.
+                  </p>
                 </div>
               </div>
             )}
@@ -1922,6 +2041,19 @@ export function RecitePage() {
 
             {!quran ? (
               <p className="text-sm text-[#5A635E]">جاري التحقق من البصمة الرقمية للنص القرآني...</p>
+            ) : eyesClosedExam && phase !== 'ended' && !revealInTestMode ? (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#9C7A3C]/50 bg-[#FAF7F2] px-6 py-14 text-center dark:border-[#C5A059]/40 dark:bg-[#1E1C17]">
+                <EyeOff className="h-8 w-8 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+                <h3 className="mt-3 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                  وضع الامتحان بعيون مغلقة نشط
+                </h3>
+                <p className="mt-2 max-w-md text-xs leading-6 text-[#5A635E] dark:text-[#A3B0A9]">
+                  النص القرآني مخفي بالكامل لاختبار حفظك اعتمادًا على ذاكرتك وسمعك فقط. سيظهر النص كاملًا تلقائيًا فور إنهاء الجلسة.
+                </p>
+                <p className="mt-4 text-xs font-semibold tabular-nums text-[#1B5E4A] dark:text-[#7ED3B6]">
+                  الآية الحالية: {activeAyahNumber} · التقدم: {progressPct}% ({engine.cursorIndex}/{tokens.length} كلمة)
+                </p>
+              </div>
             ) : (
               <div className="space-y-6" dir="rtl">
                 {tokensByAyah.map((group) => (
@@ -2137,6 +2269,20 @@ export function RecitePage() {
           </section>
         </>
       )}
+
+      <ReciteTutorialModal
+        open={showTutorial}
+        onClose={(dontShowAgain) => {
+          setShowTutorial(false);
+          if (dontShowAgain) {
+            try {
+              window.localStorage.setItem(RECITE_TUTORIAL_KEY, '1');
+            } catch {
+              // ignore storage errors
+            }
+          }
+        }}
+      />
     </div>
   );
 }

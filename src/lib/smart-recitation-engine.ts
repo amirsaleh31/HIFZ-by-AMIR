@@ -24,7 +24,27 @@ export const SHEIKH_STATE_LABELS_AR: Record<SheikhSessionState, string> = {
 
 export type CorrectionScope = 'single_word' | 'with_previous';
 
-export type SilenceBehavior = 'visual_hint' | 'one_word' | 'two_words' | 'full_ayah';
+export type CorrectionTriggerMode = 'immediate' | 'after_n' | 'manual_only';
+
+export type SilenceBehavior = 'visual_hint' | 'one_word' | 'two_words' | 'to_end_of_ayah' | 'full_ayah';
+
+export function resolveCorrectionTriggerConfig(
+  triggerMode: CorrectionTriggerMode,
+  afterN: number,
+): { enabled: boolean; triggerAfterAttempt: number } {
+  const safeN = Math.max(1, Math.min(5, Math.round(afterN) || 2));
+  if (triggerMode === 'manual_only') {
+    return { enabled: false, triggerAfterAttempt: 99 };
+  }
+  if (triggerMode === 'immediate') {
+    return { enabled: true, triggerAfterAttempt: 1 };
+  }
+  return { enabled: true, triggerAfterAttempt: safeN };
+}
+
+export function resolveAccuracyConfidenceThreshold(advancedAccuracy: boolean): number {
+  return advancedAccuracy ? 0.68 : 0.55;
+}
 
 export type RecitationErrorType =
   | 'substitution'
@@ -552,6 +572,16 @@ export function resolveSilencePromptTarget(
       wordStartIndex: 0,
       wordEndIndex: Math.max(0, ayahWords.length - 1),
       globalIndices: [cur.globalIndex],
+    };
+  }
+  if (behavior === 'to_end_of_ayah') {
+    const endIdx = Math.max(currentWordIndexInAyah, ayahWords.length - 1);
+    const globalIndices = ayahWords.slice(currentWordIndexInAyah, endIdx + 1).map((t) => t.globalIndex);
+    return {
+      mode: 'word_segment',
+      wordStartIndex: currentWordIndexInAyah,
+      wordEndIndex: endIdx,
+      globalIndices,
     };
   }
   const count = behavior === 'two_words' ? 2 : 1;

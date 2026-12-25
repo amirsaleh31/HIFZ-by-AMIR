@@ -13,6 +13,7 @@ import {
   buildFullSurahUrl,
   type ReciterSpec,
 } from '../lib/audio-recitation';
+import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
 import { getOfflineSurahBlob } from '../lib/offline-recitations';
 import { loadVerifiedQuran } from '../lib/quran-loader';
 
@@ -167,9 +168,18 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [playbackRate]);
 
-  // Clean up object URL only if provider itself unmounts
-  useEffect(() => () => {
-    revokeObjectUrl();
+  // Clean up object URL only if provider itself unmounts & register audio coordination pause handler
+  useEffect(() => {
+    const unregister = registerAudioStopHandler('global', () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      setIsPlaying(false);
+    });
+    return () => {
+      unregister();
+      revokeObjectUrl();
+    };
   }, [revokeObjectUrl]);
 
   const registerReciterAvailability = useCallback((reciterId: string, availableSurahs: number[]) => {
@@ -258,6 +268,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         audio.volume = mutedRef.current ? 0 : volumeRef.current;
         audio.muted = mutedRef.current;
         hasLoadedSourceRef.current = true;
+        claimActiveAudio('global');
         await audio.play();
         setIsPlaying(true);
       } catch {
@@ -296,6 +307,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         audio.volume = mutedRef.current ? 0 : volumeRef.current;
         audio.muted = mutedRef.current;
         hasLoadedSourceRef.current = true;
+        claimActiveAudio('global');
         await audio.play();
         setIsPlaying(true);
       } catch {

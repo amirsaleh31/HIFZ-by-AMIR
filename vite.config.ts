@@ -64,7 +64,8 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
-              urlPattern: /^\/quran\/.*\.(json|txt)$/i,
+              urlPattern: ({url}) =>
+                url.origin === self.location.origin && /^\/quran\/.*\.(json|txt)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'hifz-verified-quran-cache',
@@ -78,24 +79,11 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/gh\/AhmedElaaserAI\/islamic-data-json@main\/mushaf\/madinah-pages\/.*\.png$/i,
+              urlPattern: ({url}) =>
+                url.origin === self.location.origin && /^\/mushaf\/.*\.(webp|png|jpe?g)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'hifz-mushaf-pages-cache',
-                expiration: {
-                  maxEntries: 620,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^\/mushaf\/.*\.(webp|png|jpe?g)$/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'hifz-mushaf-pages-cache',
+                cacheName: 'hifz-local-mushaf-pages-cache',
                 expiration: {
                   maxEntries: 620,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
