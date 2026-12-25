@@ -8,6 +8,7 @@ import {
 } from '../../lib/mushaf-meta';
 import type { MushafBookmark } from '../../lib/mushaf-storage';
 import type { QuranSurah } from '../../lib/quran-loader';
+import { formatAyahCount, formatRevelationTypeAr } from '../../lib/arabic-format';
 
 type NavTab = 'surahs' | 'juzs' | 'hizbs' | 'page' | 'bookmarks';
 
@@ -159,7 +160,7 @@ export function MushafNavDrawer({
                               {s.name}
                             </p>
                             <p className="text-[11px] text-[#6B746F] dark:text-[#8A9890]">
-                              {s.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} · {s.numberOfAyahs} آية
+                              {formatRevelationTypeAr(s.revelationType)} · {formatAyahCount(s.numberOfAyahs)}
                             </p>
                           </div>
                         </div>

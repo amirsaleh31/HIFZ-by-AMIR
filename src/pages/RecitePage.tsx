@@ -2213,7 +2213,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     }`}
                   >
                     <p className="font-editorial text-2xl leading-[2.4] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]">
-                      {group.words.map((token) => {
+                      {group.words.map((token, idx) => {
                         const isMatched = token.globalIndex < engine.cursorIndex;
                         const isCurrent = token.globalIndex === engine.cursorIndex && phase !== 'idle' && phase !== 'ended';
                         const isErrorLocked = isCurrent && Boolean(engine.activeError);
@@ -2229,21 +2229,23 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                           !(isErrorLocked && sheikhState === 'CORRECTING');
 
                         return (
-                          <span
-                            key={token.globalIndex}
-                            className={`mx-1 inline-block rounded px-1.5 transition-colors ${
-                              isMatched
-                                ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
-                                : isErrorLocked
-                                  ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
-                                  : isPrompted
-                                    ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
-                                    : isCurrent
-                                      ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
-                                      : 'text-[#6B746F] dark:text-[#7F8C85]'
-                            }`}
-                          >
-                            {shouldMask ? '••••' : token.originalText}
+                          <span key={token.globalIndex}>
+                            <span
+                              className={`mx-0.5 inline-block rounded px-1 transition-colors ${
+                                isMatched
+                                  ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
+                                  : isErrorLocked
+                                    ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
+                                    : isPrompted
+                                      ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
+                                      : isCurrent
+                                        ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
+                                        : 'text-[#6B746F] dark:text-[#7F8C85]'
+                              }`}
+                            >
+                              {shouldMask ? '••••' : token.originalText}
+                            </span>
+                            {idx < group.words.length - 1 ? ' ' : ''}
                           </span>
                         );
                       })}{' '}

@@ -342,8 +342,9 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
   {
     phase: 8,
     title: 'المساعد التعليمي (Gemini)',
-    description: 'مسار خادم Express محمي (/api/assistant) باستخدام gemini-helium بضوابط صارمة ضد توليد الآيات أو الفتاوى.',
-    status: 'done',
+    description:
+      'مسار خادم Express محمي (/api/assistant) باستخدام gemini-helium بضوابط صارمة ضد توليد الآيات أو الفتاوى؛ يتطلب خادمًا نشطًا ومفتاح GEMINI_API_KEY ولا يعمل على الاستضافات الساكنة وحدها.',
+    status: 'active',
   },
   {
     phase: 9,

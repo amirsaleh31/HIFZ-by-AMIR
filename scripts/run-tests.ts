@@ -48,7 +48,10 @@ import {
 } from '../src/lib/tafsir-loader';
 import {
   formatAyahCount,
+  formatCleanRevisionsCount,
   formatDayCount,
+  formatRevelationTypeAr,
+  formatSignedAyahDelta,
   formatSurahCount,
   sanitizeHadithPlainText,
   splitSafeHadithLines,
@@ -69,7 +72,7 @@ import {
   parseSurahAyahQuery,
   searchGlobalIndex,
 } from '../src/lib/global-search';
-import { HADITH_COLLECTIONS, formatGradeAr } from '../src/lib/hadith-loader';
+import { HADITH_COLLECTIONS, formatGradeAr, hasEmptyHadithRefMarker } from '../src/lib/hadith-loader';
 import { getAuthErrorInfo } from '../src/lib/auth-errors';
 import {
   computePasswordStrength,
@@ -1272,7 +1275,31 @@ async function runMushafTests() {
   unregClip();
   unregKids();
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, and Audio Coordinator tests passed.');
+  // Section 21: Unified revelation type, Arabic grammar helpers, and Hadith empty ref detection
+  assert.equal(formatRevelationTypeAr('مكية'), 'مكية');
+  assert.equal(formatRevelationTypeAr('Meccan'), 'مكية');
+  assert.equal(formatRevelationTypeAr('مدنية'), 'مدنية');
+  assert.equal(formatRevelationTypeAr('Medinan'), 'مدنية');
+  const makkiCount = quranBundle.surahs.filter((s) => formatRevelationTypeAr(s.revelationType) === 'مكية').length;
+  const madaniCount = quranBundle.surahs.filter((s) => formatRevelationTypeAr(s.revelationType) === 'مدنية').length;
+  assert.equal(makkiCount, 86, 'Verified Tanzil bundle must classify 86 surahs as Makki');
+  assert.equal(madaniCount, 28, 'Verified Tanzil bundle must classify 28 surahs as Madani');
+
+  assert.equal(formatSignedAyahDelta(0), '0 آية');
+  assert.equal(formatSignedAyahDelta(1), '+آية واحدة');
+  assert.equal(formatSignedAyahDelta(-2), '-آيتان');
+  assert.equal(formatSignedAyahDelta(7), '+7 آيات');
+  assert.equal(formatSignedAyahDelta(15), '+15 آية');
+
+  assert.equal(formatCleanRevisionsCount(1), 'مراجعة نظيفة واحدة');
+  assert.equal(formatCleanRevisionsCount(2), 'مراجعتان نظيفتان متتاليتان');
+  assert.equal(formatCleanRevisionsCount(4), '4 مراجعات نظيفة متتالية');
+  assert.equal(formatCleanRevisionsCount(12), '12 مراجعة نظيفة متتالية');
+
+  assert.equal(hasEmptyHadithRefMarker('رواه ابن ماجه [رقم:]'), true);
+  assert.equal(hasEmptyHadithRefMarker('رواه البخاري [رقم:1]'), false);
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, and Data Accuracy tests passed.');
 }
 
 void runMushafTests().catch((err) => {

@@ -165,17 +165,141 @@ const BUKHARI_BOOK_LABELS_AR: Record<string, string> = {
   '24': 'الزكاة',
   '25': 'الحج',
   '26': 'العمرة',
+  '27': 'المحصر',
+  '28': 'جزاء الصيد',
+  '29': 'فضائل المدينة',
   '30': 'الصوم',
+  '31': 'صلاة التراويح',
+  '32': 'فضل ليلة القدر',
+  '33': 'الاعتكاف',
   '34': 'البيوع',
+  '35': 'السلم',
+  '36': 'الشفعة',
+  '37': 'الإجارة',
+  '38': 'الحوالات',
+  '39': 'الكفالة',
+  '40': 'الوكالة',
+  '41': 'الحرث والمزارعة',
+  '42': 'المساقاة',
+  '43': 'في الاستقراض وأداء الديون والحجر والتفليس',
+  '44': 'الخصومات',
+  '45': 'اللقطة',
+  '46': 'المظالم والغصب',
+  '47': 'الشركة',
+  '48': 'الرهن',
+  '49': 'العتق',
+  '50': 'المكاتب',
+  '51': 'الهبة وفضلها والتحريض عليها',
+  '52': 'الشهادات',
+  '53': 'الصلح',
+  '54': 'الشروط',
+  '55': 'الوصايا',
   '56': 'الجهاد والسير',
+  '57': 'فرض الخمس',
+  '58': 'الجزية والموادعة',
+  '59': 'بدء الخلق',
   '60': 'أحاديث الأنبياء',
+  '61': 'المناقب',
+  '62': 'فضائل أصحاب النبي ﷺ',
+  '63': 'مناقب الأنصار',
+  '64': 'المغازي',
   '65': 'التفسير',
   '66': 'فضائل القرآن',
   '67': 'النكاح',
+  '68': 'الطلاق',
+  '69': 'النفقات',
+  '70': 'الأطعمة',
+  '71': 'العقيقة',
+  '72': 'الذبائح والصيد',
+  '73': 'الأضاحي',
+  '74': 'الأشربة',
+  '75': 'المرضى',
+  '76': 'الطب',
+  '77': 'اللباس',
   '78': 'الأدب',
+  '79': 'الاستئذان',
   '80': 'الدعوات',
   '81': 'الرقاق',
+  '82': 'القدر',
+  '83': 'الأيمان والنذور',
+  '84': 'كفارات الأيمان',
+  '85': 'الفرائض',
+  '86': 'الحدود',
+  '87': 'الديات',
+  '88': 'استتابة المرتدين والمعاندين وقتالهم',
+  '89': 'الإكراه',
+  '90': 'الحيل',
+  '91': 'التعبير',
+  '92': 'الفتن',
+  '93': 'الأحكام',
+  '94': 'التمني',
+  '95': 'أخبار الآحاد',
+  '96': 'الاعتصام بالكتاب والسنة',
   '97': 'التوحيد',
+};
+
+const MUSLIM_BOOK_LABELS_AR: Record<string, string> = {
+  '1': 'الإيمان',
+  '2': 'الطهارة',
+  '3': 'الحيض',
+  '4': 'الصلاة',
+  '5': 'المساجد ومواضع الصلاة',
+  '6': 'صلاة المسافرين وقصرها',
+  '7': 'الجمعة',
+  '8': 'صلاة العيدين',
+  '9': 'صلاة الاستسقاء',
+  '10': 'الكسوف',
+  '11': 'الجنائز',
+  '12': 'الزكاة',
+  '13': 'الصيام',
+  '14': 'الاعتكاف',
+  '15': 'الحج',
+  '16': 'النكاح',
+  '17': 'الرضاع',
+  '18': 'الطلاق',
+  '19': 'اللعان',
+  '20': 'العتق',
+  '21': 'البيوع',
+  '22': 'المساقاة',
+  '23': 'الفرائض',
+  '24': 'الهبات',
+  '25': 'الوصية',
+  '26': 'النذر',
+  '27': 'الأيمان',
+  '28': 'القسامة والمحاربين والقصاص والديات',
+  '29': 'الحدود',
+  '30': 'الأقضية',
+  '31': 'اللقطة',
+  '32': 'الجهاد والسير',
+  '33': 'الإمارة',
+  '34': 'الصيد والذبائح وما يؤكل من الحيوان',
+  '35': 'الأضاحي',
+  '36': 'الأشربة',
+  '37': 'اللباس والزينة',
+  '38': 'الآداب',
+  '39': 'السلام',
+  '40': 'الألفاظ من الأدب وغيرها',
+  '41': 'الشعر',
+  '42': 'الرؤيا',
+  '43': 'الفضائل',
+  '44': 'فضائل الصحابة',
+  '45': 'البر والصلة والآداب',
+  '46': 'القدر',
+  '47': 'العلم',
+  '48': 'الذكر والدعاء والتوبة والاستغفار',
+  '49': 'الرقاق',
+  '50': 'التوبة',
+  '51': 'صفات المنافقين وأحكامهم',
+  '52': 'صفة القيامة والجنة والنار',
+  '53': 'الجنة وصفة نعيمها وأهلها',
+  '54': 'الفتن وأشراط الساعة',
+  '55': 'الزهد والرقائق',
+  '56': 'التفسير',
+};
+
+const ARABIC_BOOK_LABELS: Record<string, Record<string, string>> = {
+  bukhari: BUKHARI_BOOK_LABELS_AR,
+  muslim: MUSLIM_BOOK_LABELS_AR,
 };
 
 const HADITH_CDN_BASE = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1';
@@ -186,6 +310,15 @@ const fullCollectionCache = new Map<string, HadithItem[]>();
 
 export function getHadithCollection(id: string): HadithCollectionMeta | undefined {
   return HADITH_COLLECTIONS.find((c) => c.id === id);
+}
+
+/**
+ * Checks whether an upstream Hadith text contains an unnumbered reference tag
+ * such as `[رقم:]` so the UI can flag it transparently without altering or
+ * inventing missing numbers.
+ */
+export function hasEmptyHadithRefMarker(text: string): boolean {
+  return /\[رقم:\s*\]/.test(String(text ?? ''));
 }
 
 /**
@@ -208,6 +341,7 @@ export async function fetchCollectionSections(collection: HadithCollectionMeta):
   const meta = infoCache?.[collection.infoKey]?.metadata;
   const sections = meta?.sections || {};
   const details = meta?.section_details || {};
+  const arMap = ARABIC_BOOK_LABELS[collection.id];
 
   const list: HadithSectionMeta[] = [];
   for (const [id, rawTitle] of Object.entries(sections)) {
@@ -217,10 +351,10 @@ export async function fetchCollectionSections(collection: HadithCollectionMeta):
     const last = Number(d?.hadithnumber_last ?? 0);
     if (!id || id === '0' || (!title && last <= 0)) continue;
     if (last <= 0) continue;
-    const arPrefix = collection.id === 'bukhari' ? BUKHARI_BOOK_LABELS_AR[id] : undefined;
+    const arLabel = arMap?.[id];
     list.push({
       id,
-      title: arPrefix ? `${arPrefix} (${title || `Book ${id}`})` : title || `كتاب ${id}`,
+      title: arLabel ? `كتاب ${arLabel}` : title || `كتاب ${id}`,
       firstNumber: first,
       lastNumber: last,
     });
@@ -266,7 +400,12 @@ export async function fetchHadithSectionItems(
     return fetchAllCollectionHadiths(collection);
   }
 
-  const key = `${collection.id}:${sectionId}`;
+  // Prevent invalid requests like .../ara-bukhari/sections/all.min.json (HTTP 404)
+  if (!collection.singleSection && (!sectionId || sectionId === 'all')) {
+    return fetchAllCollectionHadiths(collection);
+  }
+
+  const key = `${collection.id}:${collection.singleSection ? 'all' : sectionId}`;
   const cached = sectionCache.get(key);
   if (cached) return cached;
 

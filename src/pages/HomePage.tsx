@@ -33,7 +33,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               رواية حفص عن عاصم · منصة تعليمية مجانية · للأطفال والكبار
             </p>
 
-            <h1 className="mt-5 pt-1 font-editorial text-4xl font-bold leading-[1.55] text-balance text-[#1E2421] sm:text-5xl dark:text-[#EDF1EE]">
+            <h1 className="mt-5 pt-2 font-editorial text-4xl font-bold leading-[1.68] text-balance text-[#1E2421] sm:text-5xl sm:leading-[1.65] dark:text-[#EDF1EE]">
               حفظٌ متقن ومراجعةٌ هادئة لكتاب الله الكريم
             </h1>
 
@@ -72,11 +72,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
             </div>
 
             {/* Secondary action row */}
-            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
               <button
                 type="button"
                 onClick={() => onNavigate('mushaf')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#7ED3B6]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#7ED3B6]"
               >
                 <BookOpen className="h-4 w-4" aria-hidden="true" />
                 <span>المصحف الشريف</span>
@@ -84,7 +84,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <button
                 type="button"
                 onClick={() => onNavigate('listen')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
               >
                 <Headphones className="h-4 w-4" aria-hidden="true" />
                 <span>استمع للقرآن</span>
@@ -92,7 +92,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <button
                 type="button"
                 onClick={() => onNavigate('tajweed')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 <span>تعلم التجويد</span>
@@ -100,16 +100,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <button
                 type="button"
                 onClick={() => onNavigate('about')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
               >
                 <span>من نحن</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('install')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap font-medium cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
               >
-                <span>مشاركة وتثبيت التطبيق</span>
+                <span>تثبيت ومشاركة</span>
               </button>
             </div>
           </div>
@@ -180,8 +180,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
               براعم الإيمان 🌙 — ركن الأطفال والناشئة
             </h2>
             <p className="mt-1.5 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-              ١٤ درس عقيدة، الوضوء والصلاة خطوة بخطوة، قصص الأنبياء الـ ٢٥، ٢٠ محطة سيرة نبوية، ١٧ درس آداب، الأذكار
-              والأدعية المأثورة، و١٠ ألعاب تعليمية مع لوحة ولي أمر محمية برمز PIN.
+              تسميع الصغار بالقرآن الموثق، الوضوء والصلاة خطوة بخطوة، والألعاب التعليمية ولوحة ولي الأمر المحمية برمز PIN.
+            </p>
+            <p className="mt-1.5 text-xs leading-6 text-[#705320] dark:text-[#DEC388]">
+              تنويه شفاف: دروس العقيدة وقصص الأنبياء ومحطات السيرة والآداب والأذكار (٩٣ مادة) قيد المراجعة البشرية المتخصصة
+              حاليًا ولا تُتاح للعامة إلا بعد الاعتماد.
             </p>
           </div>
           <button

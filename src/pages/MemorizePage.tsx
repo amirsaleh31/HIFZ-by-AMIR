@@ -27,7 +27,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { QuranAyahReference } from '../components/kids/QuranAyahReference';
 import { useAuth } from '../context/AuthContext';
 import { getMutashabihatForSurah, JUZ_STARTS, resolveMushafPageStart } from '../data/quranMutashabihat';
-import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
+import { formatAyahCount, formatDayCount, formatRevelationTypeAr } from '../lib/arabic-format';
 import { VERIFIED_RECITERS, buildEveryAyahUrl } from '../lib/audio-recitation';
 import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
 import { db } from '../lib/firebase';
@@ -542,7 +542,7 @@ export function MemorizePage({
             {currentSurah.name}
           </h1>
           <p className="mt-1 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
-            {currentSurah.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
+            {formatRevelationTypeAr(currentSurah.revelationType)} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
           </p>
         </div>
 

@@ -16,6 +16,7 @@ import {
 } from '../../lib/mushaf-meta';
 import type { MushafReadingTheme } from '../../lib/mushaf-storage';
 import type { QuranBundle } from '../../lib/quran-loader';
+import { formatAyahCount, formatRevelationTypeAr } from '../../lib/arabic-format';
 
 interface MushafTextViewerProps {
   bundle: QuranBundle;
@@ -157,8 +158,8 @@ export function MushafTextViewer({
                       {seg.surah.name}
                     </h2>
                     <p className="mt-0.5 text-[11px] opacity-80">
-                      {seg.surah.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} ·{' '}
-                      {seg.surah.numberOfAyahs} آية
+                      {formatRevelationTypeAr(seg.surah.revelationType)} ·{' '}
+                      {formatAyahCount(seg.surah.numberOfAyahs)}
                     </p>
                   </div>
                   {seg.showBismillah && seg.surah.bismillah && (

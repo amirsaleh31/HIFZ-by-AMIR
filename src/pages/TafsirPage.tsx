@@ -40,7 +40,7 @@ import {
   normalizeArabicSearch,
   type LoadedSurahTafsir,
 } from '../lib/tafsir-loader';
-import { formatAyahCount } from '../lib/arabic-format';
+import { formatAyahCount, formatRevelationTypeAr } from '../lib/arabic-format';
 import type { AppRoute } from '../types/navigation';
 
 interface TafsirFavoriteRecord {
@@ -67,6 +67,26 @@ interface TafsirPageProps {
 }
 
 const LAST_READ_KEY = 'hifz-tafsir-last-read';
+const GUEST_TAFSIR_FAV_KEY = 'hifz-guest-tafsir-favorites-v1';
+
+function readGuestTafsirFavorites(): TafsirFavoriteRecord[] {
+  try {
+    const raw = localStorage.getItem(GUEST_TAFSIR_FAV_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TafsirFavoriteRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestTafsirFavorites(items: TafsirFavoriteRecord[]): void {
+  try {
+    localStorage.setItem(GUEST_TAFSIR_FAV_KEY, JSON.stringify(items.slice(0, 50)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readLastPosition(): LastReadPosition | null {
   try {
@@ -219,10 +239,10 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
     }
   }, [surahNumber, selectedAyah, sourceSlug]);
 
-  // Load user's saved tafsir favorites from Firestore
+  // Load user's saved tafsir favorites from Firestore (or localStorage for guests)
   useEffect(() => {
     if (!user || !user.emailVerified) {
-      setFavorites([]);
+      setFavorites(readGuestTafsirFavorites());
       return;
     }
     let active = true;
@@ -311,6 +331,12 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   );
 
   const activeTafsirText = activeAyahObj ? tafsirData?.entries[activeAyahObj.number] : undefined;
+  const isTafsirMirrorOnly = useMemo(() => {
+    if (!activeAyahObj || !activeTafsirText) return false;
+    const normTafsir = normalizeArabicSearch(activeTafsirText).replace(/[«»"'()[\]{}.،؛:!؟]/g, '').trim();
+    const normAyah = normalizeArabicSearch(activeAyahObj.text).replace(/[«»"'()[\]{}.،؛:!؟]/g, '').trim();
+    return Boolean(normTafsir && normAyah && normTafsir === normAyah);
+  }, [activeAyahObj, activeTafsirText]);
   const ibnKathirForAyah = activeAyahObj ? ibnKathirData?.entries[activeAyahObj.number] : undefined;
   const mentionsAsbab = hasDocumentedAsbabMention(ibnKathirForAyah);
 
@@ -327,12 +353,35 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
 
   const handleToggleFavorite = async () => {
     if (!activeAyahObj || !currentSurah) return;
-    if (!user) {
-      setFavMsg({ type: 'err', text: 'سجّل الدخول أولًا لحفظ الآيات والتفاسير في المفضلة.' });
-      return;
-    }
-    if (!user.emailVerified) {
-      setFavMsg({ type: 'err', text: 'يرجى توثيق البريد الإلكتروني أولًا لاستخدام المفضلة.' });
+    if (!user || !user.emailVerified) {
+      setFavMsg(null);
+      if (existingFavorite) {
+        const next = favorites.filter((f) => f.id !== existingFavorite.id);
+        setFavorites(next);
+        writeGuestTafsirFavorites(next);
+        setFavMsg({ type: 'ok', text: 'تمت إزالة الآية من المفضلة المحلية.' });
+      } else {
+        const excerpt = (activeTafsirText ?? activeAyahObj.text).slice(0, 220);
+        const localRec: TafsirFavoriteRecord = {
+          id: `local_${currentSurah.number}_${activeAyahObj.number}_${activeSource.slug}`,
+          surahNumber: currentSurah.number,
+          ayahNumber: activeAyahObj.number,
+          surahName: currentSurah.name,
+          sourceSlug: activeSource.slug,
+          sourceName: activeSource.nameAr,
+          excerpt,
+          createdAtMs: Date.now(),
+        };
+        const next = [localRec, ...favorites];
+        setFavorites(next);
+        writeGuestTafsirFavorites(next);
+        setFavMsg({
+          type: 'ok',
+          text: user
+            ? 'تم الحفظ محليًا. وثّق بريدك الإلكتروني لمزامنة المفضلة عبر الأجهزة.'
+            : 'تم الحفظ محليًا على جهازك. سجّل الدخول للمزامنة عبر الأجهزة.',
+        });
+      }
       return;
     }
 
@@ -378,6 +427,12 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   };
 
   const handleRemoveFavorite = async (id: string) => {
+    if (!user || !user.emailVerified || id.startsWith('local_')) {
+      const next = favorites.filter((f) => f.id !== id);
+      setFavorites(next);
+      writeGuestTafsirFavorites(next);
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'tafsir_favorites', id));
       setFavorites((prev) => prev.filter((f) => f.id !== id));
@@ -511,7 +566,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
             <p className="mt-3 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
               {user
                 ? 'لم تحفظ أي آية أو تفسير في المفضلة بعد.'
-                : 'سجّل الدخول بحسابك لحفظ الآيات والتفاسير ومزامنتها عبر أجهزتك.'}
+                : 'لم تحفظ أي آية محليًا بعد. يمكنك الحفظ الآن على هذا الجهاز أو تسجيل الدخول للمزامنة.'}
             </p>
           ) : (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -596,7 +651,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           <div className="mt-1.5 flex gap-2">
             <div className="relative flex-1">
               <Search
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
                 aria-hidden="true"
               />
               <input
@@ -607,7 +662,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   if (e.key === 'Enter') handleJumpSearch();
                 }}
                 placeholder="ابحث عن كلمة أو موضوع أو اكتب 2:255"
-                className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent pr-9 pl-3 text-sm dark:border-[#2E3B36]"
+                className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-sm dark:border-[#2E3B36]"
               />
             </div>
             <button
@@ -682,7 +737,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
             <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE7DF] pb-3 text-xs text-[#6B746F] dark:border-[#25302C] dark:text-[#86948C]">
                 <span>
-                  {currentSurah.name} · الآية {activeAyahObj.number} · {currentSurah.revelationType} · رواية حفص عن عاصم
+                  {currentSurah.name} · الآية {activeAyahObj.number} · {formatRevelationTypeAr(currentSurah.revelationType)} · رواية حفص عن عاصم
                 </span>
                 <button
                   type="button"
@@ -818,9 +873,31 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   </button>
                 </div>
               ) : activeTafsirText ? (
-                <p className="whitespace-pre-line text-base leading-[2] text-[#2B332F] dark:text-[#DFE6E2]">
-                  {activeTafsirText}
-                </p>
+                <div className="space-y-4">
+                  <p className="whitespace-pre-line text-base leading-[2] text-[#2B332F] dark:text-[#DFE6E2]">
+                    {activeTafsirText}
+                  </p>
+                  {isTafsirMirrorOnly && (
+                    <div className="rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                      <p>
+                        يقتصر هذا المصدر ({activeSource.nameAr}) على إيراد نص الآية هنا دون شرح تفصيلي مستقل. لا تُضيف
+                        المنصة أو تولّد تفسيرًا غير وارد في المصدر؛ يمكنك الاطلاع على شرحها من مصدر آخر موثق:
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {TAFSIR_SOURCES.filter((s) => s.slug !== activeSource.slug).map((s) => (
+                          <button
+                            key={s.slug}
+                            type="button"
+                            onClick={() => setSourceSlug(s.slug)}
+                            className="rounded-lg border border-[#D4CFC3] bg-white px-3 py-1 text-[11px] font-medium text-[#1B5E4A] cursor-pointer hover:border-[#1B5E4A] dark:border-[#2E3B36] dark:bg-[#141A18] dark:text-[#7ED3B6]"
+                          >
+                            {s.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               ) : (
                 <p className="rounded-lg border border-[#E5E2DA] bg-[#F7F6F2] p-4 text-sm text-[#5A635E] dark:border-[#28332F] dark:bg-[#111614] dark:text-[#9BA8A1]">
                   التفسير غير متوفر حاليًا لهذه الآية في هذا المصدر. لا يتم اختراع أي نص بديل.

@@ -1,3 +1,4 @@
+import { formatAyahCount, formatCleanRevisionsCount } from './arabic-format';
 import type { GuestStoreState } from './guest-store';
 
 export interface DailySeriesPoint {
@@ -276,7 +277,7 @@ export function buildRealAnalyticsSummary(
           surahNumber: p.surahNumber,
           startAyah: p.startAyah,
           endAyah: p.endAyah,
-          labelAr: `متقن (${p.memorizedCount} آية)`,
+          labelAr: `متقن (${formatAyahCount(p.memorizedCount)})`,
         });
       }
     }
@@ -287,7 +288,7 @@ export function buildRealAnalyticsSummary(
           surahNumber: r.surahNumber,
           startAyah: r.startAyah,
           endAyah: r.endAyah,
-          labelAr: `${r.consecutiveClean} مراجعات نظيفة متتالية`,
+          labelAr: formatCleanRevisionsCount(r.consecutiveClean ?? 0),
         });
       }
     }

@@ -63,6 +63,7 @@ export function MiniAudioPlayer({
     volume,
     togglePlayPause,
     stepSurah,
+    stepAyah,
     seekTo,
     setMuted,
     stopAndClose,
@@ -140,9 +141,10 @@ export function MiniAudioPlayer({
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => stepSurah(-1)}
-            disabled={surahNumber <= 1}
-            aria-label="السورة السابقة"
+            onClick={() => (playbackMode === 'ayah' ? stepAyah(-1) : stepSurah(-1))}
+            disabled={playbackMode === 'ayah' ? activeAyah <= 1 : surahNumber <= 1}
+            aria-label={playbackMode === 'ayah' ? 'الآية السابقة' : 'السورة السابقة'}
+            title={playbackMode === 'ayah' ? 'الآية السابقة' : 'السورة السابقة'}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#333B37] cursor-pointer hover:bg-[#F3F2ED] disabled:opacity-40 dark:border-[#2E3B36] dark:text-[#CBD4CE] dark:hover:bg-[#222D28]"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -166,9 +168,10 @@ export function MiniAudioPlayer({
 
           <button
             type="button"
-            onClick={() => stepSurah(1)}
-            disabled={surahNumber >= 114}
-            aria-label="السورة التالية"
+            onClick={() => (playbackMode === 'ayah' ? stepAyah(1) : stepSurah(1))}
+            disabled={playbackMode === 'ayah' ? false : surahNumber >= 114}
+            aria-label={playbackMode === 'ayah' ? 'الآية التالية' : 'السورة التالية'}
+            title={playbackMode === 'ayah' ? 'الآية التالية' : 'السورة التالية'}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#333B37] cursor-pointer hover:bg-[#F3F2ED] disabled:opacity-40 dark:border-[#2E3B36] dark:text-[#CBD4CE] dark:hover:bg-[#222D28]"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />

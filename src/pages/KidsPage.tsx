@@ -466,7 +466,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
       {/* Horizontal Tab Bar */}
       <nav
         aria-label="أقسام براعم الإيمان"
-        className="mt-6 flex gap-2 overflow-x-auto pb-2 print:hidden"
+        className="mt-6 flex flex-wrap gap-2 pb-1 print:hidden"
       >
         {TABS.map((t) => {
           const active = activeTab === t.id;

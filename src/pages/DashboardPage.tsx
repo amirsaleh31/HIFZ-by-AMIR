@@ -7,7 +7,7 @@ import {
   buildShareableProgressText,
   type CloudAnalyticsInput,
 } from '../lib/analytics';
-import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
+import { formatAyahCount, formatDayCount, formatSignedAyahDelta } from '../lib/arabic-format';
 import { db } from '../lib/firebase';
 import { OperationType, handleFirestoreError, isOfflineOrUnavailableError } from '../lib/firestore-errors';
 import {
@@ -389,7 +389,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
               { label: 'نسبة إتمام المراجعة', val: analytics.reviewCompletionRatePct !== null ? `${analytics.reviewCompletionRatePct}%` : '—' },
               {
                 label: 'مقارنة آخر ٧ أيام بالسابقة',
-                val: `${analytics.periodComparison.deltaAyahs >= 0 ? '+' : ''}${analytics.periodComparison.deltaAyahs} آية`,
+                val: formatSignedAyahDelta(analytics.periodComparison.deltaAyahs),
               },
               { label: 'وقت التسميع والاستماع', val: `${totalTrackedMinutes} د` },
               { label: 'ساعات الاستماع المسجلة', val: `${listeningHours} س` },

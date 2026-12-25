@@ -28,7 +28,7 @@ import {
   type SurahRepeatMode,
 } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
-import { formatAyahCount } from '../lib/arabic-format';
+import { formatAyahCount, formatRevelationTypeAr } from '../lib/arabic-format';
 import {
   VERIFIED_RECITERS,
   buildFullSurahUrl,
@@ -561,7 +561,7 @@ export function RecitersPage({
 
           <div className="relative w-full sm:w-72">
             <Search
-              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
               aria-hidden="true"
             />
             <input
@@ -569,7 +569,7 @@ export function RecitersPage({
               value={reciterSearch}
               onChange={(e) => setReciterSearch(e.target.value)}
               placeholder="ابحث باسم القارئ أو الدولة"
-              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-white pr-9 pl-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-white ps-9 pe-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
             />
           </div>
         </div>
@@ -874,9 +874,10 @@ export function RecitersPage({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleStepSurah(-1)}
-              disabled={surahNumber <= 1}
-              aria-label="السورة السابقة"
+              onClick={() => (playbackMode === 'ayah' && isViewingPlayingReciter ? player.stepAyah(-1) : handleStepSurah(-1))}
+              disabled={playbackMode === 'ayah' && isViewingPlayingReciter ? activeAyah <= 1 : surahNumber <= 1}
+              aria-label={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية السابقة' : 'السورة السابقة'}
+              title={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية السابقة' : 'السورة السابقة'}
               className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CFC3] cursor-pointer disabled:opacity-40 hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -894,9 +895,14 @@ export function RecitersPage({
 
             <button
               type="button"
-              onClick={() => handleStepSurah(1)}
-              disabled={surahNumber >= 114}
-              aria-label="السورة التالية"
+              onClick={() => (playbackMode === 'ayah' && isViewingPlayingReciter ? player.stepAyah(1) : handleStepSurah(1))}
+              disabled={
+                playbackMode === 'ayah' && isViewingPlayingReciter
+                  ? Boolean(currentSurah && activeAyah >= currentSurah.numberOfAyahs)
+                  : surahNumber >= 114
+              }
+              aria-label={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية التالية' : 'السورة التالية'}
+              title={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية التالية' : 'السورة التالية'}
               className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CFC3] cursor-pointer disabled:opacity-40 hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -1095,7 +1101,7 @@ export function RecitersPage({
 
             <div className="relative mt-3">
               <Search
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
                 aria-hidden="true"
               />
               <input
@@ -1103,7 +1109,7 @@ export function RecitersPage({
                 value={surahSearch}
                 onChange={(e) => setSurahSearch(e.target.value)}
                 placeholder="ابحث باسم السورة أو رقمها"
-                className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent pr-9 pl-3 text-xs dark:border-[#2E3B36]"
+                className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-xs dark:border-[#2E3B36]"
               />
             </div>
 
@@ -1145,7 +1151,7 @@ export function RecitersPage({
                         {s.name}
                       </p>
                       <p className="text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
-                        {formatAyahCount(s.numberOfAyahs)} · {s.revelationType === 'Meccan' ? 'مكية' : 'مدنية'}
+                        {formatAyahCount(s.numberOfAyahs)} · {formatRevelationTypeAr(s.revelationType)}
                         {!avail && playbackMode === 'surah' && !availabilityLoading && ' · غير متوفر من المصدر'}
                         {offMeta && ` · بدون إنترنت (${formatBytesAr(offMeta.sizeBytes)})`}
                       </p>

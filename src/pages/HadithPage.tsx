@@ -35,6 +35,7 @@ import {
   fetchHadithSectionItems,
   formatGradeAr,
   getHadithCollection,
+  hasEmptyHadithRefMarker,
   type HadithItem,
   type HadithSectionMeta,
 } from '../lib/hadith-loader';
@@ -67,6 +68,46 @@ interface HadithPageProps {
 }
 
 const LAST_HADITH_KEY = 'hifz-hadith-last-read';
+const GUEST_HADITH_FAV_KEY = 'hifz-guest-hadith-favorites-v1';
+const GUEST_HADITH_PROG_KEY = 'hifz-guest-hadith-progress-v1';
+
+function readGuestHadithFavorites(): HadithFavoriteRecord[] {
+  try {
+    const raw = localStorage.getItem(GUEST_HADITH_FAV_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as HadithFavoriteRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestHadithFavorites(items: HadithFavoriteRecord[]): void {
+  try {
+    localStorage.setItem(GUEST_HADITH_FAV_KEY, JSON.stringify(items.slice(0, 100)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readGuestHadithProgress(): Record<string, HadithProgressRecord> {
+  try {
+    const raw = localStorage.getItem(GUEST_HADITH_PROG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, HadithProgressRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGuestHadithProgress(map: Record<string, HadithProgressRecord>): void {
+  try {
+    localStorage.setItem(GUEST_HADITH_PROG_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function readLastHadith(): LastHadithState | null {
   try {
@@ -96,7 +137,11 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
   const initialLast = readLastHadith();
 
   const [collectionId, setCollectionId] = useState<string>(initialLast?.collectionId ?? 'nawawi');
-  const [sections, setSections] = useState<HadithSectionMeta[]>([]);
+  const [sectionsState, setSectionsState] = useState<{ collectionId: string; list: HadithSectionMeta[] }>({
+    collectionId: '',
+    list: [],
+  });
+  const sections = sectionsState.collectionId === collectionId ? sectionsState.list : [];
   const [sectionId, setSectionId] = useState<string>(initialLast?.sectionId ?? 'all');
   const [loadingSections, setLoadingSections] = useState<boolean>(false);
 
@@ -141,12 +186,16 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                 lastNumber: list[list.length - 1]?.lastNumber ?? 0,
               },
             ];
-        setSections(enriched);
-        setSectionId((prev) => (enriched.some((s) => s.id === prev) ? prev : (enriched[0]?.id ?? 'all')));
+        setSectionsState({ collectionId: activeCollection.id, list: enriched });
+        setSectionId((prev) =>
+          enriched.some((s) => s.id === prev)
+            ? prev
+            : (enriched[0]?.id ?? (activeCollection.singleSection ? 'all' : '1')),
+        );
       })
       .catch((err) => {
         if (!active) return;
-        setSections([]);
+        setSectionsState({ collectionId: activeCollection.id, list: [] });
         setLoadError(err instanceof Error ? err.message : 'تعذر تحميل فهرس الكتب.');
       })
       .finally(() => {
@@ -157,10 +206,14 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
     };
   }, [activeCollection]);
 
-  // Load hadith items for active section
+  // Load hadith items ONLY after sections match the active collection (prevents sections/all.min.json 404 race)
   useEffect(() => {
-    if (!sections.length) return;
-    const validSection = sections.some((s) => s.id === sectionId) ? sectionId : sections[0].id;
+    if (sectionsState.collectionId !== activeCollection.id || sectionsState.list.length === 0) {
+      return;
+    }
+    const validSection = sectionsState.list.some((s) => s.id === sectionId)
+      ? sectionId
+      : sectionsState.list[0].id;
     let active = true;
     setLoadingHadiths(true);
     setLoadError(null);
@@ -186,7 +239,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
     return () => {
       active = false;
     };
-  }, [activeCollection, sectionId, sections]);
+  }, [activeCollection, sectionId, sectionsState]);
 
   // Persist last reading position
   useEffect(() => {
@@ -198,11 +251,11 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
     }
   }, [collectionId, sectionId, activeNumber]);
 
-  // Load user's favorites & progress from Firestore (client-side sort; no composite index needed)
+  // Load user's favorites & progress from Firestore (or localStorage for guests)
   useEffect(() => {
     if (!user || !user.emailVerified) {
-      setFavorites([]);
-      setProgressMap({});
+      setFavorites(readGuestHadithFavorites());
+      setProgressMap(readGuestHadithProgress());
       return;
     }
     let active = true;
@@ -308,12 +361,33 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
   const handleToggleFavorite = async () => {
     if (!activeHadith) return;
-    if (!user) {
-      setStatusMsg({ type: 'err', text: 'سجّل الدخول أولًا لحفظ الأحاديث في المفضلة.' });
-      return;
-    }
-    if (!user.emailVerified) {
-      setStatusMsg({ type: 'err', text: 'يرجى توثيق بريدك الإلكتروني أولًا لاستخدام المفضلة.' });
+    if (!user || !user.emailVerified) {
+      setStatusMsg(null);
+      if (existingFavorite) {
+        const next = favorites.filter((f) => f.id !== existingFavorite.id);
+        setFavorites(next);
+        writeGuestHadithFavorites(next);
+        setStatusMsg({ type: 'ok', text: 'تمت إزالة الحديث من المفضلة المحلية.' });
+      } else {
+        const excerpt = sanitizeHadithPlainText(activeHadith.text).slice(0, 220);
+        const localRec: HadithFavoriteRecord = {
+          id: `local_${activeCollection.id}_${activeHadith.hadithnumber}`,
+          collectionId: activeCollection.id,
+          collectionName: activeCollection.nameAr,
+          hadithNumber: activeHadith.hadithnumber,
+          excerpt,
+          createdAtMs: Date.now(),
+        };
+        const next = [localRec, ...favorites];
+        setFavorites(next);
+        writeGuestHadithFavorites(next);
+        setStatusMsg({
+          type: 'ok',
+          text: user
+            ? 'تم الحفظ محليًا. وثّق بريدك الإلكتروني لمزامنة المفضلة عبر أجهزتك.'
+            : 'تم الحفظ محليًا على جهازك. سجّل الدخول للمزامنة عبر الأجهزة.',
+        });
+      }
       return;
     }
 
@@ -356,12 +430,21 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
   const handleSetProgress = async (nextStatus: 'read' | 'memorized') => {
     if (!activeHadith) return;
-    if (!user) {
-      setStatusMsg({ type: 'err', text: 'سجّل الدخول أولًا لتسجيل قراءة أو حفظ الأحاديث.' });
-      return;
-    }
-    if (!user.emailVerified) {
-      setStatusMsg({ type: 'err', text: 'يرجى توثيق البريد الإلكتروني أولًا لتسجيل تقدمك.' });
+    if (!user || !user.emailVerified) {
+      const localId = `local_${activeCollection.id}_${activeHadith.hadithnumber}`;
+      const nextMap: Record<string, HadithProgressRecord> = {
+        ...progressMap,
+        [progressKey]: { docId: localId, status: nextStatus },
+      };
+      setProgressMap(nextMap);
+      writeGuestHadithProgress(nextMap);
+      setStatusMsg({
+        type: 'ok',
+        text:
+          nextStatus === 'memorized'
+            ? 'تم تسجيل الحديث كمحفوظ محليًا على جهازك.'
+            : 'تم تسجيل الحديث كمقروء محليًا على جهازك.',
+      });
       return;
     }
 
@@ -397,6 +480,12 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
   };
 
   const handleRemoveFavorite = async (id: string) => {
+    if (!user || !user.emailVerified || id.startsWith('local_')) {
+      const next = favorites.filter((f) => f.id !== id);
+      setFavorites(next);
+      writeGuestHadithFavorites(next);
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'hadith_favorites', id));
       setFavorites((prev) => prev.filter((f) => f.id !== id));
@@ -474,7 +563,9 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
           </div>
           {favorites.length === 0 ? (
             <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
-              {user ? 'لم تحفظ أي حديث في المفضلة بعد.' : 'سجّل الدخول بحسابك لحفظ الأحاديث ومزامنتها عبر أجهزتك.'}
+              {user
+                ? 'لم تحفظ أي حديث في المفضلة بعد.'
+                : 'لم تحفظ أي حديث محليًا بعد. يمكنك الحفظ الآن على هذا الجهاز أو تسجيل الدخول للمزامنة.'}
             </p>
           ) : (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -577,7 +668,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
           </label>
           <div className="relative mt-1.5">
             <Search
-              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
               aria-hidden="true"
             />
             <input
@@ -585,7 +676,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="مثال: 1 أو النية أو الرحمة"
-              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent pr-9 pl-3 text-sm dark:border-[#2E3B36]"
+              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-sm dark:border-[#2E3B36]"
             />
           </div>
         </div>
@@ -733,6 +824,13 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                   <p key={lineIdx}>{line}</p>
                 ))}
               </div>
+
+              {hasEmptyHadithRefMarker(activeHadith.text) && (
+                <div className="mt-4 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] px-4 py-3 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                  ملاحظة توثيقية: وردت في نص المصدر الخارجي علامة تخريج بدون رقم (مثل <code>[رقم:]</code>). حرصًا على
+                  الأمانة العلمية، يُعرض النص كما هو دون إضافة أو تخمين أي رقم حديث غير موثق.
+                </div>
+              )}
 
               {/* Source-provided Scholarly Gradings (never invented) */}
               {activeHadith.grades.length > 0 ? (

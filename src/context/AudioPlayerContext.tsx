@@ -72,6 +72,7 @@ export interface AudioPlayerContextValue {
   ) => Promise<void>;
   togglePlayPause: (fallbackReciter?: ReciterSpec, fallbackSurahNum?: number) => Promise<void>;
   stepSurah: (delta: 1 | -1) => void;
+  stepAyah: (delta: 1 | -1) => void;
   seekTo: (time: number) => void;
   setVolume: (v: number) => void;
   setMuted: (m: boolean | ((prev: boolean) => boolean)) => void;
@@ -440,6 +441,26 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     [playAyah, playFullSurah, resolveSurahName],
   );
 
+  const stepAyah = useCallback(
+    (delta: 1 | -1) => {
+      const st = stateRef.current;
+      if (!st.activeReciter) return;
+      const meta = surahListRef.current.find((s) => s.number === st.surahNumber);
+      const maxAyah = meta?.numberOfAyahs ?? Math.max(st.rangeEnd, st.activeAyah);
+      const nextAyah = Math.max(1, Math.min(maxAyah, st.activeAyah + delta));
+      if (nextAyah === st.activeAyah) return;
+      const nextStart = nextAyah < st.rangeStart ? nextAyah : st.rangeStart;
+      const nextEnd = nextAyah > st.rangeEnd ? nextAyah : st.rangeEnd;
+      ayahRepeatCounterRef.current = 1;
+      void playAyah(st.activeReciter, st.surahNumber, nextAyah, {
+        rangeStart: nextStart,
+        rangeEnd: nextEnd,
+        surahName: meta?.name,
+      });
+    },
+    [playAyah],
+  );
+
   const handleAudioEnded = useCallback(() => {
     const st = stateRef.current;
     if (!st.activeReciter) {
@@ -585,6 +606,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       playAyah,
       togglePlayPause,
       stepSurah,
+      stepAyah,
       seekTo,
       setVolume,
       setMuted,
@@ -623,6 +645,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       repeatRange,
       seekTo,
       stepSurah,
+      stepAyah,
       stopAndClose,
       stopPlaybackKeepingReciter,
       surahName,

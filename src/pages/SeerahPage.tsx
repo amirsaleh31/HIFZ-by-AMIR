@@ -48,6 +48,26 @@ interface SeerahPageProps {
 }
 
 const LAST_LESSON_KEY = 'hifz-seerah-last-lesson';
+const GUEST_SEERAH_PROG_KEY = 'hifz-guest-seerah-progress-v1';
+
+function readGuestSeerahProgress(): Record<string, SeerahProgressMapItem> {
+  try {
+    const raw = localStorage.getItem(GUEST_SEERAH_PROG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SeerahProgressMapItem>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGuestSeerahProgress(map: Record<string, SeerahProgressMapItem>): void {
+  try {
+    localStorage.setItem(GUEST_SEERAH_PROG_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getSavedLastLessonId(): string {
   try {
@@ -91,10 +111,10 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
     setStatusMsg(null);
   }, [activeLesson.id]);
 
-  // Load user's Seerah progress & bookmarks from Firestore
+  // Load user's Seerah progress & bookmarks from Firestore (or localStorage for guests)
   useEffect(() => {
     if (!user || !user.emailVerified) {
-      setProgressMap({});
+      setProgressMap(readGuestSeerahProgress());
       return;
     }
     let active = true;
@@ -158,19 +178,37 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
   );
 
   const upsertProgress = async (updates: { completed?: boolean; isFavorite?: boolean }) => {
-    if (!user) {
-      setStatusMsg({ type: 'err', text: 'سجّل الدخول أولًا لحفظ تقدمك والمفضلة ومزامنتهما عبر أجهزتك.' });
-      return;
-    }
-    if (!user.emailVerified) {
-      setStatusMsg({ type: 'err', text: 'يرجى توثيق البريد الإلكتروني أولًا قبل حفظ تقدم السيرة.' });
+    const nextCompleted = updates.completed ?? activeProgress?.completed ?? false;
+    const nextFavorite = updates.isFavorite ?? activeProgress?.isFavorite ?? false;
+
+    if (!user || !user.emailVerified) {
+      const localId = `local_${activeLesson.id}`;
+      const nextMap: Record<string, SeerahProgressMapItem> = {
+        ...progressMap,
+        [activeLesson.id]: {
+          docId: localId,
+          completed: nextCompleted,
+          isFavorite: nextFavorite,
+        },
+      };
+      setProgressMap(nextMap);
+      writeGuestSeerahProgress(nextMap);
+      setStatusMsg({
+        type: 'ok',
+        text:
+          updates.isFavorite !== undefined
+            ? nextFavorite
+              ? 'تم حفظ الدرس في المفضلة المحلية.'
+              : 'تمت إزالة الدرس من المفضلة المحلية.'
+            : nextCompleted
+              ? 'تم تسجيل الدرس كمكتمل محليًا على جهازك.'
+              : 'تم تحديث حالة قراءة الدرس محليًا.',
+      });
       return;
     }
 
     setSavingProgress(true);
     setStatusMsg(null);
-    const nextCompleted = updates.completed ?? activeProgress?.completed ?? false;
-    const nextFavorite = updates.isFavorite ?? activeProgress?.isFavorite ?? false;
     const docId = activeProgress?.docId ?? `${user.uid}_${activeLesson.id}`;
     const ref = doc(db, 'seerah_progress', docId);
 
@@ -332,7 +370,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
 
         <div className="relative w-full sm:w-72">
           <Search
-            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+            className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
             aria-hidden="true"
           />
           <input
@@ -340,7 +378,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ابحث في الأبواب أو الشخصيات أو الأماكن"
-            className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent pr-9 pl-3 text-xs dark:border-[#2E3B36]"
+            className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-xs dark:border-[#2E3B36]"
           />
         </div>
       </section>

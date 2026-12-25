@@ -5,6 +5,7 @@ import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../data/kidsProphetsAndSee
 import { JUZ_STARTS, MUTASHABIHAT_ENTRIES } from '../data/quranMutashabihat';
 import { SEERAH_LESSONS } from '../data/seerahContent';
 import type { AppRoute } from '../types/navigation';
+import { formatAyahCount, formatRevelationTypeAr } from './arabic-format';
 import { VERIFIED_RECITERS } from './audio-recitation';
 import { filterApprovedContent, type ContentReviewDecision } from './content-governance';
 import { HADITH_COLLECTIONS } from './hadith-loader';
@@ -323,7 +324,7 @@ export function searchGlobalIndex(params: {
         category: 'quran',
         categoryLabelAr: 'انتقال مباشر للآية',
         title: `${surahObj.name} — الآية ${ayahObj.number}`,
-        subtitle: `سورة رقم ${surahObj.number} · ${surahObj.numberOfAyahs} آية`,
+        subtitle: `سورة رقم ${surahObj.number} · ${formatAyahCount(surahObj.numberOfAyahs)}`,
         arabicVerseText: ayahObj.text,
         score: 1000,
         surah: surahObj.number,
@@ -377,7 +378,7 @@ export function searchGlobalIndex(params: {
           category: 'quran',
           categoryLabelAr: 'سورة قرآنية',
           title: `${surah.number}. ${surah.name}`,
-          subtitle: `${surah.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} · ${surah.numberOfAyahs} آية`,
+          subtitle: `${formatRevelationTypeAr(surah.revelationType)} · ${formatAyahCount(surah.numberOfAyahs)}`,
           score: sScore,
           surah: surah.number,
           ayah: 1,
