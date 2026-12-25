@@ -4,6 +4,8 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudUpload,
   Eye,
   EyeOff,
@@ -130,6 +132,73 @@ const IDLE_AUDIO: AudioMonitorSnapshot = {
 };
 
 const RECITE_TUTORIAL_KEY = 'hifz_recite_tutorial_seen_v1';
+
+interface NumberStepperProps {
+  id: string;
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  onChange: (nextValue: number) => void;
+  heightClass?: string;
+  textClass?: string;
+  ariaLabelAr: string;
+}
+
+function NumberStepper({
+  id,
+  value,
+  min,
+  max,
+  disabled = false,
+  onChange,
+  heightClass = 'h-10',
+  textClass = 'text-sm',
+  ariaLabelAr,
+}: NumberStepperProps) {
+  const clamp = (n: number) => Math.max(min, Math.min(max, n));
+  return (
+    <div
+      className={`mt-1.5 flex ${heightClass} w-full items-stretch overflow-hidden rounded-lg border border-[#D4CFC3] bg-white dark:border-[#2E3B36] dark:bg-[#18201D] ${
+        disabled ? 'opacity-60' : ''
+      }`}
+    >
+      <input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (!Number.isNaN(parsed)) onChange(clamp(parsed));
+        }}
+        className={`w-full min-w-0 flex-1 bg-transparent px-3 ${textClass} tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+      />
+      <div className="flex w-9 shrink-0 flex-col border-r border-[#D4CFC3] bg-[#F7F6F2] dark:border-[#2E3B36] dark:bg-[#141A18]">
+        <button
+          type="button"
+          disabled={disabled || value >= max}
+          onClick={() => onChange(clamp(value + 1))}
+          aria-label={`زيادة ${ariaLabelAr}`}
+          className="flex flex-1 items-center justify-center border-b border-[#D4CFC3] text-[#1B5E4A] transition-colors cursor-pointer hover:bg-[#EAF2EE] active:bg-[#DCEAE3] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#2E3B36] dark:text-[#7ED3B6] dark:hover:bg-[#1F2C27]"
+        >
+          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          disabled={disabled || value <= min}
+          onClick={() => onChange(clamp(value - 1))}
+          aria-label={`تقليل ${ariaLabelAr}`}
+          className="flex flex-1 items-center justify-center text-[#1B5E4A] transition-colors cursor-pointer hover:bg-[#EAF2EE] active:bg-[#DCEAE3] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#7ED3B6] dark:hover:bg-[#1F2C27]"
+        >
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface RecitePageProps {
   initialTarget?: { surah: number; ayah: number } | null;
@@ -1587,36 +1656,33 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                 </div>
                 <div>
                   <label htmlFor="recite-start-ayah" className="block text-xs font-medium text-[#5A635E]">من آية</label>
-                  <input
+                  <NumberStepper
                     id="recite-start-ayah"
                     disabled={phase === 'active' || phase === 'paused'}
-                    type="number"
                     min={1}
                     max={currentSurah.numberOfAyahs}
                     value={startAyah}
-                    onChange={(e) => {
-                      const val = Math.max(1, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || 1));
+                    ariaLabelAr="من آية"
+                    onChange={(val) => {
                       setStartAyah(val);
                       if (endAyah < val) setEndAyah(val);
                       resetSession();
                     }}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm tabular-nums disabled:opacity-60 dark:border-[#2E3B36]"
                   />
                 </div>
                 <div>
                   <label htmlFor="recite-end-ayah" className="block text-xs font-medium text-[#5A635E]">إلى آية</label>
-                  <input
+                  <NumberStepper
                     id="recite-end-ayah"
                     disabled={phase === 'active' || phase === 'paused'}
-                    type="number"
                     min={startAyah}
                     max={currentSurah.numberOfAyahs}
                     value={endAyah}
-                    onChange={(e) => {
-                      setEndAyah(Math.max(startAyah, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || startAyah)));
+                    ariaLabelAr="إلى آية"
+                    onChange={(val) => {
+                      setEndAyah(val);
                       resetSession();
                     }}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm tabular-nums disabled:opacity-60 dark:border-[#2E3B36]"
                   />
                 </div>
               </div>
@@ -1646,17 +1712,16 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     <label htmlFor="opt-correct-after" className="block text-xs font-medium text-[#5A635E]">
                       التصحيح بعد خطأ رقم (1–5)
                     </label>
-                    <input
+                    <NumberStepper
                       id="opt-correct-after"
-                      type="number"
                       min={1}
                       max={5}
+                      heightClass="h-9"
+                      textClass="text-xs"
                       disabled={correctionTriggerMode !== 'after_n'}
                       value={correctAfterAttempt}
-                      onChange={(e) =>
-                        setCorrectAfterAttempt(Math.max(1, Math.min(5, Number(e.target.value) || 2)))
-                      }
-                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums disabled:opacity-50 dark:border-[#2E3B36]"
+                      ariaLabelAr="عدد الأخطاء قبل التصحيح"
+                      onChange={(val) => setCorrectAfterAttempt(val)}
                     />
                   </div>
                   <div>
@@ -1681,16 +1746,15 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     <label htmlFor="opt-silence-wait" className="block text-xs font-medium text-[#5A635E]">
                       مدة الانتظار قبل التلقين (ثوانٍ)
                     </label>
-                    <input
+                    <NumberStepper
                       id="opt-silence-wait"
-                      type="number"
                       min={2}
                       max={20}
+                      heightClass="h-9"
+                      textClass="text-xs"
                       value={silenceWaitSec}
-                      onChange={(e) =>
-                        setSilenceWaitSec(Math.max(2, Math.min(20, Number(e.target.value) || 5)))
-                      }
-                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
+                      ariaLabelAr="مدة الانتظار قبل التلقين"
+                      onChange={(val) => setSilenceWaitSec(val)}
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1769,19 +1833,20 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                   </div>
                   <div>
                     <label htmlFor="opt-hint-after" className="block text-xs font-medium text-[#5A635E]">إعطاء تلميح بصري بعد خطأ رقم</label>
-                    <input
+                    <NumberStepper
                       id="opt-hint-after"
-                      type="number"
                       min={1}
                       max={5}
+                      heightClass="h-9"
+                      textClass="text-xs"
                       value={escalation.hintAfterAttempts}
-                      onChange={(e) =>
+                      ariaLabelAr="عدد الأخطاء قبل التلميح البصري"
+                      onChange={(val) =>
                         setEscalation((p) => ({
                           ...p,
-                          hintAfterAttempts: Math.max(1, Math.min(5, Number(e.target.value) || 2)),
+                          hintAfterAttempts: val,
                         }))
                       }
-                      className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-2.5 text-xs tabular-nums dark:border-[#2E3B36]"
                     />
                   </div>
                   <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
