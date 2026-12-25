@@ -6,6 +6,7 @@ export type NarrationStatus = 'authentic' | 'hasan' | 'disputed_details' | 'qura
 
 export type KidsTab =
   | 'overview'
+  | 'recite'
   | 'aqidah'
   | 'worship'
   | 'prophets'

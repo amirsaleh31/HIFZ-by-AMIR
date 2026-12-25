@@ -123,6 +123,10 @@ const IDLE_AUDIO: AudioMonitorSnapshot = {
   isClipping: false,
   quality: 'good',
   silenceSeconds: 0,
+  pauseKind: 'none',
+  breathingPauseCount: 0,
+  longPauseCount: 0,
+  micConnected: true,
 };
 
 const RECITE_TUTORIAL_KEY = 'hifz_recite_tutorial_seen_v1';
@@ -165,6 +169,8 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const [revealPromptInTest, setRevealPromptInTest] = useState<boolean>(false);
   const [eyesClosedExam, setEyesClosedExam] = useState<boolean>(false);
   const [advancedAccuracy, setAdvancedAccuracy] = useState<boolean>(false);
+  const [vadSensitivity, setVadSensitivity] = useState<number>(1.0);
+  const [breathingPauseMaxSec, setBreathingPauseMaxSec] = useState<number>(2.2);
   const [lastSessionDurationSec, setLastSessionDurationSec] = useState<number>(0);
 
   // Existing progressive-hint & privacy settings preserved
@@ -223,6 +229,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const speechSupportedRef = useRef<boolean>(true);
 
   const streamRef = useRef<MediaStream | null>(null);
+  const clipAudioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const monitorRef = useRef<LiveAudioMonitor>(new LiveAudioMonitor());
   const segmentPlayerRef = useRef<AudioSegmentPlayer>(new AudioSegmentPlayer());
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -473,8 +480,18 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       player.stop();
       setPlayingHelpAudio(false);
     });
+    const unregisterClipAudio = registerAudioStopHandler('recite_clip', () => {
+      for (const el of clipAudioElsRef.current.values()) {
+        try {
+          el.pause();
+        } catch {
+          // ignore
+        }
+      }
+    });
     return () => {
       unregisterAudio();
+      unregisterClipAudio();
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       teardownStreams();
@@ -939,9 +956,21 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       });
       streamRef.current = stream;
 
-      monitorRef.current.start(stream, (snap) => {
-        setAudioSnap(snap);
-      });
+      monitorRef.current.start(
+        stream,
+        (snap) => {
+          setAudioSnap(snap);
+        },
+        {
+          sensitivity: vadSensitivity,
+          breathingPauseMaxSec,
+          longPauseSec: Math.max(breathingPauseMaxSec + 1.0, silenceWaitSec),
+          onMicDisconnected: () => {
+            setRecError('انقطع الاتصال بالميكروفون فجأة. تم إيقاف الجلسة مؤقتًا؛ يمكنك إعادة التوصيل والمتابعة.');
+            pauseSession();
+          },
+        },
+      );
 
       // Optional local-only recording (OFF by default, never uploaded)
       if (saveAudioLocally && typeof MediaRecorder !== 'undefined') {
@@ -1147,6 +1176,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     }
 
     try {
+      const pauseCounts = monitorRef.current.getPauseCounts();
       const res = await syncSmartRecitationSession({
         uid: user.uid,
         surahNumber,
@@ -1156,6 +1186,9 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         tokens,
         state: engine,
         storedLocallyOnly: true,
+        durationSec,
+        breathingPauseCount: pauseCounts.breathingPauseCount,
+        longPauseCount: pauseCounts.longPauseCount,
       });
       setSaveFeedback({
         type: 'ok',
@@ -1789,6 +1822,49 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                       </span>
                     </label>
                   </div>
+                  <div className="sm:col-span-2 grid gap-4 pt-1 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="opt-vad-sensitivity" className="block text-xs font-medium text-[#5A635E]">
+                        حساسية رصد الصوت (VAD): <span className="tabular-nums">{vadSensitivity.toFixed(1)}×</span>
+                      </label>
+                      <input
+                        id="opt-vad-sensitivity"
+                        type="range"
+                        min={0.6}
+                        max={1.6}
+                        step={0.1}
+                        value={vadSensitivity}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setVadSensitivity(v);
+                          monitorRef.current.updateOptions({ sensitivity: v });
+                        }}
+                        className="mt-2 w-full accent-[#1B5E4A]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="opt-breathing-max" className="block text-xs font-medium text-[#5A635E]">
+                        حد توقف التنفّس الطبيعي: <span className="tabular-nums">{breathingPauseMaxSec.toFixed(1)} ث</span>
+                      </label>
+                      <input
+                        id="opt-breathing-max"
+                        type="range"
+                        min={1.5}
+                        max={4.0}
+                        step={0.1}
+                        value={breathingPauseMaxSec}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setBreathingPauseMaxSec(v);
+                          monitorRef.current.updateOptions({
+                            breathingPauseMaxSec: v,
+                            longPauseSec: Math.max(v + 1.0, silenceWaitSec),
+                          });
+                        }}
+                        className="mt-2 w-full accent-[#9C7A3C]"
+                      />
+                    </div>
+                  </div>
                   <p className="sm:col-span-2 lg:col-span-4 text-[11px] leading-5 text-[#6B746F] dark:text-[#8A9890]">
                     ملاحظة حول التعرف الصوتي دون إنترنت: يستخدم المتصفح خدمة Web Speech API المجانية عبر الإنترنت؛ لا نقوم بتحميل نماذج WASM ثقيلة غير موثَّقة لضمان خفة التطبيق ومصداقيته.
                   </p>
@@ -1908,6 +1984,12 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                   )}
                   <span>{SHEIKH_STATE_LABELS_AR[sheikhState]}</span>
                 </span>
+
+                {phase === 'active' && audioSnap.pauseKind !== 'none' && (
+                  <span className="rounded-full border border-[#DFD5C3] bg-[#FAF6EE] px-2.5 py-0.5 text-[11px] font-medium text-[#7D602B] dark:border-[#4A3F2B] dark:bg-[#231E15] dark:text-[#E5C98A]">
+                    {audioSnap.pauseKind === 'breathing' ? 'توقف تنفّس طبيعي' : 'توقف طويل'}
+                  </span>
+                )}
 
                 <div className="h-2 w-16 overflow-hidden rounded-full bg-[#ECEAE3] dark:bg-[#222D28]" aria-label="مستوى الصوت">
                   <div
@@ -2252,7 +2334,27 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <audio controls src={clip.url} className="h-9 max-w-[240px]" />
+                      <audio
+                        ref={(el) => {
+                          if (el) clipAudioElsRef.current.set(clip.id, el);
+                          else clipAudioElsRef.current.delete(clip.id);
+                        }}
+                        controls
+                        src={clip.url}
+                        onPlay={() => {
+                          claimActiveAudio('recite_clip');
+                          for (const [id, el] of clipAudioElsRef.current.entries()) {
+                            if (id !== clip.id) {
+                              try {
+                                el.pause();
+                              } catch {
+                                // ignore
+                              }
+                            }
+                          }
+                        }}
+                        className="h-9 max-w-[240px]"
+                      />
                       <button
                         type="button"
                         onClick={() => void handleDeleteClip(clip.id)}

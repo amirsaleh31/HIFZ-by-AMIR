@@ -8,6 +8,9 @@ import { Header } from './components/layout/Header';
 import { MiniAudioPlayer, shouldShowMiniPlayer } from './components/layout/MiniAudioPlayer';
 import { AudioPlayerProvider, useAudioPlayer } from './context/AudioPlayerContext';
 import { AuthProvider } from './context/AuthContext';
+import { mushafCacheManager } from './lib/mushaf-cache-manager';
+import { loadVerifiedMushafMeta } from './lib/mushaf-meta';
+import { loadLocalMushafProgress } from './lib/mushaf-storage';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
 import { AssistantPage } from './pages/AssistantPage';
@@ -122,6 +125,35 @@ function HifzShell() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Polite background resume for Mushaf offline pages ONLY for returning Mushaf visitors
+  useEffect(() => {
+    let cancelled = false;
+    let visited = false;
+    try {
+      visited = window.localStorage.getItem('hifz-mushaf-visited-v1') === '1';
+    } catch {
+      return;
+    }
+    if (!visited || !mushafCacheManager.getSnapshot().autoCacheEnabled) return;
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      void loadVerifiedMushafMeta()
+        .then((mState) => {
+          if (cancelled) return;
+          const lastPage = loadLocalMushafProgress().lastPage;
+          void mushafCacheManager.attach(mState.pagesManifest, lastPage);
+        })
+        .catch(() => {
+          // Silently skip if offline/unreachable at boot
+        });
+    }, 3500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   const navigate = (next: AppRoute) => {

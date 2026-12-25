@@ -357,6 +357,15 @@ export function MushafDownloadModal({
             <p className="mt-1 text-[11px] text-[#6B746F] dark:text-[#8A9890]">
               ملاحظة تخزين: قد يحذف المتصفح الصور المؤقتة تلقائيًا إذا امتلأت ذاكرة الجهاز؛ عندها يبقى المصحف النصّي والعلامات المرجعية وتقدّم الحفظ محفوظًا بالكامل، ويمكنك إعادة تجهيز الصفحات من هنا في أي وقت.
             </p>
+            <p className="mt-1 text-[11px] text-[#6B746F] dark:text-[#8A9890]">
+              المصدر والترخيص: تُجلب الصور عبر مستودع{' '}
+              <code className="font-mono text-[10px]">islamic-data-json</code> (غلاف MIT) مع تحقق Git Blob SHA-1 لكل صفحة؛ وتعود حقوق طبعة المصحف الشريف الأصلية لمجمع الملك فهد لطباعة المصحف الشريف.
+            </p>
+            {job?.completedPages && job.completedPages.length >= 604 && usage.pageCount < 604 && (
+              <p className="mt-2 rounded-lg border border-[#B45309]/40 bg-[#FEF6EE] px-3 py-2 text-[11px] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]">
+                تنبيه: يبدو أن المتصفح أزال بعض الصفحات المخزّنة مسبقًا لتوفير المساحة (المتوفر حاليًا {usage.pageCount} من 604). يمكنك استكمال الصفحات الناقصة بأمان من الزر بالأسفل.
+              </p>
+            )}
           </div>
 
           {/* Smart Background Pre-Caching Toggle */}

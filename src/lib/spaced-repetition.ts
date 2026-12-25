@@ -32,6 +32,72 @@ export const MEMORY_STRENGTH_LABELS_AR: Record<MemoryStrength, string> = {
 const ADAPTIVE_INTERVAL_LADDER = [1, 2, 7, 14, 30];
 
 /**
+ * The 7 explicit recitation outcome classifications tracked separately
+ * so breathing pauses and ASR uncertainty are never conflated with confirmed mistakes.
+ */
+export type RecitationOutcomeClass =
+  | 'confirmed_mistake'
+  | 'mistake_after_hint'
+  | 'repeated_mistake'
+  | 'long_pause'
+  | 'breathing_pause'
+  | 'asr_uncertainty'
+  | 'independent_success';
+
+export const OUTCOME_CLASS_LABELS_AR: Record<RecitationOutcomeClass, string> = {
+  confirmed_mistake: 'خطأ مؤكد',
+  mistake_after_hint: 'خطأ بعد تلميح',
+  repeated_mistake: 'خطأ متكرر',
+  long_pause: 'توقف طويل',
+  breathing_pause: 'توقف تنفّس طبيعي',
+  asr_uncertainty: 'عدم يقين التعرّف الصوتي',
+  independent_success: 'نجاح مستقل',
+};
+
+export type OutcomeCounts = Record<RecitationOutcomeClass, number>;
+
+export function summarizeSessionOutcomes(params: {
+  matchedCount: number;
+  errors: Array<{ ayahNumber: number; wordIndex: number; attemptNumber?: number }>;
+  promptedWords: Array<{ ayahNumber: number; wordIndex: number }>;
+  uncertainCount: number;
+  breathingPauseCount?: number;
+  longPauseCount?: number;
+}): OutcomeCounts {
+  const promptedKeys = new Set(params.promptedWords.map((p) => `${p.ayahNumber}:${p.wordIndex}`));
+  const seenErrorCounts = new Map<string, number>();
+
+  let confirmedMistake = 0;
+  let mistakeAfterHint = 0;
+  let repeatedMistake = 0;
+
+  for (const e of params.errors) {
+    const key = `${e.ayahNumber}:${e.wordIndex}`;
+    const nextCount = (seenErrorCounts.get(key) ?? 0) + 1;
+    seenErrorCounts.set(key, nextCount);
+    if (nextCount > 1 || (e.attemptNumber ?? 1) > 1) {
+      repeatedMistake += 1;
+    } else if (promptedKeys.has(key)) {
+      mistakeAfterHint += 1;
+    } else {
+      confirmedMistake += 1;
+    }
+  }
+
+  const independentSuccess = Math.max(0, params.matchedCount - promptedKeys.size);
+
+  return {
+    confirmed_mistake: confirmedMistake,
+    mistake_after_hint: mistakeAfterHint,
+    repeated_mistake: repeatedMistake,
+    long_pause: Math.max(0, Math.round(params.longPauseCount ?? 0)),
+    breathing_pause: Math.max(0, Math.round(params.breathingPauseCount ?? 0)),
+    asr_uncertainty: Math.max(0, Math.round(params.uncertainCount)),
+    independent_success: independentSuccess,
+  };
+}
+
+/**
  * Classifies memory strength strictly.
  * Mastery is NEVER granted after a single clean attempt; requires >= 3 consecutive clean reviews.
  */

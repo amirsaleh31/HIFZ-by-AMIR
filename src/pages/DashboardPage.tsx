@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   buildRealAnalyticsSummary,
   buildShareableProgressText,
+  type CloudAnalyticsInput,
 } from '../lib/analytics';
 import { formatAyahCount, formatDayCount } from '../lib/arabic-format';
 import { db } from '../lib/firebase';
@@ -35,6 +36,7 @@ type ChartWindow = 'weekly' | 'monthly';
 export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) => void }) {
   const { user, profile, authReady, isAdmin } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [cloudInput, setCloudInput] = useState<CloudAnalyticsInput | undefined>(undefined);
   const [guestStore, setGuestStore] = useState<GuestStoreState>(() => loadGuestStore());
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -50,6 +52,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
     setGuestStore(local);
 
     if (!user) {
+      setCloudInput(undefined);
       const memSum = local.sessions.reduce((acc, s) => acc + s.memorizedCount, 0);
       const surahSet = new Set(local.sessions.filter((s) => s.status === 'memorized').map((s) => s.surahNumber));
       const nowIso = new Date().toISOString();
@@ -76,12 +79,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
     }
 
     try {
-      const [progSnap, revSnap, recSnap, quizSnap, achSnap] = await Promise.all([
+      const [progSnap, revSnap, recSnap, quizSnap, achSnap, wordsSnap] = await Promise.all([
         getDocs(query(collection(db, 'memorization_progress'), where('ownerId', '==', user.uid), limit(50))),
         getDocs(query(collection(db, 'revision_records'), where('ownerId', '==', user.uid), limit(50))),
         getDocs(query(collection(db, 'recitation_sessions'), where('ownerId', '==', user.uid), limit(25))),
         getDocs(query(collection(db, 'quiz_attempts'), where('ownerId', '==', user.uid), limit(25))),
         getDocs(query(collection(db, 'achievements'), where('ownerId', '==', user.uid), limit(25))),
+        getDocs(query(collection(db, 'difficult_words'), where('ownerId', '==', user.uid), limit(100))),
       ]);
       const memSum = progSnap.docs.reduce((acc, d) => acc + Number(d.data().memorizedCount || 0), 0);
       const surahSet = new Set(
@@ -103,6 +107,58 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
           endAyah: Number(x.endAyah),
           status: String(x.status),
         };
+      });
+      setCloudInput({
+        progressDocs: progSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            surahNumber: Number(x.surahNumber),
+            startAyah: Number(x.startAyah),
+            endAyah: Number(x.endAyah),
+            status: String(x.status || ''),
+            memorizedCount: Number(x.memorizedCount || 0),
+            mistakeCount: Number(x.mistakeCount || 0),
+            masteryLevel: Number(x.masteryLevel || 0),
+          };
+        }),
+        revisionDocs: revSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            surahNumber: Number(x.surahNumber),
+            startAyah: Number(x.startAyah),
+            endAyah: Number(x.endAyah),
+            dueDateIso: String(x.dueDateIso || ''),
+            needsHardReview: Boolean(x.needsHardReview),
+            qualityScore: Number(x.qualityScore || 0),
+          };
+        }),
+        recitationDocs: recSnap.docs.map((d) => {
+          const x = d.data();
+          const created = x.createdAt && typeof x.createdAt.toDate === 'function'
+            ? x.createdAt.toDate().toISOString()
+            : '';
+          return {
+            id: d.id,
+            surahNumber: Number(x.surahNumber),
+            startAyah: Number(x.startAyah),
+            endAyah: Number(x.endAyah),
+            matchRatio: Number(x.matchRatio || 0),
+            wordsToReviewCount: Number(x.wordsToReviewCount || 0),
+            createdAtIso: created,
+          };
+        }),
+        difficultWordDocs: wordsSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            wordText: String(x.wordText || ''),
+            surahNumber: Number(x.surahNumber),
+            ayahNumber: Number(x.ayahNumber),
+            errorCount: Number(x.errorCount || 1),
+            resolved: Boolean(x.resolved),
+          };
+        }),
       });
       setStats({
         totalSessions: progSnap.size,
@@ -159,7 +215,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
     }
   };
 
-  const analytics = useMemo(() => buildRealAnalyticsSummary(guestStore), [guestStore]);
+  const analytics = useMemo(
+    () => buildRealAnalyticsSummary(guestStore, new Date(), cloudInput),
+    [guestStore, cloudInput],
+  );
 
   if (!authReady) return null;
 
@@ -326,6 +385,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
               { label: 'المراجعات المطلوبة الآن', val: String(stats.dueRevisions) },
               { label: 'أيام الاستمرار', val: formatDayCount(streakDays) },
               { label: 'متوسط دقة التسميع', val: analytics.avgAccuracyPct !== null ? `${analytics.avgAccuracyPct}%` : '—' },
+              { label: 'إجمالي الأخطاء المؤكدة', val: String(analytics.totalConfirmedMistakes) },
+              { label: 'نسبة إتمام المراجعة', val: analytics.reviewCompletionRatePct !== null ? `${analytics.reviewCompletionRatePct}%` : '—' },
+              {
+                label: 'مقارنة آخر ٧ أيام بالسابقة',
+                val: `${analytics.periodComparison.deltaAyahs >= 0 ? '+' : ''}${analytics.periodComparison.deltaAyahs} آية`,
+              },
               { label: 'وقت التسميع والاستماع', val: `${totalTrackedMinutes} د` },
               { label: 'ساعات الاستماع المسجلة', val: `${listeningHours} س` },
               { label: 'الهدف اليومي', val: formatAyahCount(profile?.dailyAyahGoal ?? guestStore.plan.dailyAyahGoal) },
@@ -561,6 +626,76 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
                           {new Date(s.createdAtIso).toLocaleDateString('ar-EG')}
                         </span>
                       )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          {/* Dedicated "آيات تحتاج مراجعة" + Weakest Surahs + Most Improved */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+              <h2 className="text-base font-semibold">آيات تحتاج مراجعة</h2>
+              {analytics.ayahsNeedingReview.length === 0 ? (
+                <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  لا توجد آيات متأخرة أو حرجة حاليًا. واصل المراجعة بهدوء!
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-[#E5E2DA] text-xs dark:divide-[#28332F]">
+                  {analytics.ayahsNeedingReview.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-2 py-2.5">
+                      <span className="font-medium tabular-nums">
+                        سورة {item.surahNumber} · {item.startAyah}–{item.endAyah}
+                      </span>
+                      <span className="text-[#9C7A3C] dark:text-[#E5C98A]">{item.reasonAr}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('review')}
+                className="mt-4 inline-flex min-h-[34px] items-center rounded-lg border border-[#1B5E4A] px-3 text-xs font-medium text-[#1B5E4A] cursor-pointer print:hidden dark:border-[#4DA88A] dark:text-[#7ED3B6]"
+              >
+                فتح خطة المراجعة
+              </button>
+            </section>
+
+            <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+              <h2 className="text-base font-semibold">السور الأكثر حاجةً للتثبيت</h2>
+              {analytics.weakestSurahs.length === 0 ? (
+                <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  لم تُسجّل نقاط ضعف متكررة في السور حتى الآن.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-[#E5E2DA] text-xs dark:divide-[#28332F]">
+                  {analytics.weakestSurahs.map((s) => (
+                    <li key={s.surahNumber} className="flex items-center justify-between gap-2 py-2.5 tabular-nums">
+                      <span className="font-medium">سورة رقم {s.surahNumber}</span>
+                      <span className="text-red-700 dark:text-red-300">
+                        {s.unresolvedErrors} خطأ · {s.hardReviewCount} مراجعة صعبة
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+              <h2 className="text-base font-semibold">النطاقات الأكثر تحسّنًا وإتقانًا</h2>
+              {analytics.mostImprovedRanges.length === 0 ? (
+                <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  ستظهر هنا النطاقات التي تحقّق مراجعات نظيفة متتالية.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-[#E5E2DA] text-xs dark:divide-[#28332F]">
+                  {analytics.mostImprovedRanges.map((r, i) => (
+                    <li key={`${r.surahNumber}-${r.startAyah}-${i}`} className="flex items-center justify-between gap-2 py-2.5">
+                      <span className="font-medium tabular-nums">
+                        سورة {r.surahNumber} · {r.startAyah}–{r.endAyah}
+                      </span>
+                      <span className="text-[#1B5E4A] dark:text-[#7ED3B6]">{r.labelAr}</span>
                     </li>
                   ))}
                 </ul>

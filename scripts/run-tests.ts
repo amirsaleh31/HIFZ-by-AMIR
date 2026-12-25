@@ -32,9 +32,12 @@ import {
   classifyMemoryStrength,
   computeAdaptiveRevision,
   computeNextRevision,
+  OUTCOME_CLASS_LABELS_AR,
+  summarizeSessionOutcomes,
 } from '../src/lib/spaced-repetition';
 import { buildRealAnalyticsSummary, buildShareableProgressText } from '../src/lib/analytics';
 import { claimActiveAudio, registerAudioStopHandler } from '../src/lib/audio-coordinator';
+import { classifyPauseDuration } from '../src/lib/audio-monitor';
 import { FULL_TAJWEED_LESSONS } from '../src/data/tajweedContent';
 import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
 import {
@@ -1200,7 +1203,76 @@ async function runMushafTests() {
   unregM();
   unregR();
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, Analytics, and Audio Coordinator tests passed.');
+  // 20. Master Audit Upgrades: 7-class outcomes, breathing vs long pause, cloud+guest analytics, extended audio coordinator
+  assert.equal(Object.keys(OUTCOME_CLASS_LABELS_AR).length, 7, 'Must define all 7 explicit recitation outcome classes');
+  const outcomes = summarizeSessionOutcomes({
+    matchedCount: 10,
+    errors: [
+      { ayahNumber: 1, wordIndex: 2, attemptNumber: 1 },
+      { ayahNumber: 1, wordIndex: 2, attemptNumber: 2 },
+      { ayahNumber: 1, wordIndex: 3, attemptNumber: 1 },
+      { ayahNumber: 1, wordIndex: 4, attemptNumber: 1 },
+    ],
+    promptedWords: [{ ayahNumber: 1, wordIndex: 3 }],
+    uncertainCount: 2,
+    breathingPauseCount: 3,
+    longPauseCount: 1,
+  });
+  assert.equal(outcomes.confirmed_mistake, 2);
+  assert.equal(outcomes.mistake_after_hint, 1);
+  assert.equal(outcomes.repeated_mistake, 1);
+  assert.equal(outcomes.breathing_pause, 3);
+  assert.equal(outcomes.long_pause, 1);
+  assert.equal(outcomes.asr_uncertainty, 2);
+  assert.equal(outcomes.independent_success, 9);
+
+  assert.equal(classifyPauseDuration(0.3, 2.2, 4.0), 'none');
+  assert.equal(classifyPauseDuration(1.4, 2.2, 4.0), 'breathing');
+  assert.equal(classifyPauseDuration(4.5, 2.2, 4.0), 'long');
+
+  // Cloud + guest analytics summary
+  const emptyExtended = buildRealAnalyticsSummary(createInitialGuestStore(), fixedNow);
+  assert.equal(emptyExtended.reviewCompletionRatePct, null);
+  assert.equal(emptyExtended.totalConfirmedMistakes, 0);
+  assert.equal(emptyExtended.periodComparison.deltaAyahs, 0);
+
+  const cloudMerged = buildRealAnalyticsSummary(populatedGuest, fixedNow, {
+    progressDocs: [
+      { surahNumber: 1, startAyah: 1, endAyah: 7, status: 'memorized', memorizedCount: 7, mistakeCount: 0, masteryLevel: 5 },
+    ],
+    revisionDocs: [
+      { id: 'r1', surahNumber: 2, startAyah: 1, endAyah: 5, dueDateIso: '2026-12-20T00:00:00.000Z', needsHardReview: true, qualityScore: 1 },
+      { id: 'r2', surahNumber: 1, startAyah: 1, endAyah: 7, dueDateIso: '2027-01-10T00:00:00.000Z', needsHardReview: false, qualityScore: 5 },
+    ],
+    recitationDocs: [
+      { id: 'rc1', surahNumber: 1, startAyah: 1, endAyah: 7, matchRatio: 0.95, wordsToReviewCount: 0, createdAtIso: '2026-12-25T10:00:00.000Z' },
+    ],
+    difficultWordDocs: [
+      { id: 'dw1', wordText: 'الْحَمْدُ', surahNumber: 2, ayahNumber: 2, errorCount: 3, resolved: false },
+    ],
+  });
+  assert.equal(cloudMerged.avgAccuracyPct, 95);
+  assert.equal(cloudMerged.totalConfirmedMistakes, 3);
+  assert.equal(cloudMerged.reviewCompletionRatePct, 50);
+  assert.equal(cloudMerged.weakestSurahs[0].surahNumber, 2);
+  assert.equal(cloudMerged.mostImprovedRanges.length, 1);
+  assert.equal(cloudMerged.ayahsNeedingReview.length, 1);
+
+  // Extended audio coordinator ('recite_clip' and 'kids_recite')
+  let clipStopped = 0;
+  let kidsStopped = 0;
+  const unregClip = registerAudioStopHandler('recite_clip', () => { clipStopped += 1; });
+  const unregKids = registerAudioStopHandler('kids_recite', () => { kidsStopped += 1; });
+  claimActiveAudio('kids_recite');
+  assert.equal(clipStopped, 1);
+  assert.equal(kidsStopped, 0);
+  claimActiveAudio('recite_clip');
+  assert.equal(clipStopped, 1);
+  assert.equal(kidsStopped, 1);
+  unregClip();
+  unregKids();
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, and Audio Coordinator tests passed.');
 }
 
 void runMushafTests().catch((err) => {

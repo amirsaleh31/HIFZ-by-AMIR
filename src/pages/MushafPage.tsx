@@ -165,6 +165,11 @@ export function MushafPage({
           setSelectedAyah({ surah: initialTarget.surah, ayah: initialTarget.ayah });
           setShowResumeBanner(false);
         }
+        try {
+          window.localStorage.setItem('hifz-mushaf-visited-v1', '1');
+        } catch {
+          // ignore storage errors
+        }
         void mushafCacheManager.attach(mState.pagesManifest, startPage);
       })
       .catch((err) => {

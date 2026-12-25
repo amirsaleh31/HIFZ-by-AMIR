@@ -4,7 +4,7 @@
  * never play overlapping audio at the same time.
  */
 
-export type AudioSourceId = 'global' | 'memorize' | 'recite';
+export type AudioSourceId = 'global' | 'memorize' | 'recite' | 'recite_clip' | 'kids_recite';
 
 const stopListeners = new Map<AudioSourceId, () => void>();
 

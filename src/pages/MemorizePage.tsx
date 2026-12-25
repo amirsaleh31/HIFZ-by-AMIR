@@ -39,7 +39,7 @@ import {
   verifySurahIntegrity,
   type VerifiedQuranState,
 } from '../lib/quran-loader';
-import { computeNextRevision } from '../lib/spaced-repetition';
+import { computeAdaptiveRevision } from '../lib/spaced-repetition';
 import { fetchSurahTafsir } from '../lib/tafsir-loader';
 import type { AppRoute } from '../types/navigation';
 
@@ -340,7 +340,18 @@ export function MemorizePage({
     setSaveMsg(null);
     const rangeCount = selectedAyahs.length;
     const status = mastery >= 4 ? 'memorized' : mastery >= 2 ? 'learning' : 'needs_review';
-    const sm2 = computeNextRevision(0, 2.5, mastery);
+    const sm2 = computeAdaptiveRevision({
+      currentIntervalDays: 0,
+      currentEase: 2.5,
+      qualityScore: mastery,
+      metrics: {
+        successCount: 0,
+        mistakeCount: 0,
+        promptCount: 0,
+        consecutiveClean: 0,
+        flaggedForExtraReview: mastery < 3,
+      },
+    });
 
     // Guest Mode (or unverified email): save cleanly to localStorage so user never loses progress
     if (!user || !user.emailVerified) {
@@ -363,6 +374,11 @@ export function MemorizePage({
           qualityScore: mastery,
           dueDateIso: sm2.dueDateIso,
           needsHardReview: sm2.needsHardReview,
+          successCount: sm2.successCount,
+          mistakeCount: sm2.mistakeCount,
+          promptCount: sm2.promptCount,
+          consecutiveClean: sm2.consecutiveClean,
+          flaggedForExtraReview: sm2.flaggedForExtraReview,
         },
       );
       setSaveMsg({

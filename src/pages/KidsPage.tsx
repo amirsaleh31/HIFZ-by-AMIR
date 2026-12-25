@@ -8,6 +8,7 @@ import {
   Gamepad2,
   Heart,
   Home,
+  Mic,
   Printer,
   ScrollText,
   Shield,
@@ -19,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { KidsAdhkarView } from '../components/kids/KidsAdhkarView';
 import { KidsGamesView } from '../components/kids/KidsGamesView';
 import { KidsParentDashboard } from '../components/kids/KidsParentDashboard';
+import { KidsReciteView } from '../components/kids/KidsReciteView';
 import { KidsWorshipView } from '../components/kids/KidsWorshipView';
 import { QuranAyahReference } from '../components/kids/QuranAyahReference';
 import { useAuth } from '../context/AuthContext';
@@ -59,6 +61,7 @@ import type { AppRoute } from '../types/navigation';
 
 const TABS: Array<{ id: KidsTab; label: string }> = [
   { id: 'overview', label: 'الرئيسية' },
+  { id: 'recite', label: 'تسميع الصغار' },
   { id: 'aqidah', label: 'العقيدة (١٤)' },
   { id: 'worship', label: 'الوضوء والصلاة' },
   { id: 'prophets', label: 'الأنبياء (٢٥)' },
@@ -490,6 +493,12 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[
+                {
+                  tab: 'recite' as KidsTab,
+                  icon: Mic,
+                  title: 'تسميع الصغار الهادئ',
+                  desc: 'سور قصيرة مناسبة للعمر بخط كبير وتشجيع لطيف مع تلاوة الشيخ العفاسي.',
+                },
                 {
                   tab: 'aqidah' as KidsTab,
                   icon: Shield,
@@ -1014,6 +1023,25 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               onNavigate={onNavigate}
             />
           ))}
+
+        {/* KIDS GENTLE RECITATION */}
+        {activeTab === 'recite' && (
+          <KidsReciteView
+            ageGroup={ageGroup}
+            onNavigate={onNavigate}
+            onReward={(points, stars, label) => {
+              updateProgress((prev) => {
+                const touched = touchDailyActivity(prev, 3);
+                return {
+                  ...touched,
+                  points: touched.points + points,
+                  stars: touched.stars + stars,
+                };
+              });
+              showPraise(`أحسنت في ${label}! حصلت على +${points} نقاط ونجمة جديدة.`);
+            }}
+          />
+        )}
 
         {/* GAMES */}
         {activeTab === 'games' && <KidsGamesView ageGroup={ageGroup} onRecordQuiz={handleRecordQuiz} />}
