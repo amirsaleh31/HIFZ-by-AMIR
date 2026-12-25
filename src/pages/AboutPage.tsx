@@ -76,7 +76,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         <p className="mt-4 text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
           من نحن · هوية ومعلومات المشروع
         </p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           منصة <span dir="ltr">HIFZ by AMIR</span>
         </h1>
         <p className="mt-4 max-w-2xl text-sm leading-8 text-[#4C5550] sm:text-base dark:text-[#A3B0A9]">

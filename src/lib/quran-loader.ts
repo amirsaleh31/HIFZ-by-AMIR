@@ -67,13 +67,157 @@ export interface VerifiedQuranState {
   verifiedBundleSha256: string;
 }
 
+const QURAN_IDB_NAME = 'hifz_verified_quran_v1';
+const QURAN_IDB_STORE = 'bundles';
+const QURAN_BUNDLE_KEY = 'tanzil_uthmani_v1_1';
+const FETCH_TIMEOUT_MS = 15000;
+
+interface StoredVerifiedQuran {
+  key: string;
+  manifest: QuranManifest;
+  rawBytes: ArrayBuffer;
+  bundleSha256: string;
+  savedAtIso: string;
+}
+
 let cachedPromise: Promise<VerifiedQuranState> | null = null;
+let cachedSyncState: VerifiedQuranState | null = null;
 
 async function sha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', buffer as BufferSource);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+function openQuranIdb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = indexedDB.open(QURAN_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(QURAN_IDB_STORE)) {
+          db.createObjectStore(QURAN_IDB_STORE, { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readStoredVerifiedQuran(): Promise<StoredVerifiedQuran | null> {
+  const db = await openQuranIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(QURAN_IDB_STORE, 'readonly');
+      const req = tx.objectStore(QURAN_IDB_STORE).get(QURAN_BUNDLE_KEY);
+      req.onsuccess = () => {
+        const row = req.result as StoredVerifiedQuran | undefined;
+        if (!row || !row.manifest || !(row.rawBytes instanceof ArrayBuffer) || row.rawBytes.byteLength === 0) {
+          resolve(null);
+          return;
+        }
+        resolve(row);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function writeStoredVerifiedQuran(record: StoredVerifiedQuran): Promise<void> {
+  const db = await openQuranIdb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(QURAN_IDB_STORE, 'readwrite');
+      tx.objectStore(QURAN_IDB_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function fetchWithTimeout(
+  url: string,
+  cache: RequestCache = 'default',
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { cache, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('انتهت مهلة تحميل النص القرآني المعتمد. تحقق من الاتصال ثم اضغط «إعادة المحاولة».');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+function validateManifestShape(manifest: QuranManifest): void {
+  if (
+    manifest.surahCount !== 114 ||
+    manifest.totalAyahs !== 6236 ||
+    !manifest.bundleSha256 ||
+    !manifest.rawFileSha256
+  ) {
+    throw new Error('بيانات بيان المصدر القرآني غير مكتملة. يُرجى طلب مراجعة متخصصة.');
+  }
+}
+
+async function verifyAndParseBundleBytes(
+  rawBytes: ArrayBuffer,
+  manifest: QuranManifest,
+): Promise<VerifiedQuranState> {
+  const actualSha = await sha256Hex(rawBytes);
+  // Fail-closed: refuse to render if even a single byte changed
+  if (actualSha !== manifest.bundleSha256) {
+    throw new Error(
+      'فشل فحص البصمة الرقمية (SHA-256) لملف النص القرآني. أُوقف العرض لحماية سلامة النص ويجب إجراء مراجعة متخصصة.',
+    );
+  }
+
+  const bundleText = new TextDecoder('utf-8').decode(rawBytes);
+  const bundle: QuranBundle = JSON.parse(bundleText);
+
+  if (!Array.isArray(bundle.surahs) || bundle.surahs.length !== 114) {
+    throw new Error('عدد السور لا يطابق 114 سورة. أُوقف عرض النص القرآني.');
+  }
+
+  let counted = 0;
+  for (let i = 0; i < bundle.surahs.length; i++) {
+    const s = bundle.surahs[i];
+    if (s.number !== i + 1 || s.ayahs.length !== manifest.perSurahAyahCounts[String(s.number)]) {
+      throw new Error(`اختلاف في ترتيب أو عدد آيات السورة رقم ${s.number}. أُوقف العرض.`);
+    }
+    counted += s.ayahs.length;
+  }
+
+  if (counted !== 6236) {
+    throw new Error('إجمالي عدد الآيات لا يطابق 6,236 آية وفق رواية حفص. أُوقف العرض.');
+  }
+
+  return {
+    bundle,
+    manifest,
+    verifiedAtIso: new Date().toISOString(),
+    verifiedBundleSha256: actualSha,
+  };
 }
 
 export async function verifySurahIntegrity(
@@ -91,70 +235,62 @@ export async function verifySurahIntegrity(
   return actualHash === expectedHash;
 }
 
+export function getVerifiedQuranSync(): VerifiedQuranState | null {
+  return cachedSyncState;
+}
+
+export function resetVerifiedQuranCache(): void {
+  cachedPromise = null;
+  cachedSyncState = null;
+}
+
 export function loadVerifiedQuran(): Promise<VerifiedQuranState> {
   if (cachedPromise) return cachedPromise;
 
   cachedPromise = (async () => {
-    const manifestRes = await fetch('/quran/quran-manifest.json', { cache: 'no-store' });
+    // 1. Instant offline-first path: reuse verified IndexedDB copy while STILL verifying SHA-256
+    const localCopy = await readStoredVerifiedQuran();
+    if (localCopy) {
+      try {
+        validateManifestShape(localCopy.manifest);
+        const verifiedLocal = await verifyAndParseBundleBytes(localCopy.rawBytes, localCopy.manifest);
+        cachedSyncState = verifiedLocal;
+        return verifiedLocal;
+      } catch {
+        // Local copy was tampered or corrupted — fall through to fresh verified fetch (never render unverified data)
+      }
+    }
+
+    // 2. Fetch using browser HTTP cache & Service Worker Cache (cache: 'default', NEVER 'no-store')
+    const manifestRes = await fetchWithTimeout('/quran/quran-manifest.json', 'default');
     if (!manifestRes.ok) {
       throw new Error('تعذر تحميل ملف بيان المصدر القرآني (quran-manifest.json). أُوقف عرض الآيات مؤقتًا.');
     }
     const manifest: QuranManifest = await manifestRes.json();
+    validateManifestShape(manifest);
 
-    if (
-      manifest.surahCount !== 114 ||
-      manifest.totalAyahs !== 6236 ||
-      !manifest.bundleSha256 ||
-      !manifest.rawFileSha256
-    ) {
-      throw new Error('بيانات بيان المصدر القرآني غير مكتملة. يُرجى طلب مراجعة متخصصة.');
-    }
-
-    const bundleRes = await fetch(manifest.bundleFile || '/quran/quran-uthmani.json', {
-      cache: 'no-store',
-    });
+    const bundleRes = await fetchWithTimeout(manifest.bundleFile || '/quran/quran-uthmani.json', 'default');
     if (!bundleRes.ok) {
       throw new Error('تعذر تحميل ملف النص القرآني المعتمد. أُوقف عرض الآيات مؤقتًا.');
     }
 
     const rawBytes = await bundleRes.arrayBuffer();
-    const actualSha = await sha256Hex(rawBytes);
+    const verified = await verifyAndParseBundleBytes(rawBytes, manifest);
 
-    // Fail-closed: refuse to render if even a single byte changed
-    if (actualSha !== manifest.bundleSha256) {
-      throw new Error(
-        'فشل فحص البصمة الرقمية (SHA-256) لملف النص القرآني. أُوقف العرض لحماية سلامة النص ويجب إجراء مراجعة متخصصة.',
-      );
-    }
-
-    const bundleText = new TextDecoder('utf-8').decode(rawBytes);
-    const bundle: QuranBundle = JSON.parse(bundleText);
-
-    if (bundle.surahs.length !== 114) {
-      throw new Error('عدد السور لا يطابق 114 سورة. أُوقف عرض النص القرآني.');
-    }
-
-    let counted = 0;
-    for (let i = 0; i < bundle.surahs.length; i++) {
-      const s = bundle.surahs[i];
-      if (s.number !== i + 1 || s.ayahs.length !== manifest.perSurahAyahCounts[String(s.number)]) {
-        throw new Error(`اختلاف في ترتيب أو عدد آيات السورة رقم ${s.number}. أُوقف العرض.`);
-      }
-      counted += s.ayahs.length;
-    }
-
-    if (counted !== 6236) {
-      throw new Error('إجمالي عدد الآيات لا يطابق 6,236 آية وفق رواية حفص. أُوقف العرض.');
-    }
-
-    return {
-      bundle,
+    // 3. Persist verified bytes asynchronously so future visits & offline mode open instantaneously
+    void writeStoredVerifiedQuran({
+      key: QURAN_BUNDLE_KEY,
       manifest,
-      verifiedAtIso: new Date().toISOString(),
-      verifiedBundleSha256: actualSha,
-    };
+      rawBytes,
+      bundleSha256: verified.verifiedBundleSha256,
+      savedAtIso: verified.verifiedAtIso,
+    });
+
+    cachedSyncState = verified;
+    return verified;
   })().catch((err) => {
     cachedPromise = null;
+    cachedSyncState = null;
     throw err;
   });
 

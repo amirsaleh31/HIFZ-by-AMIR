@@ -50,7 +50,7 @@ export function TajweedPage() {
         <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
           قسم تعلم التجويد · مصادر كلاسيكية موثقة
         </p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           دروس التجويد والاختبارات
         </h1>
         <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">

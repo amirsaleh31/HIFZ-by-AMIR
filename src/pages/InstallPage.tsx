@@ -49,7 +49,7 @@ export function InstallPage() {
         <p className="mt-4 text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
           تطبيق ويب قابل للتثبيت (PWA) · بدون متجر · مجاني بالكامل
         </p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           تثبيت ومشاركة تطبيق HIFZ by AMIR
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">

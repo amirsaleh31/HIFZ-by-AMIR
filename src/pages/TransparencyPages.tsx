@@ -6,7 +6,7 @@ export function SourcesPage() {
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="max-w-3xl">
         <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">المصادر والشفافية العلمية</p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           مصادر القرآن الكريم وآلية التحقق
         </h1>
         <p className="mt-3 text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">
@@ -101,7 +101,7 @@ export function PrivacyPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">الحماية والخصوصية</p>
-      <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+      <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
         سياسة الخصوصية في HIFZ by AMIR – حِفْظ بواسطة أمير
       </h1>
       <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
@@ -131,7 +131,7 @@ export function RoadmapPage() {
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="max-w-2xl">
         <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">تقدم البناء الفعلي</p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           خطة المراحل التنفيذية (12 مرحلة)
         </h1>
         <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">

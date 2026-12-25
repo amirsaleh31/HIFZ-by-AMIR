@@ -1,5 +1,5 @@
 import type { MushafPageAssetSpec, MushafPagesManifest } from './mushaf-meta';
-import { clampMushafPage, getMushafPageImageUrl } from './mushaf-meta';
+import { clampMushafPage, getMushafPageCandidateUrls } from './mushaf-meta';
 
 export type MushafReadingMode = 'image' | 'text';
 export type MushafReadingTheme = 'auto' | 'day' | 'sepia' | 'night';
@@ -13,6 +13,7 @@ export interface MushafPageRecord {
   verified: boolean;
   sourceUrl: string;
   downloadedAtIso: string;
+  savedToIdb?: boolean;
 }
 
 export interface MushafPageSummary {
@@ -104,6 +105,26 @@ function hasPngMagicBytes(bytes: Uint8Array): boolean {
     if (bytes[i] !== PNG_MAGIC[i]) return false;
   }
   return true;
+}
+
+function hasWebpMagicBytes(bytes: Uint8Array): boolean {
+  // RIFF????WEBP
+  return (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  );
+}
+
+function hasJpegMagicBytes(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
+
+export function detectImageMimeType(bytes: Uint8Array): 'image/webp' | 'image/png' | 'image/jpeg' | null {
+  if (hasPngMagicBytes(bytes)) return 'image/png';
+  if (hasWebpMagicBytes(bytes)) return 'image/webp';
+  if (hasJpegMagicBytes(bytes)) return 'image/jpeg';
+  return null;
 }
 
 /**
@@ -306,7 +327,12 @@ export async function loadMushafDownloadState(): Promise<MushafDownloadState | n
 export async function fetchAndVerifyMushafPage(
   pageNumber: number,
   manifest: MushafPagesManifest,
-  options?: { signal?: AbortSignal; saveToIdb?: boolean },
+  options?: {
+    signal?: AbortSignal;
+    saveToIdb?: boolean;
+    allowIdbFailure?: boolean;
+    cdnBaseOverride?: string;
+  },
 ): Promise<MushafPageRecord> {
   const safePage = clampMushafPage(pageNumber);
   const expected = manifest.pages[String(safePage)];
@@ -314,51 +340,90 @@ export async function fetchAndVerifyMushafPage(
     throw new Error(`بيانات التحقق غير متوفرة للصفحة رقم ${safePage}.`);
   }
 
-  const url = getMushafPageImageUrl(manifest, safePage);
-  const res = await fetch(url, { signal: options?.signal });
-  if (!res.ok) {
-    throw new Error(`تعذر تحميل الصفحة ${safePage} من المصدر الموثق (HTTP ${res.status}).`);
-  }
+  const candidates = getMushafPageCandidateUrls(manifest, safePage, options?.cdnBaseOverride);
+  let lastError: Error | null = null;
 
-  const buffer = await res.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const check = await verifyMushafPageBytes(bytes, expected);
-  if (!check.ok) {
-    throw new Error(`فشل التحقق من سلامة الصفحة ${safePage}: ${check.reason || 'بيانات تالفة أو ناقصة'}`);
-  }
-
-  const blob = new Blob([bytes as BlobPart], { type: 'image/png' });
-  const record: MushafPageRecord = {
-    pageNumber: safePage,
-    blob,
-    sizeBytes: bytes.byteLength,
-    gitBlobSha1: check.gitBlobSha1,
-    sha256: check.sha256,
-    verified: true,
-    sourceUrl: url,
-    downloadedAtIso: new Date().toISOString(),
-  };
-
-  if (options?.saveToIdb !== false) {
-    const db = await openMushafDb();
+  for (const candidate of candidates) {
     try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(PAGES_STORE, 'readwrite');
-        tx.objectStore(PAGES_STORE).put(record);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } catch (err) {
-      if (isQuotaError(err)) {
-        throw new Error(
-          'مساحة التخزين المتاحة في المتصفح غير كافية لحفظ صفحات إضافية. احذف بعض الصفحات أو التلاوات المؤقتة ثم أعد المحاولة.',
-        );
+      const res = await fetch(candidate.url, { cache: 'default', signal: options?.signal });
+      if (!res.ok) {
+        lastError = new Error(`تعذر تحميل الصفحة ${safePage} من المصدر (HTTP ${res.status}).`);
+        continue;
       }
-      throw err;
+
+      const buffer = await res.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+
+      let mimeType: 'image/webp' | 'image/png' | 'image/jpeg' = 'image/png';
+      let sha256 = '';
+      let gitBlobSha1 = '';
+
+      if (candidate.isManifestPrimary) {
+        const check = await verifyMushafPageBytes(bytes, expected);
+        if (!check.ok) {
+          lastError = new Error(`فشل التحقق من سلامة الصفحة ${safePage}: ${check.reason || 'بيانات تالفة أو ناقصة'}`);
+          continue;
+        }
+        sha256 = check.sha256;
+        gitBlobSha1 = check.gitBlobSha1;
+        mimeType = 'image/png';
+      } else {
+        const detected = detectImageMimeType(bytes);
+        if (!detected || bytes.byteLength < 2048) {
+          lastError = new Error(`صيغة الصورة البديلة غير صالحة للصفحة ${safePage}.`);
+          continue;
+        }
+        const sha256Digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+        sha256 = bytesToHex(sha256Digest);
+        mimeType = detected;
+      }
+
+      const blob = new Blob([bytes as BlobPart], { type: mimeType });
+      const record: MushafPageRecord = {
+        pageNumber: safePage,
+        blob,
+        sizeBytes: bytes.byteLength,
+        gitBlobSha1,
+        sha256,
+        verified: true,
+        sourceUrl: candidate.url,
+        downloadedAtIso: new Date().toISOString(),
+        savedToIdb: false,
+      };
+
+      if (options?.saveToIdb !== false) {
+        try {
+          const db = await openMushafDb();
+          await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(PAGES_STORE, 'readwrite');
+            tx.objectStore(PAGES_STORE).put(record);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          record.savedToIdb = true;
+        } catch (err) {
+          if (options?.allowIdbFailure) {
+            record.savedToIdb = false;
+          } else if (isQuotaError(err)) {
+            throw new Error(
+              'مساحة التخزين المتاحة في المتصفح غير كافية لحفظ صفحات إضافية. احذف بعض الصفحات أو التلاوات المؤقتة ثم أعد المحاولة.',
+            );
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      return record;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (isQuotaError(err)) throw err;
+      if (err instanceof Error && err.message.includes('مساحة التخزين')) throw err;
+      lastError = err instanceof Error ? err : new Error(`تعذر تحميل الصفحة ${safePage}.`);
     }
   }
 
-  return record;
+  throw lastError ?? new Error(`تعذر تحميل الصفحة ${safePage} من المصدر الموثق.`);
 }
 
 export function estimatePagesBytes(manifest: MushafPagesManifest, pages: number[]): number {

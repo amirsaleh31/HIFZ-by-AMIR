@@ -16,6 +16,7 @@ import {
   ExternalLink,
   History,
   Info,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -27,6 +28,7 @@ import { db } from '../lib/firebase';
 import { OperationType, handleFirestoreError } from '../lib/firestore-errors';
 import {
   loadVerifiedQuran,
+  resetVerifiedQuranCache,
   verifySurahIntegrity,
   type VerifiedQuranState,
 } from '../lib/quran-loader';
@@ -95,6 +97,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   const { user } = useAuth();
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
   const [quranError, setQuranError] = useState<string | null>(null);
+  const [quranRetryNonce, setQuranRetryNonce] = useState<number>(0);
   const [surahVerified, setSurahVerified] = useState<boolean | null>(null);
 
   const [lastRead, setLastRead] = useState<LastReadPosition | null>(readLastPosition);
@@ -125,6 +128,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   // Load verified Quran bundle
   useEffect(() => {
     let active = true;
+    setQuranError(null);
     loadVerifiedQuran()
       .then((state) => {
         if (!active) return;
@@ -138,7 +142,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
     return () => {
       active = false;
     };
-  }, []);
+  }, [quranRetryNonce]);
 
   const currentSurah = useMemo(
     () => quran?.bundle.surahs.find((s) => s.number === surahNumber) ?? null,
@@ -389,8 +393,20 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
             <div>
-              <h1 className="font-editorial text-2xl font-bold">تعذر عرض النص القرآني</h1>
+              <h1 className="font-editorial text-2xl font-bold leading-[1.5]">تعذر عرض النص القرآني</h1>
               <p className="mt-2 text-sm leading-7">{quranError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  resetVerifiedQuranCache();
+                  setQuranError(null);
+                  setQuranRetryNonce((n) => n + 1);
+                }}
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>إعادة المحاولة</span>
+              </button>
             </div>
           </div>
         </div>
@@ -414,7 +430,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
             تفسير القرآن الكريم · مصادر موثوقة ومرخصة · بدون استخدام الذكاء الاصطناعي للتفسير
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             {currentSurah.name} — الآية {activeAyahObj.number}
           </h1>
           <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">

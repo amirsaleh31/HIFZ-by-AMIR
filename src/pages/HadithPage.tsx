@@ -413,7 +413,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
           <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
             الأحاديث النبوية الشريفة · مصادر موثقة بدون استخدام الذكاء الاصطناعي لإنشاء أو تعديل الأحاديث
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             الأحاديث النبوية الشريفة
           </h1>
           <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">

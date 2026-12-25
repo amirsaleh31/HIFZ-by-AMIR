@@ -29,6 +29,10 @@ import {
   saveMushafDownloadState,
   type MushafDownloadState,
 } from '../../lib/mushaf-storage';
+import {
+  mushafCacheManager,
+  type MushafBackgroundStatus,
+} from '../../lib/mushaf-cache-manager';
 import { formatBytesAr, getBrowserStorageEstimate } from '../../lib/offline-recitations';
 
 interface MushafDownloadModalProps {
@@ -68,6 +72,12 @@ export function MushafDownloadModal({
   });
   const [job, setJob] = useState<MushafDownloadState | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [autoCacheEnabled, setAutoCacheEnabled] = useState<boolean>(
+    () => mushafCacheManager.getSnapshot().autoCacheEnabled,
+  );
+  const [bgStatus, setBgStatus] = useState<MushafBackgroundStatus>(
+    () => mushafCacheManager.getSnapshot().status,
+  );
 
   const pausedRef = useRef<boolean>(false);
   const cancelledRef = useRef<boolean>(false);
@@ -91,6 +101,19 @@ export function MushafDownloadModal({
     if (!open) return;
     setSelectedJuz(currentJuz);
     void refreshStorageStats();
+    return mushafCacheManager.subscribe((snap) => {
+      setAutoCacheEnabled(snap.autoCacheEnabled);
+      setBgStatus(snap.status);
+      setUsage((prev) => {
+        if (prev.pageCount !== snap.cachedCount) {
+          void getMushafStorageUsage().then((u) => {
+            setUsage({ pageCount: u.pageCount, totalBytes: u.totalBytes });
+          });
+          return { ...prev, pageCount: snap.cachedCount };
+        }
+        return prev;
+      });
+    });
   }, [open, currentJuz, refreshStorageStats]);
 
   const targetPages = useMemo(() => {
@@ -113,6 +136,7 @@ export function MushafDownloadModal({
       runningRef.current = true;
       pausedRef.current = false;
       cancelledRef.current = false;
+      mushafCacheManager.setManualDownloadActive(true);
       setFeedback(null);
 
       const cachedSet = await getCachedMushafPageNumbers();
@@ -170,6 +194,7 @@ export function MushafDownloadModal({
             cachedSet.add(p);
             completedSet.add(p);
             bytesDownloaded += saved.sizeBytes;
+            mushafCacheManager.notifyPageCached(p);
             if (completedSet.size % 5 === 0 || p === pagesToFetch[pagesToFetch.length - 1]) {
               onCacheChanged();
             }
@@ -212,6 +237,7 @@ export function MushafDownloadModal({
         );
       } finally {
         runningRef.current = false;
+        mushafCacheManager.setManualDownloadActive(false);
         onCacheChanged();
         void refreshStorageStats();
       }
@@ -252,6 +278,7 @@ export function MushafDownloadModal({
       handleCancel();
     }
     await clearMushafImageCache();
+    mushafCacheManager.notifyCacheCleared();
     setJob(null);
     setFeedback({
       type: 'ok',
@@ -322,9 +349,40 @@ export function MushafDownloadModal({
               </p>
             )}
             <p className="mt-1 text-[11px] text-[#1B5E4A] dark:text-[#7ED3B6]">
-              ملاحظة: المصحف النصّي (Tanzil v1.1) والفهرس الكامل (604 صفحات) حجمهما خفيف جدًا (~1.6 م.ب) ويعملان دون إنترنت عبر التطبيق.
+              المصحف النصّي (Tanzil v1.1) والفهرس الكامل حجمهما ~1.58 MiB خام (~0.21 MiB مضغوطًا) ويعملان دون إنترنت تلقائيًا.
+            </p>
+            <p className="mt-1 text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+              حجم الـ 604 صفحات المصوّرة الأصلية: <strong>157.33 MiB</strong> (164.97 MB) — يُحتفظ بالجودة الأصلية الكاملة (PNG شفافة 1200×1941) للحفاظ على وضوح جميع الحركات والنقاط وعلامات الوقف. لا يُحمَّل صوت القراء تلقائيًا أبدًا.
             </p>
           </div>
+
+          {/* Smart Background Pre-Caching Toggle */}
+          <label className="flex items-start justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white p-3.5 text-xs cursor-pointer dark:border-[#28332F] dark:bg-[#18201D]">
+            <span className="leading-6">
+              <strong className="block text-[#1E2421] dark:text-[#EDF1EE]">
+                تحميل تلقائي في الخلفية عند توفر الواي فاي
+              </strong>
+              <span className="text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+                {bgStatus === 'paused_datasaver'
+                  ? 'موقوف مؤقتًا لاحترام وضع توفير البيانات (يحمّل الصفحات المجاورة فقط).'
+                  : bgStatus === 'paused_offline'
+                    ? 'متوقف الآن لعدم وجود اتصال بالإنترنت وسيُستأنف تلقائيًا.'
+                    : bgStatus === 'paused_slow'
+                      ? 'متوقف مؤقتًا بسبب بطء الاتصال الحالي.'
+                      : bgStatus === 'paused_quota'
+                        ? 'متوقف مؤقتًا لامتلاء مساحة التخزين المتاحة في المتصفح.'
+                        : bgStatus === 'completed'
+                          ? 'جميع الصفحات الـ 604 محفوظة وموثقة للعمل دون إنترنت.'
+                          : 'يحفظ الصفحات المجاورة فورًا ويكمل الباقي بهدوء وقت خمول المتصفح دون إبطاء التصفح.'}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={autoCacheEnabled}
+              onChange={(e) => mushafCacheManager.setAutoCacheEnabled(e.target.checked)}
+              className="mt-1 h-4 w-4 shrink-0 accent-[#1B5E4A]"
+            />
+          </label>
 
           {/* Scope Selector */}
           <div className="space-y-3">

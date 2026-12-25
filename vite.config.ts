@@ -58,19 +58,47 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}', 'quran/*.json'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
               urlPattern: /^\/quran\/.*\.(json|txt)$/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'CacheFirst',
               options: {
                 cacheName: 'hifz-verified-quran-cache',
                 expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/gh\/AhmedElaaserAI\/islamic-data-json@main\/mushaf\/madinah-pages\/.*\.png$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'hifz-mushaf-pages-cache',
+                expiration: {
+                  maxEntries: 620,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/mushaf\/.*\.(webp|png|jpe?g)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'hifz-mushaf-pages-cache',
+                expiration: {
+                  maxEntries: 620,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

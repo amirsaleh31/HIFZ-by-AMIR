@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   BookOpen,
@@ -33,6 +34,7 @@ import { OperationType, handleFirestoreError, isOfflineOrUnavailableError } from
 import { addGuestListeningSeconds, recordGuestSession } from '../lib/guest-store';
 import {
   loadVerifiedQuran,
+  resetVerifiedQuranCache,
   verifySurahIntegrity,
   type VerifiedQuranState,
 } from '../lib/quran-loader';
@@ -58,6 +60,7 @@ export function MemorizePage({
   const { user, settings } = useAuth();
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
   const [surahNumber, setSurahNumber] = useState<number>(initialTarget?.surah ?? 1);
   const [surahVerified, setSurahVerified] = useState<boolean | null>(null);
   const [startAyah, setStartAyah] = useState<number>(initialTarget?.ayah ?? 1);
@@ -102,6 +105,7 @@ export function MemorizePage({
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     loadVerifiedQuran()
       .then((state) => {
         if (!active) return;
@@ -115,7 +119,7 @@ export function MemorizePage({
     return () => {
       active = false;
     };
-  }, []);
+  }, [retryNonce]);
 
   const currentSurah = useMemo(
     () => quran?.bundle.surahs.find((s) => s.number === surahNumber) ?? null,
@@ -465,8 +469,20 @@ export function MemorizePage({
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
             <div>
-              <h1 className="font-editorial text-2xl font-bold">توقف عرض النص القرآني حفاظًا على سلامته</h1>
+              <h1 className="font-editorial text-2xl font-bold leading-[1.5]">توقف عرض النص القرآني حفاظًا على سلامته</h1>
               <p className="mt-2 text-sm leading-7">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  resetVerifiedQuranCache();
+                  setLoadError(null);
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>إعادة المحاولة</span>
+              </button>
             </div>
           </div>
         </div>
@@ -498,7 +514,7 @@ export function MemorizePage({
             {currentSurah.name}
           </h1>
           <p className="mt-1 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
-            {currentSurah.revelationType} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
+            {currentSurah.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
           </p>
         </div>
 

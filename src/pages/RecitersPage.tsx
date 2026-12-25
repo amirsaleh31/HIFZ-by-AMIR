@@ -28,6 +28,7 @@ import {
   type SurahRepeatMode,
 } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
+import { formatAyahCount } from '../lib/arabic-format';
 import {
   VERIFIED_RECITERS,
   buildFullSurahUrl,
@@ -549,7 +550,7 @@ export function RecitersPage({
             <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
               القراء والتلاوات القرآنية · رواية حفص عن عاصم · تسجيلات حقيقية ومجانية بالكامل
             </p>
-            <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+            <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
               القراء والتلاوات القرآنية
             </h1>
             <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
@@ -722,7 +723,7 @@ export function RecitersPage({
           <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
             {activeReciter.countryAr} · {activeReciter.narrationAr} · المصحف المرتل
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             {activeReciter.nameAr}
           </h1>
           <p className="mt-1 text-xs text-[#6B746F] dark:text-[#86948C]">{activeReciter.fullNameAr}</p>
@@ -1144,7 +1145,7 @@ export function RecitersPage({
                         {s.name}
                       </p>
                       <p className="text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
-                        {s.numberOfAyahs} آية · {s.revelationType}
+                        {formatAyahCount(s.numberOfAyahs)} · {s.revelationType === 'Meccan' ? 'مكية' : 'مدنية'}
                         {!avail && playbackMode === 'surah' && !availabilityLoading && ' · غير متوفر من المصدر'}
                         {offMeta && ` · بدون إنترنت (${formatBytesAr(offMeta.sizeBytes)})`}
                       </p>

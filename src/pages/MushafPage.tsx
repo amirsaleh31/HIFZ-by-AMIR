@@ -34,15 +34,19 @@ import {
   type ReciterSpec,
 } from '../lib/audio-recitation';
 import {
+  mushafCacheManager,
+} from '../lib/mushaf-cache-manager';
+import {
   clampMushafPage,
+  getCachedMushafMetaSync,
   getJuzNameAr,
   getPageEntry,
   getPageForAyah,
   loadVerifiedMushafMeta,
+  resetVerifiedMushafMetaCache,
   type VerifiedMushafMetaState,
 } from '../lib/mushaf-meta';
 import {
-  getCachedMushafPageNumbers,
   loadLocalMushafProgress,
   saveLocalMushafProgress,
   type MushafBookmark,
@@ -55,7 +59,12 @@ import {
   pushMushafBookmarkToCloud,
   syncMushafProgressWithCloud,
 } from '../lib/mushaf-sync';
-import { loadVerifiedQuran, type VerifiedQuranState } from '../lib/quran-loader';
+import {
+  getVerifiedQuranSync,
+  loadVerifiedQuran,
+  resetVerifiedQuranCache,
+  type VerifiedQuranState,
+} from '../lib/quran-loader';
 import type { AppRoute } from '../types/navigation';
 
 interface MushafPageProps {
@@ -81,9 +90,10 @@ export function MushafPage({
   const isOnline = useOnlineStatus();
   const audio = useAudioPlayer();
 
-  const [quranState, setQuranState] = useState<VerifiedQuranState | null>(null);
-  const [metaState, setMetaState] = useState<VerifiedMushafMetaState | null>(null);
+  const [quranState, setQuranState] = useState<VerifiedQuranState | null>(() => getVerifiedQuranSync());
+  const [metaState, setMetaState] = useState<VerifiedMushafMetaState | null>(() => getCachedMushafMetaSync());
   const [integrityError, setIntegrityError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
 
   const [progress, setProgress] = useState<MushafProgressState>(() => loadLocalMushafProgress());
   const [pageNumber, setPageNumber] = useState<number>(() => loadLocalMushafProgress().lastPage);
@@ -94,8 +104,9 @@ export function MushafPage({
 
   const [navOpen, setNavOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
-  const [cachedCount, setCachedCount] = useState(0);
-  const [cachedPagesVersion, setCachedPagesVersion] = useState(0);
+  const [cachedCount, setCachedCount] = useState<number>(
+    () => mushafCacheManager.getSnapshot().cachedCount,
+  );
   const [bookmarkToast, setBookmarkToast] = useState<string | null>(null);
   const [syncBadge, setSyncBadge] = useState<'local' | 'synced' | 'offline' | 'error'>('local');
 
@@ -147,12 +158,14 @@ export function MushafPage({
         setMetaState(mState);
         setIntegrityError(null);
 
+        let startPage = loadLocalMushafProgress().lastPage;
         if (initialTarget) {
-          const targetPage = getPageForAyah(mState.meta, initialTarget.surah, initialTarget.ayah);
-          setPageNumber(targetPage);
+          startPage = getPageForAyah(mState.meta, initialTarget.surah, initialTarget.ayah);
+          setPageNumber(startPage);
           setSelectedAyah({ surah: initialTarget.surah, ayah: initialTarget.ayah });
           setShowResumeBanner(false);
         }
+        void mushafCacheManager.attach(mState.pagesManifest, startPage);
       })
       .catch((err) => {
         if (!active) return;
@@ -165,17 +178,26 @@ export function MushafPage({
     return () => {
       active = false;
     };
-  }, [initialTarget]);
+  }, [initialTarget, retryNonce]);
 
   const refreshCachedCount = useCallback(async () => {
-    const nums = await getCachedMushafPageNumbers();
-    setCachedCount(nums.size);
-    setCachedPagesVersion((v) => v + 1);
+    const count = await mushafCacheManager.syncCachedSetFromIdb();
+    setCachedCount(count);
   }, []);
 
   useEffect(() => {
+    const unsub = mushafCacheManager.subscribe((snap) => {
+      setCachedCount(snap.cachedCount);
+    });
     void refreshCachedCount();
+    return unsub;
   }, [refreshCachedCount]);
+
+  // Prioritize immediate neighborhood prefetch on every page change
+  useEffect(() => {
+    if (!metaState) return;
+    mushafCacheManager.prioritizeAround(pageNumber);
+  }, [metaState, pageNumber]);
 
   // Conflict-safe sync with Firebase only when authenticated & emailVerified
   const hasSyncedOnceRef = useRef(false);
@@ -413,13 +435,27 @@ export function MushafPage({
             تم إيقاف عرض المصحف لحماية سلامة النص
           </h1>
           <p className="mt-2 text-sm leading-7 text-red-800 dark:text-red-300">{integrityError}</p>
-          <button
-            type="button"
-            onClick={() => onNavigate('sources')}
-            className="mt-5 inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer"
-          >
-            عرض المصادر والتحقق
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                resetVerifiedQuranCache();
+                resetVerifiedMushafMetaCache();
+                setIntegrityError(null);
+                setRetryNonce((n) => n + 1);
+              }}
+              className="inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+            >
+              إعادة المحاولة
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('sources')}
+              className="inline-flex min-h-[42px] items-center rounded-lg border border-[#1B5E4A] bg-white px-5 text-sm font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6]"
+            >
+              عرض المصادر والتحقق
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -621,10 +657,19 @@ export function MushafPage({
           <span>السابق</span>
         </button>
 
-        <div className="flex-1">
-          <div className="flex items-center justify-between mb-1">
-            <span>التقدم المسجّل: {progress.pagesRead.length} / 604 صفحة ({progressPercent}%)</span>
-            <span className="font-mono">ص {pageNumber} / 604</span>
+        <div className="min-w-0 flex-1">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] leading-5">
+            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+              <span className="whitespace-nowrap">
+                التقدم المسجّل: <strong className="tabular-nums">{progress.pagesRead.length}</strong> / 604 صفحة
+              </span>
+              <span className="whitespace-nowrap font-mono font-semibold text-[#1B5E4A] tabular-nums dark:text-[#7ED3B6]">
+                ({progressPercent}%)
+              </span>
+            </span>
+            <span className="whitespace-nowrap font-mono font-medium tabular-nums shrink-0">
+              ص {pageNumber} / 604
+            </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E2DA] dark:bg-[#25302C]">
             <div
@@ -739,10 +784,9 @@ export function MushafPage({
           readingTheme={progress.readingTheme}
           isDarkGlobal={isDarkGlobal}
           isOfflineBrowser={!isOnline}
-          cachedPagesVersion={cachedPagesVersion}
           onChangePage={(p) => goToPage(p)}
           onOpenDownloadManager={() => setDownloadOpen(true)}
-          onPageVerifiedCached={() => void refreshCachedCount()}
+          onPageVerifiedCached={(p) => mushafCacheManager.notifyPageCached(p)}
         />
       ) : (
         <MushafTextViewer

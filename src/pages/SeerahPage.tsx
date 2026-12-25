@@ -264,7 +264,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
           <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
             السيرة النبوية الشريفة · ترتيب زمني واضح (21 بابًا ودرسًا) · مصادر موثقة ومجانية بالكامل
           </p>
-          <h1 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
             السيرة النبوية الشريفة ﷺ
           </h1>
           <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
@@ -410,7 +410,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                 <p className="text-xs font-medium text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
                   الباب {activeLesson.order} من 21 · {activeLesson.periodLabel}
                 </p>
-                <h2 className="mt-1.5 font-editorial text-3xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                <h2 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] dark:text-[#EDF1EE]">
                   {activeLesson.title}
                 </h2>
                 <p className="mt-2 text-sm leading-7 text-[#5A635E] dark:text-[#9BA8A1]">

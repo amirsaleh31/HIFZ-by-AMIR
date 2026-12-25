@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAudioPlayer } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
+import { formatAyahCount } from '../lib/arabic-format';
 import { LiveAudioMonitor, type AudioMonitorSnapshot } from '../lib/audio-monitor';
 import {
   VERIFIED_RECITERS,
@@ -1460,7 +1461,7 @@ export function RecitePage() {
                   >
                     {quran.bundle.surahs.map((s) => (
                       <option key={s.number} value={s.number}>
-                        {s.number}. {s.name} ({s.numberOfAyahs} آية)
+                        {s.number}. {s.name} ({formatAyahCount(s.numberOfAyahs)})
                       </option>
                     ))}
                   </select>

@@ -26,7 +26,6 @@ interface MushafImageViewerProps {
   readingTheme: MushafReadingTheme;
   isDarkGlobal: boolean;
   isOfflineBrowser: boolean;
-  cachedPagesVersion: number;
   onChangePage: (nextPage: number) => void;
   onOpenDownloadManager: () => void;
   onPageVerifiedCached: (pageNumber: number) => void;
@@ -38,7 +37,6 @@ export function MushafImageViewer({
   readingTheme,
   isDarkGlobal,
   isOfflineBrowser,
-  cachedPagesVersion,
   onChangePage,
   onOpenDownloadManager,
   onPageVerifiedCached,
@@ -102,19 +100,24 @@ export function MushafImageViewer({
         return;
       }
 
-      // 3. Fetch online & verify PNG signature + exact bytes + Git Blob SHA-1 (no auto-write unless user saves)
+      // 3. Fetch online once, verify integrity, and auto-save to IndexedDB (graceful fallback if quota/IDB fails)
       const rec = await fetchAndVerifyMushafPage(pageNumber, manifest, {
         signal: controller.signal,
-        saveToIdb: false,
+        saveToIdb: true,
+        allowIdbFailure: true,
       });
       if (!active) return;
+      const savedOffline = Boolean(rec.savedToIdb);
       revokeCurrent();
       const url = URL.createObjectURL(rec.blob);
       objectUrlRef.current = url;
       setObjectUrl(url);
       setPageBytes(rec.sizeBytes);
-      setSourceKind('online_verified');
+      setSourceKind(savedOffline ? 'offline_verified' : 'online_verified');
       setLoading(false);
+      if (savedOffline) {
+        onPageVerifiedCached(pageNumber);
+      }
     };
 
     loadPage().catch((err) => {
@@ -134,7 +137,7 @@ export function MushafImageViewer({
       active = false;
       controller.abort();
     };
-  }, [pageNumber, manifest, isOfflineBrowser, cachedPagesVersion, reloadNonce, revokeCurrent]);
+  }, [pageNumber, manifest, isOfflineBrowser, reloadNonce, revokeCurrent, onPageVerifiedCached]);
 
   useEffect(() => () => revokeCurrent(), [revokeCurrent]);
 

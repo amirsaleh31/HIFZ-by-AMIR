@@ -93,7 +93,7 @@ export function MushafTextViewer({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-3.5 py-2.5 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
         <div className="inline-flex items-center gap-1.5 text-[#1B5E4A] dark:text-[#7ED3B6]">
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="font-medium">نص Tanzil v1.1 العثماني الموثق (SHA-256)</span>
+          <span className="font-medium">نص Tanzil v1.1 العثماني الموثق — جاهز دون اتصال (SHA-256)</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

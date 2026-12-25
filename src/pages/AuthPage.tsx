@@ -519,7 +519,7 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>حساب محمي · بدون تخزين لكلمات المرور · مزامنة خاصة بكل مستخدم</span>
         </p>
-        <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
           {user ? 'حسابي وإعدادات الحفظ' : 'الحساب الشخصي في HIFZ by AMIR'}
         </h1>
       </div>

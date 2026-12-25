@@ -126,6 +126,28 @@ export function clampMushafPage(page: number): number {
   return Math.max(1, Math.min(TOTAL_PAGES, Math.floor(page)));
 }
 
+const MUSHAF_FETCH_TIMEOUT_MS = 15000;
+
+async function fetchMetaWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), MUSHAF_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { cache: 'default', signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('انتهت مهلة تحميل فهرس صفحات المصحف. تحقق من الاتصال وأعد المحاولة.');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+export function resetVerifiedMushafMetaCache(): void {
+  cachedMetaPromise = null;
+  cachedMetaSync = null;
+}
+
 /**
  * Loads and cryptographically verifies the offline 604-page Mushaf metadata manifest.
  * Fails closed if the manifest SHA-256 does not match or counts diverge from 604 / 6236.
@@ -134,7 +156,7 @@ export function loadVerifiedMushafMeta(): Promise<VerifiedMushafMetaState> {
   if (cachedMetaPromise) return cachedMetaPromise;
 
   cachedMetaPromise = (async () => {
-    const manifestRes = await fetch('/quran/mushaf-pages-manifest.json', { cache: 'default' });
+    const manifestRes = await fetchMetaWithTimeout('/quran/mushaf-pages-manifest.json');
     if (!manifestRes.ok) {
       throw new Error('تعذر تحميل بيان صفحات المصحف الشريف (mushaf-pages-manifest.json).');
     }
@@ -148,9 +170,7 @@ export function loadVerifiedMushafMeta(): Promise<VerifiedMushafMetaState> {
       throw new Error('بيان سلامة صفحات المصحف غير مكتمل. أُوقف العرض لحماية الدقة.');
     }
 
-    const metaRes = await fetch(pagesManifest.metaFile || '/quran/mushaf-meta.json', {
-      cache: 'default',
-    });
+    const metaRes = await fetchMetaWithTimeout(pagesManifest.metaFile || '/quran/mushaf-meta.json');
     if (!metaRes.ok) {
       throw new Error('تعذر تحميل فهرس صفحات المصحف الشريف (mushaf-meta.json).');
     }
@@ -230,9 +250,53 @@ export function getPageForAyah(meta: MushafMeta, surahNumber: number, ayahNumber
   return getSurahStartPage(meta, surahNumber);
 }
 
-export function getMushafPageImageUrl(manifest: MushafPagesManifest, pageNumber: number): string {
+export interface MushafPageUrlCandidate {
+  url: string;
+  format: 'webp' | 'png' | 'jpg';
+  isManifestPrimary: boolean;
+}
+
+function getConfiguredMushafCdnBase(): string {
+  try {
+    const raw = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env
+      ?.VITE_MUSHAF_CDN_URL;
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return raw.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // Node/test runner without Vite env
+  }
+  return '';
+}
+
+/**
+ * Resolves ordered candidate URLs for a Mushaf page (1..604).
+ * When VITE_MUSHAF_CDN_URL is set (e.g. Cloudflare R2 or /mushaf), tries WebP -> PNG -> JPG
+ * before falling back to the verified manifest PNG source.
+ */
+export function getMushafPageCandidateUrls(
+  manifest: MushafPagesManifest,
+  pageNumber: number,
+  cdnBaseOverride?: string,
+): MushafPageUrlCandidate[] {
   const safePage = clampMushafPage(pageNumber);
-  return manifest.urlPattern.replace('{page}', String(safePage));
+  const manifestUrl = manifest.urlPattern.replace('{page}', String(safePage));
+  const customBase = (cdnBaseOverride ?? getConfiguredMushafCdnBase()).trim().replace(/\/+$/, '');
+
+  if (!customBase) {
+    return [{ url: manifestUrl, format: 'png', isManifestPrimary: true }];
+  }
+
+  return [
+    { url: `${customBase}/${safePage}.webp`, format: 'webp', isManifestPrimary: false },
+    { url: `${customBase}/${safePage}.png`, format: 'png', isManifestPrimary: false },
+    { url: `${customBase}/${safePage}.jpg`, format: 'jpg', isManifestPrimary: false },
+    { url: manifestUrl, format: 'png', isManifestPrimary: true },
+  ];
+}
+
+export function getMushafPageImageUrl(manifest: MushafPagesManifest, pageNumber: number): string {
+  return getMushafPageCandidateUrls(manifest, pageNumber)[0].url;
 }
 
 /**

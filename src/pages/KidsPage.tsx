@@ -357,7 +357,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>HIFZ by AMIR · مجاني بالكامل بدون إعلانات</span>
             </p>
-            <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+            <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
               براعم الإيمان 🌙
             </h1>
             <p className="mt-3 text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">
@@ -1088,7 +1088,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               <p className="text-xs font-semibold tracking-wide text-[#9C7A3C] dark:text-[#DEC388]">
                 HIFZ by AMIR · براعم الإيمان 🌙
               </p>
-              <h2 className="mt-2 font-editorial text-3xl font-bold text-[#1B5E4A] dark:text-[#4DA88A]">
+              <h2 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1B5E4A] dark:text-[#4DA88A]">
                 شهادة تقدير وتشجيع
               </h2>
               <p className="mt-3 text-sm text-[#4C5550] dark:text-[#B4C0B9]">

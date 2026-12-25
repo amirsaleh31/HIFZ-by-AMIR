@@ -8,6 +8,7 @@ import {
   getHizbStartPage,
   getJuzPageRange,
   getJuzStartPage,
+  getMushafPageCandidateUrls,
   getPageForAyah,
   getPageSegmentsFromVerifiedBundle,
   getSurahStartPage,
@@ -15,7 +16,12 @@ import {
   type MushafPagesManifest,
 } from '../src/lib/mushaf-meta';
 import {
+  buildNeighborhoodPriorityList,
+  evaluateNetworkPolicy,
+} from '../src/lib/mushaf-cache-manager';
+import {
   createDefaultMushafProgress,
+  detectImageMimeType,
   mergeMushafProgress,
   verifyMushafPageBytes,
 } from '../src/lib/mushaf-storage';
@@ -970,7 +976,81 @@ async function runMushafTests() {
     'Mushaf route must be discoverable via global search',
   );
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, and Offline Digital Mushaf tests passed.');
+  // 18. Smart Background Pre-Caching, Network Policy, CDN Candidate Fallback & Image MIME Detection
+  assert.deepEqual(
+    buildNeighborhoodPriorityList(10, false),
+    [11, 12, 13, 14, 15, 9, 8, 16, 17, 18, 19, 20],
+    'Standard neighborhood order must match [N+1..N+5, N-1, N-2, N+6..N+10]',
+  );
+  assert.deepEqual(
+    buildNeighborhoodPriorityList(10, true),
+    [11, 12, 9, 8],
+    'Data Saver neighborhood order must restrict to [N+1, N+2, N-1, N-2]',
+  );
+  assert.deepEqual(
+    buildNeighborhoodPriorityList(1, false),
+    [2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    'Page 1 boundary must clamp out pages < 1',
+  );
+  assert.deepEqual(
+    buildNeighborhoodPriorityList(604, false),
+    [603, 602],
+    'Page 604 boundary must clamp out pages > 604',
+  );
+
+  // Network & Data-Saver policy checks
+  const offPol = evaluateNetworkPolicy({ online: false, saveData: false, effectiveType: '4g' });
+  assert.equal(offPol.allowNeighborhood, false);
+  assert.equal(offPol.allowFullBackground, false);
+  assert.equal(offPol.reason, 'paused_offline');
+
+  const saveDataPol = evaluateNetworkPolicy({ online: true, saveData: true, effectiveType: '4g' });
+  assert.equal(saveDataPol.allowNeighborhood, true);
+  assert.equal(saveDataPol.allowFullBackground, false);
+  assert.equal(saveDataPol.dataSaverOnly, true);
+  assert.equal(saveDataPol.reason, 'paused_datasaver');
+
+  for (const slow of ['2g', 'slow-2g']) {
+    const slowPol = evaluateNetworkPolicy({ online: true, saveData: false, effectiveType: slow });
+    assert.equal(slowPol.allowNeighborhood, false);
+    assert.equal(slowPol.allowFullBackground, false);
+    assert.equal(slowPol.reason, 'paused_slow');
+  }
+
+  const okPol = evaluateNetworkPolicy({ online: true, saveData: false, effectiveType: '4g' });
+  assert.equal(okPol.allowNeighborhood, true);
+  assert.equal(okPol.allowFullBackground, true);
+  assert.equal(okPol.dataSaverOnly, false);
+  assert.equal(okPol.reason, null);
+
+  // CDN Candidate URL fallback checks
+  const defaultCandidates = getMushafPageCandidateUrls(pagesManifest, 1, '');
+  assert.equal(defaultCandidates.length, 1, 'Without custom CDN override, only manifest PNG should be used');
+  assert.equal(defaultCandidates[0].format, 'png');
+  assert.equal(defaultCandidates[0].isManifestPrimary, true);
+
+  const customCandidates = getMushafPageCandidateUrls(pagesManifest, 7, 'https://cdn.example.com/mushaf/');
+  assert.equal(customCandidates.length, 4, 'Custom CDN must try WebP -> PNG -> JPG -> manifest PNG');
+  assert.deepEqual(
+    customCandidates.map((c) => c.format),
+    ['webp', 'png', 'jpg', 'png'],
+  );
+  assert.equal(customCandidates[0].url, 'https://cdn.example.com/mushaf/7.webp');
+  assert.equal(customCandidates[1].url, 'https://cdn.example.com/mushaf/7.png');
+  assert.equal(customCandidates[2].url, 'https://cdn.example.com/mushaf/7.jpg');
+  assert.equal(customCandidates[0].isManifestPrimary, false);
+  assert.equal(customCandidates[3].isManifestPrimary, true);
+
+  // Image MIME detection by magic bytes
+  assert.equal(detectImageMimeType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), 'image/png');
+  assert.equal(
+    detectImageMimeType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])),
+    'image/webp',
+  );
+  assert.equal(detectImageMimeType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+  assert.equal(detectImageMimeType(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e])), null);
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, and Smart Pre-Caching tests passed.');
 }
 
 void runMushafTests().catch((err) => {
