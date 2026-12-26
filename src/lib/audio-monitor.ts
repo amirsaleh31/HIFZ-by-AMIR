@@ -249,6 +249,10 @@ export class LiveAudioMonitor {
     };
   }
 
+  isRecentlySpeaking(windowMs = 350): boolean {
+    return Date.now() - this.lastVoiceMs <= Math.max(50, windowMs);
+  }
+
   stop(): void {
     for (const cleanup of this.trackCleanup) {
       try {

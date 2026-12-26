@@ -690,11 +690,18 @@ export class AudioSegmentPlayer {
       onEnd?: () => void;
       onError?: (msgAr: string) => void;
     },
+    options?: {
+      volume?: number;
+    },
   ): void {
     this.stop();
     const gen = ++this.playGen;
     const audio = this.ensureAudio();
-    audio.volume = 1;
+    const baseVolume =
+      typeof options?.volume === 'number' && Number.isFinite(options.volume)
+        ? Math.max(0.05, Math.min(1, options.volume))
+        : 1;
+    audio.volume = baseVolume;
     let settled = false;
     let startedNotified = false;
 
@@ -712,7 +719,7 @@ export class AudioSegmentPlayer {
         audio.pause();
         audio.onended = null;
         audio.onerror = null;
-        audio.volume = 1;
+        audio.volume = baseVolume;
       } catch {
         // ignore
       }
@@ -727,7 +734,7 @@ export class AudioSegmentPlayer {
         audio.pause();
         audio.onended = null;
         audio.onerror = null;
-        audio.volume = 1;
+        audio.volume = baseVolume;
       } catch {
         // ignore
       }
@@ -791,9 +798,9 @@ export class AudioSegmentPlayer {
       }
       if (seekDone && t >= fadeStartSec && effectiveEndSec > fadeStartSec) {
         const remainRatio = Math.max(0, Math.min(1, (effectiveEndSec - t) / (effectiveEndSec - fadeStartSec)));
-        audio.volume = remainRatio;
+        audio.volume = baseVolume * remainRatio;
       } else {
-        audio.volume = 1;
+        audio.volume = baseVolume;
       }
       this.rafId = requestAnimationFrame(monitorSlice);
     };

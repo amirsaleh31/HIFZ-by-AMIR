@@ -143,6 +143,11 @@ export function Footer({ onNavigate }: FooterProps) {
                 </button>
               </li>
               <li>
+                <button type="button" onClick={() => onNavigate('settings')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
+                  إعدادات التسميع والتطبيق
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => onNavigate('auth')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
                   الحساب والمزامنة
                 </button>

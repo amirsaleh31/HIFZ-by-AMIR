@@ -105,11 +105,23 @@ import {
   tokenizeVerifiedAyahs,
 } from '../src/lib/smart-recitation-engine';
 import {
+  AudioSegmentPlayer,
   buildSegmentPlaybackPlan,
   createSliceStopTimerController,
   parseQdcSegmentResponse,
   reciterSupportsWordSegments,
 } from '../src/lib/audio-segments';
+import {
+  DEFAULT_RECITATION_SETTINGS,
+  canPlaySheikhCorrectionAudio,
+  getRecitationSettingsStorageKey,
+  loadRecitationSettings,
+  normalizeRecitationSettings,
+  resetRecitationSettings,
+  resolveMatchAccuracyConfidence,
+  resolveVadSensitivity,
+  saveRecitationSettings,
+} from '../src/lib/recitation-settings';
 import { AQIDAH_LESSONS, SALAH_STEPS, WORSHIP_PRACTICAL_QUIZ, WUDU_STEPS } from '../src/data/kidsAqidahAndWorship';
 import { ADHKAR_ITEMS, MANNERS_LESSONS } from '../src/data/kidsMannersAndAdhkar';
 import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../src/data/kidsProphetsAndSeerah';
@@ -2599,7 +2611,310 @@ async function runMushafTests() {
     }
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, and Section 26 Live ASR Pending/Accepted/Epoch/No-Skip tests passed.');
+  // ---------------------------------------------------------------------------
+  // 27. Recitation Settings Store, Isolation, Safety, Flexible No-Skip & Guards
+  // ---------------------------------------------------------------------------
+  {
+    const createMemoryStorage = (): Storage => {
+      const map = new Map<string, string>();
+      return {
+        get length() {
+          return map.size;
+        },
+        clear() {
+          map.clear();
+        },
+        getItem(k: string) {
+          return map.has(k) ? map.get(k)! : null;
+        },
+        key(i: number) {
+          return Array.from(map.keys())[i] ?? null;
+        },
+        removeItem(k: string) {
+          map.delete(k);
+        },
+        setItem(k: string, v: string) {
+          map.set(k, String(v));
+        },
+      };
+    };
+
+    // 27.1 Defaults verification
+    const mem = createMemoryStorage();
+    const defaults = loadRecitationSettings(null, mem);
+    assert.equal(defaults.speechLang, 'ar-SA');
+    assert.equal(defaults.matchAccuracy, 'balanced');
+    assert.equal(defaults.micSensitivityMode, 'auto');
+    assert.equal(defaults.silenceWaitSec, 5);
+    assert.equal(defaults.maxAutoPromptsPerWord, 2);
+    assert.equal(defaults.correctionTriggerMode, 'immediate');
+    assert.equal(defaults.correctAfterAttempt, 2);
+    assert.equal(defaults.preventWordSkip, true);
+    assert.equal(defaults.defaultReciterFolder, 'Alafasy_128kbps');
+    assert.equal(defaults.sheikhVolume, 1.0);
+    assert.equal(defaults.playCorrectionAudio, true);
+    assert.equal(defaults.pauseAsrDuringSheikh, true);
+    assert.equal(defaults.autoResumeAsrAfterSheikh, true);
+    assert.equal(defaults.guardAgainstSheikhEcho, true);
+    assert.equal(defaults.showLiveTranscript, true);
+    assert.equal(defaults.highlightCorrectWords, true);
+    assert.equal(defaults.highlightErrors, true);
+    assert.equal(defaults.highlightPromptedWords, true);
+    assert.equal(defaults.showCurrentWordIndicator, true);
+    assert.equal(defaults.showDiagnostics, false);
+
+    // 27.2 Validation, clamping & permanently locked preventWordSkip
+    const sanitized = normalizeRecitationSettings({
+      speechLang: 'fr-FR' as never,
+      matchAccuracy: 'invalid' as never,
+      micSensitivityMode: 'turbo' as never,
+      silenceWaitSec: 99 as never,
+      maxAutoPromptsPerWord: 9 as never,
+      correctionTriggerMode: 'unknown' as never,
+      correctAfterAttempt: 50,
+      preventWordSkip: false as never,
+      defaultReciterFolder: 'NonExistentReciter',
+      sheikhVolume: 0.01,
+      showDiagnostics: true,
+    });
+    assert.equal(sanitized.speechLang, 'ar-SA');
+    assert.equal(sanitized.matchAccuracy, 'balanced');
+    assert.equal(sanitized.micSensitivityMode, 'auto');
+    assert.equal(sanitized.silenceWaitSec, 5);
+    assert.equal(sanitized.maxAutoPromptsPerWord, 2);
+    assert.equal(sanitized.correctionTriggerMode, 'immediate');
+    assert.equal(sanitized.correctAfterAttempt, 5);
+    assert.equal(sanitized.preventWordSkip, true, '27.2: preventWordSkip must NEVER be false');
+    assert.equal(sanitized.defaultReciterFolder, DEFAULT_RECITATION_SETTINGS.defaultReciterFolder);
+    assert.equal(sanitized.sheikhVolume, 0.1, '27.2: volume lower bound clamped to 0.1');
+    assert.equal(sanitized.showDiagnostics, true);
+
+    const sanitizedHighVol = normalizeRecitationSettings({ sheikhVolume: 2.5 });
+    assert.equal(sanitizedHighVol.sheikhVolume, 1.0, '27.2: volume upper bound clamped to 1.0');
+
+    // Forged localStorage payload attempting to disable preventWordSkip
+    mem.setItem(
+      getRecitationSettingsStorageKey('tamper_user'),
+      JSON.stringify({ preventWordSkip: false, matchAccuracy: 'flexible', sheikhVolume: -5 }),
+    );
+    const tampered = loadRecitationSettings('tamper_user', mem);
+    assert.equal(tampered.preventWordSkip, true);
+    assert.equal(tampered.matchAccuracy, 'flexible');
+    assert.equal(tampered.sheikhVolume, 0.1);
+
+    // 27.3 Per-user isolation (userA vs userB vs guest)
+    const userA = saveRecitationSettings(
+      'userA',
+      {
+        speechLang: 'ar-EG',
+        matchAccuracy: 'strict',
+        silenceWaitSec: 10,
+        maxAutoPromptsPerWord: 1,
+        defaultReciterFolder: 'Husary_128kbps',
+        sheikhVolume: 0.65,
+        showDiagnostics: true,
+      },
+      mem,
+    );
+    const userB = saveRecitationSettings(
+      'userB',
+      {
+        speechLang: 'ar-AE',
+        matchAccuracy: 'flexible',
+        silenceWaitSec: 3,
+        maxAutoPromptsPerWord: 3,
+        defaultReciterFolder: 'Minshawy_Murattal_128kbps',
+        sheikhVolume: 0.4,
+        showLiveTranscript: false,
+      },
+      mem,
+    );
+    const guest = loadRecitationSettings(null, mem);
+    assert.equal(userA.speechLang, 'ar-EG');
+    assert.equal(userB.speechLang, 'ar-AE');
+    assert.equal(guest.speechLang, 'ar-SA');
+    assert.equal(loadRecitationSettings('userA', mem).defaultReciterFolder, 'Husary_128kbps');
+    assert.equal(loadRecitationSettings('userB', mem).defaultReciterFolder, 'Minshawy_Murattal_128kbps');
+    assert.equal(loadRecitationSettings(null, mem).defaultReciterFolder, 'Alafasy_128kbps');
+    assert.equal(loadRecitationSettings('userA', mem).showLiveTranscript, true);
+    assert.equal(loadRecitationSettings('userB', mem).showLiveTranscript, false);
+
+    // 27.4 Reset defaults ONLY resets target user's recitation settings — never memorization data
+    mem.setItem('hifz_guest_progress_v1', '{"memorized":42}');
+    mem.setItem('hifz_user_sessions_userA', '{"sessions":7}');
+    const afterResetA = resetRecitationSettings('userA', mem);
+    assert.equal(afterResetA.speechLang, 'ar-SA');
+    assert.equal(afterResetA.matchAccuracy, 'balanced');
+    assert.equal(afterResetA.maxAutoPromptsPerWord, 2);
+    assert.equal(afterResetA.showDiagnostics, false);
+    assert.equal(afterResetA.preventWordSkip, true);
+    assert.equal(loadRecitationSettings('userB', mem).speechLang, 'ar-AE', '27.4: userB unaffected');
+    assert.equal(mem.getItem('hifz_guest_progress_v1'), '{"memorized":42}', '27.4: guest progress untouched');
+    assert.equal(mem.getItem('hifz_user_sessions_userA'), '{"sessions":7}', '27.4: sessions untouched');
+
+    // 27.5 Match accuracy thresholds & proof flexible mode STILL REJECTS wrong Quran words
+    assert.equal(resolveMatchAccuracyConfidence('strict'), 0.68);
+    assert.equal(resolveMatchAccuracyConfidence('balanced'), 0.55);
+    assert.equal(resolveMatchAccuracyConfidence('flexible'), 0.45);
+    assert.equal(resolveVadSensitivity('high'), 0.75);
+    assert.equal(resolveVadSensitivity('auto'), 1.0);
+    assert.equal(resolveVadSensitivity('medium'), 1.0);
+    assert.equal(resolveVadSensitivity('low'), 1.35);
+
+    const flexTokens = tokenizeVerifiedAyahs(1, [
+      { number: 1, text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' },
+    ]);
+    const flexStateBase = createInitialEngineState();
+    const flexMinConf = resolveMatchAccuracyConfidence('flexible');
+    const step1 = processSpokenWord({
+      state: flexStateBase,
+      tokens: flexTokens,
+      spokenRaw: 'بسم',
+      confidence: 0.5,
+      minConfidence: flexMinConf,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 1000,
+    });
+    assert.equal(step1.cursorIndex, 1);
+    const step2 = processSpokenWord({
+      state: step1,
+      tokens: flexTokens,
+      spokenRaw: 'الله',
+      confidence: 0.5,
+      minConfidence: flexMinConf,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 1500,
+    });
+    assert.equal(step2.cursorIndex, 2);
+
+    // Try wrong/partial/merged words on word #3 ("الرحمن") even with high confidence under flexible mode
+    for (const badWord of ['رحمن', 'لرحمن', 'الحمد', 'الرحمنالرحيم']) {
+      const badRes = processSpokenWord({
+        state: step2,
+        tokens: flexTokens,
+        spokenRaw: badWord,
+        confidence: 0.99,
+        minConfidence: flexMinConf,
+        audioQuality: 'good',
+        mode: 'memorize',
+        maxAutoHelpLevel: 4,
+        nowMs: 2000,
+      });
+      assert.equal(
+        badRes.cursorIndex,
+        2,
+        `27.5: flexible mode must NEVER accept wrong word "${badWord}" or advance cursorIndex`,
+      );
+    }
+
+    // 27.6 canPlaySheikhCorrectionAudio echo & toggle guards
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: false,
+        guardAgainstSheikhEcho: true,
+        isSheikhAudioActive: false,
+        inEchoCooldown: false,
+        micRecentlyHeardSheikhEcho: false,
+      }),
+      false,
+    );
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: true,
+        guardAgainstSheikhEcho: true,
+        isSheikhAudioActive: true,
+        inEchoCooldown: false,
+        micRecentlyHeardSheikhEcho: false,
+      }),
+      false,
+    );
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: true,
+        guardAgainstSheikhEcho: true,
+        isSheikhAudioActive: false,
+        inEchoCooldown: true,
+        micRecentlyHeardSheikhEcho: false,
+      }),
+      false,
+    );
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: true,
+        guardAgainstSheikhEcho: true,
+        isSheikhAudioActive: false,
+        inEchoCooldown: false,
+        micRecentlyHeardSheikhEcho: true,
+      }),
+      false,
+    );
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: true,
+        guardAgainstSheikhEcho: false,
+        isSheikhAudioActive: false,
+        inEchoCooldown: true,
+        micRecentlyHeardSheikhEcho: true,
+      }),
+      true,
+    );
+    assert.equal(
+      canPlaySheikhCorrectionAudio({
+        playCorrectionAudio: true,
+        guardAgainstSheikhEcho: true,
+        isSheikhAudioActive: false,
+        inEchoCooldown: false,
+        micRecentlyHeardSheikhEcho: false,
+      }),
+      true,
+    );
+
+    // 27.7 maxAutoPromptsPerWord respects 1, 2, and 3 without advancing cursor
+    for (const limit of [1, 2, 3] as const) {
+      let promptCount = 0;
+      let lastIdx = -1;
+      for (let i = 0; i < limit; i++) {
+        const d = nextSilencePromptDecision({
+          lastWordGlobalIndex: lastIdx,
+          lastCount: promptCount,
+          currentWordGlobalIndex: 2,
+          maxAutoPrompts: limit,
+        });
+        assert.equal(d.shouldAutoPrompt, true, `27.7: prompt ${i + 1} allowed when limit=${limit}`);
+        assert.equal(d.exhausted, false);
+        lastIdx = d.nextWordGlobalIndex;
+        promptCount = d.nextCount;
+      }
+      const blocked = nextSilencePromptDecision({
+        lastWordGlobalIndex: lastIdx,
+        lastCount: promptCount,
+        currentWordGlobalIndex: 2,
+        maxAutoPrompts: limit,
+      });
+      assert.equal(blocked.shouldAutoPrompt, false, `27.7: prompt ${limit + 1} blocked when limit=${limit}`);
+      assert.equal(blocked.exhausted, true);
+      assert.equal(blocked.nextCount, limit);
+    }
+
+    // 27.8 All 8 VERIFIED_RECITERS accepted as defaultReciterFolder
+    assert.equal(VERIFIED_RECITERS.length, 8);
+    for (const rec of VERIFIED_RECITERS) {
+      const saved = saveRecitationSettings('all_reciters_check', { defaultReciterFolder: rec.folder }, mem);
+      assert.equal(saved.defaultReciterFolder, rec.folder, `27.8: ${rec.id} must persist`);
+    }
+
+    // 27.9 AudioSegmentPlayer.play accepts optional volume parameter (arity check)
+    const testPlayer = new AudioSegmentPlayer();
+    assert.equal(typeof testPlayer.play, 'function');
+    assert.ok(testPlayer.play.length >= 1 && testPlayer.play.length <= 3);
+    testPlayer.stop();
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, and Section 27 Recitation Settings tests passed.');
 }
 
 void runMushafTests().catch((err) => {

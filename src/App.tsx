@@ -27,6 +27,7 @@ import { RecitePage } from './pages/RecitePage';
 import { RecitersPage } from './pages/RecitersPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SeerahPage } from './pages/SeerahPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { TafsirPage } from './pages/TafsirPage';
 import { TajweedPage } from './pages/TajweedPage';
 import { PrivacyPage, RoadmapPage, SourcesPage } from './pages/TransparencyPages';
@@ -55,6 +56,7 @@ const VALID_ROUTES: AppRoute[] = [
   'auth',
   'roadmap',
   'ask-religion',
+  'settings',
 ];
 
 function parseHashLocation(): { route: AppRoute; reciterId: string | null } {
@@ -218,7 +220,7 @@ function HifzShell() {
       case 'review':
         return <ReviewPage onNavigate={navigate} />;
       case 'recite':
-        return <RecitePage initialTarget={quranTarget} />;
+        return <RecitePage initialTarget={quranTarget} onOpenSettings={() => navigate('settings')} />;
       case 'reciters':
         return (
           <RecitersPage
@@ -265,6 +267,8 @@ function HifzShell() {
         return <PrivacyPage />;
       case 'roadmap':
         return <RoadmapPage />;
+      case 'settings':
+        return <SettingsPage onNavigate={navigate} />;
       case 'home':
       default:
         return <HomePage onNavigate={navigate} />;

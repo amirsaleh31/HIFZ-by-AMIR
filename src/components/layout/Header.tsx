@@ -28,6 +28,7 @@ const MORE_LINKS: Array<{ route: AppRoute; label: string }> = [
   { route: 'kids', label: 'براعم الإيمان (الأطفال)' },
   { route: 'listen', label: 'الاستماع للتلاوة' },
   { route: 'dashboard', label: 'لوحة التقدم' },
+  { route: 'settings', label: 'الإعدادات' },
   { route: 'ask-religion', label: 'اسأل عن دينك' },
   { route: 'assistant', label: 'المساعد التعليمي' },
   { route: 'sources', label: 'المصادر والتحقق' },

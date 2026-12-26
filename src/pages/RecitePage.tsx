@@ -58,6 +58,16 @@ import {
   type RecitationReportSummary,
 } from '../lib/recitation-sync';
 import {
+  RECITATION_SETTINGS_EVENT,
+  canPlaySheikhCorrectionAudio,
+  loadRecitationSettings,
+  resolveMatchAccuracyConfidence,
+  resolveVadSensitivity,
+  saveRecitationSettings,
+  type MatchAccuracyLevel,
+  type RecitationSettings,
+} from '../lib/recitation-settings';
+import {
   DEFAULT_ESCALATION_CONFIG,
   SHEIKH_STATE_LABELS_AR,
   canMarkRangeAsMastered,
@@ -70,7 +80,6 @@ import {
   processSpokenWord,
   recordAsrWordOutcome,
   registerSilencePrompt,
-  resolveAccuracyConfidenceThreshold,
   resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
   resolveSilencePromptTarget,
@@ -208,12 +217,19 @@ function NumberStepper({
 
 interface RecitePageProps {
   initialTarget?: { surah: number; ayah: number } | null;
+  onOpenSettings?: () => void;
 }
 
-export function RecitePage({ initialTarget = null }: RecitePageProps) {
+export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageProps) {
   const { user, profile, settings } = useAuth();
   const { isPlaying: globalAudioPlaying, stopPlaybackKeepingReciter } = useAudioPlayer();
   const isKid = profile?.ageGroup === 'kids';
+  const userId = user?.uid ?? null;
+
+  // Per-user persisted recitation settings (single source of truth shared with SettingsPage)
+  const [recSettings, setRecSettings] = useState<RecitationSettings>(() =>
+    loadRecitationSettings(userId),
+  );
 
   // Core verified Quran state (Tanzil v1.1 — NEVER modified)
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
@@ -232,19 +248,30 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     }
   });
   const [mode, setMode] = useState<RecitationMode>('memorize');
-  const [speechLang, setSpeechLang] = useState<string>('ar-SA');
-  const [reciterFolder, setReciterFolder] = useState<string>('Alafasy_128kbps');
+  const [speechLang, setSpeechLang] = useState<string>(recSettings.speechLang);
+  const [reciterFolder, setReciterFolder] = useState<string>(recSettings.defaultReciterFolder);
 
-  // Interactive Sheikh settings
-  const [correctionTriggerMode, setCorrectionTriggerMode] = useState<CorrectionTriggerMode>('after_n');
-  const [correctAfterAttempt, setCorrectAfterAttempt] = useState<number>(2);
+  // Interactive Sheikh settings (initialized from per-user persisted settings)
+  const [correctionTriggerMode, setCorrectionTriggerMode] = useState<CorrectionTriggerMode>(
+    recSettings.correctionTriggerMode,
+  );
+  const [correctAfterAttempt, setCorrectAfterAttempt] = useState<number>(
+    recSettings.correctAfterAttempt,
+  );
   const [correctionScope, setCorrectionScope] = useState<CorrectionScope>('single_word');
-  const [silenceWaitSec, setSilenceWaitSec] = useState<number>(5);
+  const [silenceWaitSec, setSilenceWaitSec] = useState<number>(recSettings.silenceWaitSec);
   const [silenceBehavior, setSilenceBehavior] = useState<SilenceBehavior>('two_words');
   const [revealPromptInTest, setRevealPromptInTest] = useState<boolean>(false);
   const [eyesClosedExam, setEyesClosedExam] = useState<boolean>(false);
-  const [advancedAccuracy, setAdvancedAccuracy] = useState<boolean>(false);
-  const [vadSensitivity, setVadSensitivity] = useState<number>(1.0);
+  const [matchAccuracy, setMatchAccuracy] = useState<MatchAccuracyLevel>(
+    recSettings.matchAccuracy,
+  );
+  const [advancedAccuracy, setAdvancedAccuracy] = useState<boolean>(
+    recSettings.matchAccuracy === 'strict',
+  );
+  const [vadSensitivity, setVadSensitivity] = useState<number>(
+    resolveVadSensitivity(recSettings.micSensitivityMode),
+  );
   const [breathingPauseMaxSec, setBreathingPauseMaxSec] = useState<number>(2.2);
   const [lastSessionDurationSec, setLastSessionDurationSec] = useState<number>(0);
 
@@ -296,7 +323,14 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const autoCorrectRef = useRef<boolean>(true);
   const correctAfterRef = useRef<number>(2);
   const correctionScopeRef = useRef<CorrectionScope>('single_word');
-  const advancedAccuracyRef = useRef<boolean>(false);
+  const matchAccuracyRef = useRef<MatchAccuracyLevel>(recSettings.matchAccuracy);
+  const maxPromptsRef = useRef<number>(recSettings.maxAutoPromptsPerWord);
+  const sheikhVolumeRef = useRef<number>(recSettings.sheikhVolume);
+  const playCorrectionAudioRef = useRef<boolean>(recSettings.playCorrectionAudio);
+  const pauseAsrDuringSheikhRef = useRef<boolean>(recSettings.pauseAsrDuringSheikh);
+  const autoResumeAsrAfterSheikhRef = useRef<boolean>(recSettings.autoResumeAsrAfterSheikh);
+  const guardAgainstSheikhEchoRef = useRef<boolean>(recSettings.guardAgainstSheikhEcho);
+  const lastSheikhEndedAtRef = useRef<number>(0);
   const escalationRef = useRef<EscalationConfig>(DEFAULT_ESCALATION_CONFIG);
   const qualityRef = useRef<AudioQualityLevel>('good');
   const reciterFolderRef = useRef<string>('Alafasy_128kbps');
@@ -368,8 +402,16 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     correctionScopeRef.current = correctionScope;
   }, [correctionScope]);
   useEffect(() => {
-    advancedAccuracyRef.current = advancedAccuracy;
-  }, [advancedAccuracy]);
+    matchAccuracyRef.current = matchAccuracy;
+  }, [matchAccuracy]);
+  useEffect(() => {
+    maxPromptsRef.current = recSettings.maxAutoPromptsPerWord;
+    sheikhVolumeRef.current = recSettings.sheikhVolume;
+    playCorrectionAudioRef.current = recSettings.playCorrectionAudio;
+    pauseAsrDuringSheikhRef.current = recSettings.pauseAsrDuringSheikh;
+    autoResumeAsrAfterSheikhRef.current = recSettings.autoResumeAsrAfterSheikh;
+    guardAgainstSheikhEchoRef.current = recSettings.guardAgainstSheikhEcho;
+  }, [recSettings]);
   useEffect(() => {
     escalationRef.current = escalation;
   }, [escalation]);
@@ -392,12 +434,51 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     speechSupportedRef.current = speechSupported;
   }, [speechSupported]);
 
-  // Sync preferred reciter from user settings
+  // Reload & sync per-user recitation settings when user changes or SettingsPage saves
+  const applyLoadedSettings = useCallback((loaded: RecitationSettings) => {
+    setRecSettings(loaded);
+    setSpeechLang(loaded.speechLang);
+    setMatchAccuracy(loaded.matchAccuracy);
+    setAdvancedAccuracy(loaded.matchAccuracy === 'strict');
+    setVadSensitivity(resolveVadSensitivity(loaded.micSensitivityMode));
+    monitorRef.current.updateOptions({
+      sensitivity: resolveVadSensitivity(loaded.micSensitivityMode),
+      longPauseSec: Math.max(3.2, loaded.silenceWaitSec),
+    });
+    setSilenceWaitSec(loaded.silenceWaitSec);
+    setCorrectionTriggerMode(loaded.correctionTriggerMode);
+    setCorrectAfterAttempt(loaded.correctAfterAttempt);
+    if (getReciterByFolder(loaded.defaultReciterFolder)) {
+      setReciterFolder(loaded.defaultReciterFolder);
+    }
+  }, []);
+
   useEffect(() => {
-    if (settings?.preferredReciter && getReciterByFolder(settings.preferredReciter)) {
+    applyLoadedSettings(loadRecitationSettings(userId));
+  }, [applyLoadedSettings, userId]);
+
+  useEffect(() => {
+    const onSettingsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string; settings?: RecitationSettings }>).detail;
+      if (!detail?.settings) return;
+      const expectedKey = userId ?? 'guest';
+      if (detail.userId && detail.userId !== expectedKey) return;
+      applyLoadedSettings(detail.settings);
+    };
+    window.addEventListener(RECITATION_SETTINGS_EVENT, onSettingsChanged);
+    return () => window.removeEventListener(RECITATION_SETTINGS_EVENT, onSettingsChanged);
+  }, [applyLoadedSettings, userId]);
+
+  // Sync preferred reciter from AuthContext only if user hasn't explicitly customized local recitation settings
+  useEffect(() => {
+    if (
+      !recSettings.updatedAtIso &&
+      settings?.preferredReciter &&
+      getReciterByFolder(settings.preferredReciter)
+    ) {
       setReciterFolder(settings.preferredReciter);
     }
-  }, [settings?.preferredReciter]);
+  }, [recSettings.updatedAtIso, settings?.preferredReciter]);
 
   // Force local audio recording OFF by default for kids
   useEffect(() => {
@@ -705,7 +786,12 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
 
       // Gate ASR & silence timer synchronously BEFORE fetching or starting audio
       if (phaseRef.current === 'active') {
-        gateAsrForSheikhAudio();
+        if (pauseAsrDuringSheikhRef.current) {
+          gateAsrForSheikhAudio();
+        } else {
+          isSheikhAudioActiveRef.current = true;
+          monitorRef.current.setPaused(true);
+        }
         setSheikhStateSync(nextSheikhState);
       }
       setPlayingHelpAudio(true);
@@ -713,9 +799,19 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       if (params.promptNoteAr) setBriefPromptNote(params.promptNoteAr);
 
       const finishAndResume = () => {
+        lastSheikhEndedAtRef.current = Date.now();
         setPlayingHelpAudio(false);
         if (phaseRef.current === 'active') {
-          resumeAsrAfterSheikhAudio(params.afterState);
+          if (autoResumeAsrAfterSheikhRef.current) {
+            resumeAsrAfterSheikhAudio(params.afterState);
+          } else {
+            isSheikhAudioActiveRef.current = false;
+            echoCooldownUntilRef.current = Date.now() + ECHO_COOLDOWN_MS;
+            monitorRef.current.setPaused(false);
+            monitorRef.current.resetSilenceTimer();
+            setSheikhStateSync(params.afterState);
+            setBriefPromptNote('انتهى صوت الشيخ. استئناف التعرف الصوتي التلقائي متوقف من الإعدادات.');
+          }
         } else if (phaseRef.current === 'paused') {
           isSheikhAudioActiveRef.current = false;
           setSheikhStateSync('PAUSED');
@@ -755,13 +851,17 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         setFallbackBadgeReason(null);
       }
 
-      segmentPlayerRef.current.play(plan, {
-        onEnd: finishAndResume,
-        onError: (msgAr) => {
-          setRecError(msgAr);
-          finishAndResume();
+      segmentPlayerRef.current.play(
+        plan,
+        {
+          onEnd: finishAndResume,
+          onError: (msgAr) => {
+            setRecError(msgAr);
+            finishAndResume();
+          },
         },
-      });
+        { volume: sheikhVolumeRef.current },
+      );
     },
     [gateAsrForSheikhAudio, globalAudioPlaying, resumeAsrAfterSheikhAudio, setSheikhStateSync, stopPlaybackKeepingReciter],
   );
@@ -795,6 +895,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         lastWordGlobalIndex: autoPromptStateRef.current.globalIndex,
         lastCount: autoPromptStateRef.current.count,
         currentWordGlobalIndex: curToken.globalIndex,
+        maxAutoPrompts: maxPromptsRef.current,
       });
       autoPromptStateRef.current = {
         globalIndex: decision.nextWordGlobalIndex,
@@ -804,7 +905,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       if (!decision.shouldAutoPrompt) {
         setSilencePromptExhausted(true);
         setBriefPromptNote(
-          'أُوقف التلقين التلقائي لهذا الموضع بعد محاولتين حتى لا يتكرر الصوت. يمكنك إعادة الاستماع يدويًا أو مواصلة التلاوة.',
+          `أُوقف التلقين التلقائي لهذا الموضع بعد ${maxPromptsRef.current} ${maxPromptsRef.current === 1 ? 'محاولة' : 'محاولات'} حتى لا يتكرر الصوت. يمكنك إعادة الاستماع يدويًا أو مواصلة التلاوة.`,
         );
         updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
         return;
@@ -884,7 +985,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       }
 
       const prev = engineRef.current;
-      const minConfidence = resolveAccuracyConfidenceThreshold(advancedAccuracyRef.current);
+      const minConfidence = resolveMatchAccuracyConfidence(matchAccuracyRef.current);
       const activeQuality = qualityRef.current;
       const next = processSpokenWord({
         state: prev,
@@ -952,7 +1053,17 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
           currentWordIndexInAyah: errToken.wordIndexInAyah,
         });
 
-        if (action.shouldPlay) {
+        const safeToPlayCorrection = canPlaySheikhCorrectionAudio({
+          playCorrectionAudio: playCorrectionAudioRef.current,
+          guardAgainstSheikhEcho: guardAgainstSheikhEchoRef.current,
+          isSheikhAudioActive: isSheikhAudioActiveRef.current,
+          inEchoCooldown: Date.now() < echoCooldownUntilRef.current,
+          micRecentlyHeardSheikhEcho:
+            Date.now() < lastSheikhEndedAtRef.current + 900 &&
+            monitorRef.current.isRecentlySpeaking(350),
+        });
+
+        if (action.shouldPlay && safeToPlayCorrection) {
           void playSheikhSegment({
             purpose: 'correction',
             ayahNumber: errToken.ayahNumber,
@@ -1016,7 +1127,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       }
       const transcriptParts: string[] = [];
       let sawActiveInterimSpeech = false;
-      const minConfidence = resolveAccuracyConfidenceThreshold(advancedAccuracyRef.current);
+      const minConfidence = resolveMatchAccuracyConfidence(matchAccuracyRef.current);
       for (let i = 0; i < ev.results.length; i++) {
         const res = ev.results[i];
         if (!res || !res[0]) continue;
@@ -1729,15 +1840,27 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowSettings((p) => !p)}
-                aria-expanded={showSettings}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
-              >
-                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>إعدادات الشيخ والتسميع</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSettings((p) => !p)}
+                  aria-expanded={showSettings}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+                >
+                  <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>إعدادات سريعة</span>
+                </button>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1B5E4A]/40 bg-[#EEF4F1] px-3.5 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#DFEBE5] dark:border-[#4DA88A]/45 dark:bg-[#192822] dark:text-[#7ED3B6]"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>صفحة الإعدادات الكاملة</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {quran && currentSurah && (
@@ -1811,7 +1934,11 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     <select
                       id="opt-correction-mode"
                       value={correctionTriggerMode}
-                      onChange={(e) => setCorrectionTriggerMode(e.target.value as CorrectionTriggerMode)}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as CorrectionTriggerMode;
+                        setCorrectionTriggerMode(nextMode);
+                        saveRecitationSettings(userId, { correctionTriggerMode: nextMode });
+                      }}
                       className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
                     >
                       <option value="immediate">فوري (من أول خطأ مؤكد)</option>
@@ -1832,7 +1959,10 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                       disabled={correctionTriggerMode !== 'after_n'}
                       value={correctAfterAttempt}
                       ariaLabelAr="عدد الأخطاء قبل التصحيح"
-                      onChange={(val) => setCorrectAfterAttempt(val)}
+                      onChange={(val) => {
+                        setCorrectAfterAttempt(val);
+                        saveRecitationSettings(userId, { correctAfterAttempt: val });
+                      }}
                     />
                   </div>
                   <div>
@@ -1906,7 +2036,11 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     <select
                       id="opt-reciter"
                       value={reciterFolder}
-                      onChange={(e) => setReciterFolder(e.target.value)}
+                      onChange={(e) => {
+                        const nextFolder = e.target.value;
+                        setReciterFolder(nextFolder);
+                        saveRecitationSettings(userId, { defaultReciterFolder: nextFolder });
+                      }}
                       className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
                     >
                       {VERIFIED_RECITERS.map((r) => (
@@ -1919,7 +2053,11 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                     <select
                       id="opt-speech-lang"
                       value={speechLang}
-                      onChange={(e) => setSpeechLang(e.target.value)}
+                      onChange={(e) => {
+                        const nextLang = e.target.value as 'ar-SA' | 'ar-EG' | 'ar-AE';
+                        setSpeechLang(nextLang);
+                        saveRecitationSettings(userId, { speechLang: nextLang });
+                      }}
                       className="mt-1.5 h-9 w-full rounded-lg border border-[#D4CFC3] bg-white px-2.5 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
                     >
                       <option value="ar-SA">العربية (ar-SA) – الأفضل للفصحى</option>
@@ -1979,7 +2117,13 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                         id="opt-advanced-accuracy"
                         type="checkbox"
                         checked={advancedAccuracy}
-                        onChange={(e) => setAdvancedAccuracy(e.target.checked)}
+                        onChange={(e) => {
+                          const strictOn = e.target.checked;
+                          const nextAcc: MatchAccuracyLevel = strictOn ? 'strict' : 'balanced';
+                          setAdvancedAccuracy(strictOn);
+                          setMatchAccuracy(nextAcc);
+                          saveRecitationSettings(userId, { matchAccuracy: nextAcc });
+                        }}
                         className="h-4 w-4 accent-[#1B5E4A]"
                       />
                       <span><strong>وضع الدقة المتقدمة:</strong> رفع عتبة الثقة إلى 68% لتقليل الأخطاء الوهمية</span>
@@ -2377,15 +2521,17 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
                           <span key={token.globalIndex}>
                             <span
                               className={`mx-0.5 inline-block rounded px-1 transition-colors ${
-                                isMatched
+                                isMatched && recSettings.highlightCorrectWords
                                   ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
-                                  : isErrorLocked
+                                  : isErrorLocked && recSettings.highlightErrors
                                     ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
-                                    : isPrompted
+                                    : isPrompted && recSettings.highlightPromptedWords
                                       ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
-                                      : isCurrent
+                                      : isCurrent && recSettings.showCurrentWordIndicator
                                         ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
-                                        : 'text-[#6B746F] dark:text-[#7F8C85]'
+                                        : isMatched
+                                          ? 'text-[#1E2421] dark:text-[#EDF1EE]'
+                                          : 'text-[#6B746F] dark:text-[#7F8C85]'
                               }`}
                             >
                               {shouldMask ? '••••' : token.originalText}
@@ -2403,9 +2549,26 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
               </div>
             )}
 
-            {(liveTranscript || phase === 'active' || !speechSupported) && (
+            {recSettings.showDiagnostics && (
+              <div className="mt-5 rounded-lg border border-dashed border-[#D4CFC3] bg-[#FAF9F6] px-4 py-3 text-[11px] leading-6 text-[#4C5550] tabular-nums dark:border-[#2E3B36] dark:bg-[#131917] dark:text-[#A3B0A9]">
+                <p className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">التفاصيل التشخيصية للتسميع</p>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  <span>اللغة: <strong>{speechLang}</strong></span>
+                  <span>عتبة الدقة: <strong>{Math.round(resolveMatchAccuracyConfidence(matchAccuracy) * 100)}%</strong> ({matchAccuracy === 'strict' ? 'دقيق' : matchAccuracy === 'flexible' ? 'مرن' : 'متوازن'})</span>
+                  <span>حساسية الصوت: <strong>{vadSensitivity.toFixed(2)}×</strong></span>
+                  <span>أرضية الضوضاء: <strong>{audioSnap.noiseFloor.toFixed(3)}</strong></span>
+                  <span>مستوى الصوت: <strong>{Math.round(audioSnap.level * 100)}%</strong></span>
+                  <span>دورة ASR: <strong>#{asrTrackerRef.current.epoch}</strong></span>
+                  <span>كلمات معلقة: <strong>{asrTrackerRef.current.pendingHistory.length}</strong></span>
+                  <span>القارئ: <strong>{reciterSupportsWordSegments(activeReciter.id) ? 'توقيت كلمات' : 'آية كاملة'}</strong></span>
+                  <span>صوت الشيخ: <strong>{Math.round(recSettings.sheikhVolume * 100)}%</strong></span>
+                </div>
+              </div>
+            )}
+
+            {((recSettings.showLiveTranscript && liveTranscript) || phase === 'active' || !speechSupported) && (
               <div className="mt-6 border-t border-[#E5E2DA] pt-4 dark:border-[#28332F]">
-                {liveTranscript && (
+                {recSettings.showLiveTranscript && liveTranscript && (
                   <div className="mb-3">
                     <p className="text-xs font-medium text-[#5A635E]">الكلام الملتقط لحظيًا (مساعدة فقط):</p>
                     <p className="mt-1 rounded-lg bg-[#F7F6F2] px-4 py-2.5 text-sm leading-7 dark:bg-[#111614]">
