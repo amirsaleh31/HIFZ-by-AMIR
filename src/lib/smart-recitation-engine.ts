@@ -703,14 +703,180 @@ export function registerPauseTimeout(
 }
 
 /**
- * Splits an incremental ASR transcript chunk into newly appended Arabic words
- * compared to the previously processed word count for that result index.
+ * Splits an incremental ASR transcript chunk into newly appended (or corrected trailing)
+ * Arabic words compared to the previously processed words for that result index.
+ * Preserves exact spoken word order and never drops a corrected final word of equal length.
  */
 export function extractNewTranscriptWords(previousText: string, currentText: string): string[] {
   const prevWords = previousText.trim().split(/\s+/).filter(Boolean);
   const currWords = currentText.trim().split(/\s+/).filter(Boolean);
-  if (currWords.length <= prevWords.length) return [];
-  return currWords.slice(prevWords.length);
+  if (currWords.length === 0) return [];
+  if (prevWords.length === 0) return currWords;
+
+  let prefixLen = 0;
+  const maxPrefix = Math.min(prevWords.length, currWords.length);
+  while (prefixLen < maxPrefix) {
+    const pNorm = normalizeForQuranMatch(prevWords[prefixLen]);
+    const cNorm = normalizeForQuranMatch(currWords[prefixLen]);
+    if (pNorm !== cNorm) break;
+    prefixLen += 1;
+  }
+
+  if (prefixLen === prevWords.length) {
+    if (currWords.length <= prevWords.length) return [];
+    return currWords.slice(prevWords.length);
+  }
+
+  // If the transcript revised an earlier word (e.g., interim correction in final),
+  // return the corrected words from the first divergence point onward.
+  return currWords.slice(prefixLen);
+}
+
+export interface AsrResultEntryState {
+  finalized: boolean;
+  emittedWords: string[];
+}
+
+export interface AsrResultTracker {
+  entries: Map<number, AsrResultEntryState>;
+  clear: () => void;
+}
+
+/**
+ * Tracks per-result-index SpeechRecognition progress across interim and final events.
+ * Guarantees:
+ * - Low-confidence interim results NEVER mark text as processed (so subsequent final is preserved).
+ * - Interim -> final transitions with the same word or corrected word are emitted cleanly.
+ * - Duplicate final events for the same result index are ignored.
+ * - Sequential words preserve exact spoken order.
+ */
+export function createAsrResultTracker(): AsrResultTracker {
+  const entries = new Map<number, AsrResultEntryState>();
+  return {
+    entries,
+    clear: () => entries.clear(),
+  };
+}
+
+export function extractAsrResultDelta(params: {
+  tracker: AsrResultTracker;
+  resultIndex: number;
+  transcript: string;
+  isFinal: boolean;
+  rawConfidence: number;
+  interimMinConfidence?: number;
+}): {
+  wordsToProcess: string[];
+  effectiveConfidence: number;
+  hasSpeechActivity: boolean;
+  ignoredDuplicateFinal: boolean;
+} {
+  const interimThreshold = params.interimMinConfidence ?? 0.6;
+  const currWords = params.transcript.trim().split(/\s+/).filter(Boolean);
+  const existing = params.tracker.entries.get(params.resultIndex) ?? {
+    finalized: false,
+    emittedWords: [],
+  };
+
+  if (existing.finalized) {
+    return {
+      wordsToProcess: [],
+      effectiveConfidence: 0,
+      hasSpeechActivity: false,
+      ignoredDuplicateFinal: params.isFinal,
+    };
+  }
+
+  const effectiveConfidence = params.isFinal
+    ? params.rawConfidence > 0
+      ? params.rawConfidence
+      : 0.72
+    : params.rawConfidence;
+
+  if (!params.isFinal && effectiveConfidence < interimThreshold) {
+    // IMPORTANT: Do NOT persist interim text in emittedWords or finalized!
+    // Return speech activity flag only so silence timer pauses without moving cursor.
+    return {
+      wordsToProcess: [],
+      effectiveConfidence,
+      hasSpeechActivity: currWords.length > 0,
+      ignoredDuplicateFinal: false,
+    };
+  }
+
+  let wordsToProcess: string[];
+  if (existing.emittedWords.length === 0) {
+    wordsToProcess = currWords;
+  } else {
+    let prefixLen = 0;
+    const maxPrefix = Math.min(existing.emittedWords.length, currWords.length);
+    while (prefixLen < maxPrefix) {
+      const pNorm = normalizeForQuranMatch(existing.emittedWords[prefixLen]);
+      const cNorm = normalizeForQuranMatch(currWords[prefixLen]);
+      if (pNorm !== cNorm) break;
+      prefixLen += 1;
+    }
+
+    if (prefixLen === existing.emittedWords.length) {
+      wordsToProcess = currWords.slice(existing.emittedWords.length);
+    } else if (params.isFinal) {
+      // Final result revised an earlier high-confidence interim word — emit from first change.
+      wordsToProcess = currWords.slice(prefixLen);
+    } else {
+      // Unstable interim revision: wait for final instead of emitting speculative rewrites.
+      return {
+        wordsToProcess: [],
+        effectiveConfidence,
+        hasSpeechActivity: currWords.length > 0,
+        ignoredDuplicateFinal: false,
+      };
+    }
+  }
+
+  params.tracker.entries.set(params.resultIndex, {
+    finalized: params.isFinal,
+    emittedWords: currWords,
+  });
+
+  return {
+    wordsToProcess,
+    effectiveConfidence,
+    hasSpeechActivity: currWords.length > 0,
+    ignoredDuplicateFinal: false,
+  };
+}
+
+export const MAX_AUTO_SILENCE_PROMPTS_PER_WORD = 2;
+
+export function nextSilencePromptDecision(params: {
+  lastWordGlobalIndex: number;
+  lastCount: number;
+  currentWordGlobalIndex: number;
+  maxAutoPrompts?: number;
+}): {
+  shouldAutoPrompt: boolean;
+  nextWordGlobalIndex: number;
+  nextCount: number;
+  exhausted: boolean;
+} {
+  const limit = Math.max(1, params.maxAutoPrompts ?? MAX_AUTO_SILENCE_PROMPTS_PER_WORD);
+  const currentCount =
+    params.lastWordGlobalIndex === params.currentWordGlobalIndex ? params.lastCount : 0;
+  if (currentCount >= limit) {
+    return {
+      shouldAutoPrompt: false,
+      nextWordGlobalIndex: params.currentWordGlobalIndex,
+      nextCount: currentCount,
+      exhausted: true,
+    };
+  }
+  const nextCount = currentCount + 1;
+  return {
+    shouldAutoPrompt: true,
+    nextWordGlobalIndex: params.currentWordGlobalIndex,
+    nextCount,
+    exhausted: false,
+  };
 }
 
 /**

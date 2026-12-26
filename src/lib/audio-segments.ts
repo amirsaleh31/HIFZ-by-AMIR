@@ -15,7 +15,10 @@ export interface AyahTimingEntry {
   ayahNumber: number;
   startMs: number;
   endMs: number;
+  /** Unique 0-based word segments (contiguous splits merged; waqf-repeat uses latest connected span). */
   segments: WordSegment[];
+  /** Optional chronological list of all valid QDC segments (including waqf-repeat occurrences). */
+  rawSegments?: WordSegment[];
 }
 
 export interface SurahSegmentBundle {
@@ -73,6 +76,9 @@ const FETCH_TIMEOUT_MS = 4500;
 const LEAD_PADDING_MS = 75;
 const TAIL_PADDING_MS = 110;
 const FADE_OUT_MS = 95;
+const CONTIGUOUS_SPLIT_GAP_MS = 250;
+const INITIAL_LOAD_TIMEOUT_MS = 12_000;
+const BUFFER_STALL_TIMEOUT_MS = 10_000;
 
 const memoryCache = new Map<string, SurahSegmentBundle | null>();
 const inflightRequests = new Map<string, Promise<SurahSegmentBundle | null>>();
@@ -197,7 +203,7 @@ export function parseQdcSegmentResponse(
       continue;
     }
 
-    const segments: WordSegment[] = [];
+    const validRaw: WordSegment[] = [];
     if (Array.isArray(item.segments)) {
       for (const tuple of item.segments) {
         if (!Array.isArray(tuple) || tuple.length < 3) continue;
@@ -214,16 +220,48 @@ export function parseQdcSegmentResponse(
         ) {
           continue;
         }
-        segments.push({ wordIndex: wordPos1 - 1, startMs, endMs });
+        validRaw.push({ wordIndex: wordPos1 - 1, startMs, endMs });
       }
-      segments.sort((a, b) => a.wordIndex - b.wordIndex);
     }
+
+    // Keep chronological order so waqf-and-repeat spans remain intact
+    validRaw.sort((a, b) => a.startMs - b.startMs || a.wordIndex - b.wordIndex);
+
+    // Group by wordIndex:
+    // - Adjacent chunks for the same word (gap <= 250ms, e.g. Al-Baqarah 2:22 word 8) are merged.
+    // - Non-adjacent repeats (waqf + ibtida, e.g. Al-Baqarah 2:14 words 7-11) preserve all merged
+    //   occurrences in rawSegments; unique `segments` stores the last connected occurrence.
+    const mergedRaw: WordSegment[] = [];
+    for (const seg of validRaw) {
+      const prev = mergedRaw[mergedRaw.length - 1];
+      if (
+        prev &&
+        prev.wordIndex === seg.wordIndex &&
+        seg.startMs - prev.endMs <= CONTIGUOUS_SPLIT_GAP_MS
+      ) {
+        mergedRaw[mergedRaw.length - 1] = {
+          wordIndex: prev.wordIndex,
+          startMs: Math.min(prev.startMs, seg.startMs),
+          endMs: Math.max(prev.endMs, seg.endMs),
+        };
+      } else {
+        mergedRaw.push(seg);
+      }
+    }
+
+    const byWord = new Map<number, WordSegment>();
+    for (const seg of mergedRaw) {
+      // Later occurrence after a waqf-repeat connects smoothly to the remainder of the ayah
+      byWord.set(seg.wordIndex, seg);
+    }
+    const segments = Array.from(byWord.values()).sort((a, b) => a.wordIndex - b.wordIndex);
 
     ayahs[aNum] = {
       ayahNumber: aNum,
       startMs: ayahFrom,
       endMs: ayahTo,
       segments,
+      rawSegments: mergedRaw,
     };
   }
 
@@ -344,23 +382,70 @@ export function buildSegmentPlaybackPlan(params: {
 
   const safeStart = Math.max(0, params.wordStartIndex);
   const safeEnd = Math.max(safeStart, params.wordEndIndex);
-  const segStart = ayahEntry.segments.find((s) => s.wordIndex === safeStart);
-  const segEnd = ayahEntry.segments.find((s) => s.wordIndex === safeEnd);
 
-  if (!segStart || !segEnd || segEnd.endMs <= segStart.startMs) {
+  let segStart: WordSegment | undefined;
+  let segEnd: WordSegment | undefined;
+
+  // Prefer a clean chronological, non-repeating run inside rawSegments when QDC has waqf-repeat entries.
+  const rawList = ayahEntry.rawSegments;
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const neededCount = safeEnd - safeStart + 1;
+    for (let i = 0; i <= rawList.length - neededCount; i++) {
+      if (rawList[i].wordIndex !== safeStart) continue;
+      let validRun = true;
+      for (let offset = 1; offset < neededCount; offset++) {
+        if (rawList[i + offset].wordIndex !== safeStart + offset) {
+          validRun = false;
+          break;
+        }
+        if (rawList[i + offset].startMs < rawList[i + offset - 1].startMs) {
+          validRun = false;
+          break;
+        }
+      }
+      if (validRun) {
+        segStart = rawList[i];
+        segEnd = rawList[i + neededCount - 1];
+        break;
+      }
+    }
+  }
+
+  if (!segStart || !segEnd) {
+    segStart = ayahEntry.segments.find((s) => s.wordIndex === safeStart);
+    segEnd = ayahEntry.segments.find((s) => s.wordIndex === safeEnd);
+  }
+
+  if (
+    !segStart ||
+    !segEnd ||
+    !Number.isFinite(segStart.startMs) ||
+    !Number.isFinite(segEnd.endMs) ||
+    segStart.startMs < 0 ||
+    segEnd.endMs <= segStart.startMs
+  ) {
     return { mode: 'full_ayah_fallback', audioUrl: fallbackUrl, reason: 'word_mismatch' };
   }
 
-  const paddedStart = Math.max(ayahEntry.startMs, segStart.startMs - LEAD_PADDING_MS);
-  const paddedEnd = Math.min(ayahEntry.endMs, segEnd.endMs + TAIL_PADDING_MS);
+  // Some verified QDC recordings (e.g., Dosari 1:1 where ayah startMs=280 while seg1.startMs=180,
+  // or Alafasy 18:2 where ayah startMs=11180 while seg1.startMs=10705) place word 1 slightly earlier
+  // than timestamp_from. Do NOT clip the beginning of the spoken word; clamp strictly to file start (0).
+  const minBound = Math.max(0, Math.min(ayahEntry.startMs, segStart.startMs));
+  const maxBound = Math.max(ayahEntry.endMs, segEnd.endMs);
+  const paddedStart = Math.max(minBound, segStart.startMs - LEAD_PADDING_MS);
+  const paddedEnd = Math.min(maxBound, segEnd.endMs + TAIL_PADDING_MS);
+
+  if (!Number.isFinite(paddedStart) || !Number.isFinite(paddedEnd) || paddedEnd <= paddedStart) {
+    return { mode: 'full_ayah_fallback', audioUrl: fallbackUrl, reason: 'word_mismatch' };
+  }
 
   return {
     mode: 'word_segment',
     audioUrl: params.bundle.audioUrl,
     startMs: paddedStart,
     endMs: Math.max(segStart.startMs + 120, paddedEnd),
-    ayahStartMs: ayahEntry.startMs,
-    ayahEndMs: ayahEntry.endMs,
+    ayahStartMs: Math.min(ayahEntry.startMs, segStart.startMs),
+    ayahEndMs: Math.max(ayahEntry.endMs, segEnd.endMs),
     wordStart: safeStart,
     wordEnd: safeEnd,
     source: 'qdc_v4',
@@ -418,15 +503,132 @@ export function preloadAyahResources(
   });
 }
 
+export interface SliceStopTimerController {
+  markSeeked: () => void;
+  markPlaying: (currentTimeSec: number, durationSec?: number) => void;
+  markWaitingOrStalled: () => void;
+  getState: () => {
+    hasStartedPlaying: boolean;
+    seekSettled: boolean;
+    stopTimerArmed: boolean;
+    loadTimerArmed: boolean;
+    settled: boolean;
+  };
+  cancel: () => void;
+}
+
+/**
+ * Pure state controller governing when a word-slice stopTimer may start.
+ * Guarantees stopTimer NEVER fires before both seeked + playing occur, pauses cleanly
+ * during buffering/stalls, and enforces single-fire completion.
+ */
+export function createSliceStopTimerController(params: {
+  startSec: number;
+  endSec: number;
+  requiresSeek: boolean;
+  loadTimeoutMs?: number;
+  stallTimeoutMs?: number;
+  bufferMarginMs?: number;
+  onFinish: () => void;
+  onLoadTimeout: () => void;
+  setTimeoutFn?: (fn: () => void, ms: number) => unknown;
+  clearTimeoutFn?: (handle: unknown) => void;
+}): SliceStopTimerController {
+  const loadMs = params.loadTimeoutMs ?? INITIAL_LOAD_TIMEOUT_MS;
+  const stallMs = params.stallTimeoutMs ?? BUFFER_STALL_TIMEOUT_MS;
+  const marginMs = params.bufferMarginMs ?? 280;
+  const setT = params.setTimeoutFn ?? ((fn, ms) => window.setTimeout(fn, ms));
+  const clearT = params.clearTimeoutFn ?? ((h) => window.clearTimeout(h as number));
+
+  let seekSettled = !params.requiresSeek;
+  let hasStartedPlaying = false;
+  let settled = false;
+  let stopTimerHandle: unknown = null;
+  let loadTimerHandle: unknown = null;
+
+  const clearStop = () => {
+    if (stopTimerHandle !== null) {
+      clearT(stopTimerHandle);
+      stopTimerHandle = null;
+    }
+  };
+  const clearLoad = () => {
+    if (loadTimerHandle !== null) {
+      clearT(loadTimerHandle);
+      loadTimerHandle = null;
+    }
+  };
+
+  const armLoad = (ms: number) => {
+    clearLoad();
+    loadTimerHandle = setT(() => {
+      loadTimerHandle = null;
+      if (settled) return;
+      settled = true;
+      clearStop();
+      params.onLoadTimeout();
+    }, ms);
+  };
+
+  // Start initial load timeout immediately to avoid infinite silent hangs on dead networks
+  armLoad(loadMs);
+
+  return {
+    markSeeked: () => {
+      if (settled) return;
+      seekSettled = true;
+    },
+    markPlaying: (currentTimeSec: number, durationSec?: number) => {
+      if (settled) return;
+      if (!seekSettled) return;
+      clearLoad();
+      hasStartedPlaying = true;
+      clearStop();
+      const effectiveEnd =
+        typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+          ? Math.min(params.endSec, durationSec)
+          : params.endSec;
+      const anchor = Math.max(params.startSec, currentTimeSec);
+      const remainingMs = Math.max(250, (effectiveEnd - anchor) * 1000 + marginMs);
+      stopTimerHandle = setT(() => {
+        stopTimerHandle = null;
+        if (settled) return;
+        settled = true;
+        clearLoad();
+        params.onFinish();
+      }, remainingMs);
+    },
+    markWaitingOrStalled: () => {
+      if (settled) return;
+      // Pause slice stop timer while audio buffers so slow networks never cut off word 1
+      clearStop();
+      armLoad(stallMs);
+    },
+    getState: () => ({
+      hasStartedPlaying,
+      seekSettled,
+      stopTimerArmed: stopTimerHandle !== null,
+      loadTimerArmed: loadTimerHandle !== null,
+      settled,
+    }),
+    cancel: () => {
+      settled = true;
+      clearStop();
+      clearLoad();
+    },
+  };
+}
+
 /**
  * Precision single-channel audio slicer for Sheikh corrections and silence prompts.
- * Uses a single reusable HTMLAudioElement with generation tokens so rapid mic/audio
- * transitions can NEVER overlap clips. Applies smooth volume fade-out near endMs.
+ * Uses a single reusable HTMLAudioElement with generation tokens, event cleanup,
+ * single-fire settlement, and buffering-aware stop timers.
  */
 export class AudioSegmentPlayer {
   private audio: HTMLAudioElement | null = null;
   private rafId: number | null = null;
-  private stopTimer: number | null = null;
+  private sliceController: SliceStopTimerController | null = null;
+  private cleanupListeners: Array<() => void> = [];
   private playGen = 0;
   private currentUrl = '';
 
@@ -438,20 +640,33 @@ export class AudioSegmentPlayer {
     return this.audio;
   }
 
-  private clearTimers(): void {
+  private clearActiveResources(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    if (this.stopTimer !== null) {
-      window.clearTimeout(this.stopTimer);
-      this.stopTimer = null;
+    if (this.sliceController) {
+      this.sliceController.cancel();
+      this.sliceController = null;
     }
+    for (const off of this.cleanupListeners) {
+      try {
+        off();
+      } catch {
+        // ignore listener cleanup errors
+      }
+    }
+    this.cleanupListeners = [];
+  }
+
+  private bind(el: HTMLAudioElement, event: string, handler: EventListener, once = false): void {
+    el.addEventListener(event, handler, once ? { once: true } : undefined);
+    this.cleanupListeners.push(() => el.removeEventListener(event, handler));
   }
 
   stop(): void {
     this.playGen += 1;
-    this.clearTimers();
+    this.clearActiveResources();
     if (this.audio) {
       try {
         this.audio.pause();
@@ -466,7 +681,7 @@ export class AudioSegmentPlayer {
 
   /**
    * Plays either a precise millisecond segment or a full EveryAyah MP3.
-   * Resolves when playback cleanly ends, is stopped/cancelled, or errors.
+   * Guarantees callbacks fire at most ONCE per invocation.
    */
   play(
     plan: SegmentPlaybackPlan,
@@ -480,12 +695,23 @@ export class AudioSegmentPlayer {
     const gen = ++this.playGen;
     const audio = this.ensureAudio();
     audio.volume = 1;
+    let settled = false;
+    let startedNotified = false;
+
+    const notifyStartOnce = () => {
+      if (gen !== this.playGen || settled || startedNotified) return;
+      startedNotified = true;
+      callbacks?.onStart?.();
+    };
 
     const finishOk = () => {
-      if (gen !== this.playGen) return;
-      this.clearTimers();
+      if (gen !== this.playGen || settled) return;
+      settled = true;
+      this.clearActiveResources();
       try {
         audio.pause();
+        audio.onended = null;
+        audio.onerror = null;
         audio.volume = 1;
       } catch {
         // ignore
@@ -493,52 +719,78 @@ export class AudioSegmentPlayer {
       callbacks?.onEnd?.();
     };
 
-    const fail = () => {
-      if (gen !== this.playGen) return;
-      this.clearTimers();
+    const fail = (msgAr = 'تعذر تشغيل صوت القارئ الموثوق لهذا الموضع حاليًا.') => {
+      if (gen !== this.playGen || settled) return;
+      settled = true;
+      this.clearActiveResources();
       try {
         audio.pause();
+        audio.onended = null;
+        audio.onerror = null;
         audio.volume = 1;
       } catch {
         // ignore
       }
-      callbacks?.onError?.('تعذر تشغيل صوت القارئ الموثوق لهذا الموضع حاليًا.');
+      callbacks?.onError?.(msgAr);
     };
 
-    audio.onerror = fail;
+    audio.onerror = () => fail();
     audio.onended = finishOk;
 
     if (plan.mode === 'full_ayah_fallback') {
-      if (this.currentUrl !== plan.audioUrl) {
+      const sameUrl = this.currentUrl === plan.audioUrl;
+      if (!sameUrl) {
         this.currentUrl = plan.audioUrl;
         audio.src = plan.audioUrl;
-      } else {
-        audio.currentTime = 0;
+      } else if (audio.readyState >= 1) {
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
       }
       audio
         .play()
         .then(() => {
-          if (gen === this.playGen) callbacks?.onStart?.();
+          if (gen === this.playGen && !settled) notifyStartOnce();
           else audio.pause();
         })
-        .catch(fail);
+        .catch(() => fail());
       return;
     }
 
     // Word-level precision slice playback
-    const startSec = plan.startMs / 1000;
-    const endSec = plan.endMs / 1000;
-    const fadeStartSec = Math.max(startSec, (plan.endMs - FADE_OUT_MS) / 1000);
+    const startSec = Math.max(0, plan.startMs / 1000);
+    const rawEndSec = plan.endMs / 1000;
+    const getEffectiveEndSec = () =>
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? Math.min(rawEndSec, audio.duration)
+        : rawEndSec;
+
+    const requiresSeek = startSec > 0.05;
+    let seekAttempted = false;
+    let seekDone = !requiresSeek;
+
+    const controller = createSliceStopTimerController({
+      startSec,
+      endSec: rawEndSec,
+      requiresSeek,
+      onFinish: finishOk,
+      onLoadTimeout: () => fail('استغرق تحميل مقطع القارئ وقتًا أطول من المعتاد. تحقق من سرعة الاتصال ثم أعد المحاولة.'),
+    });
+    this.sliceController = controller;
 
     const monitorSlice = () => {
-      if (gen !== this.playGen) return;
+      if (gen !== this.playGen || settled) return;
+      const effectiveEndSec = getEffectiveEndSec();
+      const fadeStartSec = Math.max(startSec, effectiveEndSec - FADE_OUT_MS / 1000);
       const t = audio.currentTime;
-      if (t >= endSec) {
+      if (seekDone && t >= effectiveEndSec) {
         finishOk();
         return;
       }
-      if (t >= fadeStartSec && endSec > fadeStartSec) {
-        const remainRatio = Math.max(0, Math.min(1, (endSec - t) / (endSec - fadeStartSec)));
+      if (seekDone && t >= fadeStartSec && effectiveEndSec > fadeStartSec) {
+        const remainRatio = Math.max(0, Math.min(1, (effectiveEndSec - t) / (effectiveEndSec - fadeStartSec)));
         audio.volume = remainRatio;
       } else {
         audio.volume = 1;
@@ -546,50 +798,106 @@ export class AudioSegmentPlayer {
       this.rafId = requestAnimationFrame(monitorSlice);
     };
 
-    const startPlaybackAtOffset = () => {
-      if (gen !== this.playGen) return;
-      try {
-        audio.currentTime = startSec;
-      } catch {
-        // If seek fails before metadata is fully ready, wait for canplay/seeked
+    this.bind(audio, 'seeked', () => {
+      if (gen !== this.playGen || settled) return;
+      if (seekAttempted) {
+        seekDone = true;
+        controller.markSeeked();
+        if (!audio.paused && audio.readyState >= 3) {
+          notifyStartOnce();
+          controller.markPlaying(audio.currentTime, audio.duration);
+          if (this.rafId === null) {
+            this.rafId = requestAnimationFrame(monitorSlice);
+          }
+        }
       }
+    });
+
+    this.bind(audio, 'playing', () => {
+      if (gen !== this.playGen || settled) return;
+      if (!seekDone && Math.abs(audio.currentTime - startSec) <= 0.2) {
+        seekDone = true;
+        controller.markSeeked();
+      }
+      if (seekDone) {
+        notifyStartOnce();
+        controller.markPlaying(audio.currentTime, audio.duration);
+        if (this.rafId === null) {
+          this.rafId = requestAnimationFrame(monitorSlice);
+        }
+      }
+    });
+
+    this.bind(audio, 'waiting', () => {
+      if (gen !== this.playGen || settled) return;
+      controller.markWaitingOrStalled();
+    });
+
+    this.bind(audio, 'stalled', () => {
+      if (gen !== this.playGen || settled) return;
+      controller.markWaitingOrStalled();
+    });
+
+    const startPlaybackAtOffset = () => {
+      if (gen !== this.playGen || settled) return;
+      const clampedStart =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? Math.min(startSec, Math.max(0, audio.duration - 0.1))
+          : startSec;
+
+      if (requiresSeek) {
+        seekAttempted = true;
+        try {
+          if (Math.abs(audio.currentTime - clampedStart) <= 0.04) {
+            seekDone = true;
+            controller.markSeeked();
+          } else {
+            audio.currentTime = clampedStart;
+          }
+        } catch {
+          // If seek isn't ready yet, leave seekDone=false and let waiting/seeked recover
+        }
+      } else {
+        try {
+          if (audio.currentTime > 0.04) audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
+      }
+
       audio
         .play()
         .then(() => {
-          if (gen !== this.playGen) {
+          if (gen !== this.playGen || settled) {
             audio.pause();
             return;
           }
-          callbacks?.onStart?.();
-          this.rafId = requestAnimationFrame(monitorSlice);
-          // Safety backstop timer in case requestAnimationFrame is throttled in background tabs
-          const maxDurationMs = Math.max(350, plan.endMs - plan.startMs + 260);
-          this.stopTimer = window.setTimeout(finishOk, maxDurationMs);
+          // Do NOT start stopTimer here unless seek already settled and playback buffer is actually ready.
+          if (seekDone && audio.readyState >= 3 && !audio.paused) {
+            notifyStartOnce();
+            controller.markPlaying(audio.currentTime, audio.duration);
+            if (this.rafId === null) {
+              this.rafId = requestAnimationFrame(monitorSlice);
+            }
+          }
         })
-        .catch(fail);
+        .catch(() => fail());
     };
 
-    if (this.currentUrl !== plan.audioUrl) {
+    const sameUrl = this.currentUrl === plan.audioUrl;
+    if (!sameUrl) {
       this.currentUrl = plan.audioUrl;
       audio.src = plan.audioUrl;
-      if (audio.readyState >= 1) {
-        startPlaybackAtOffset();
-      } else {
-        const onReady = () => {
-          audio.removeEventListener('loadedmetadata', onReady);
-          startPlaybackAtOffset();
-        };
-        audio.addEventListener('loadedmetadata', onReady, { once: true });
-        audio.load();
-      }
+      this.bind(audio, 'loadedmetadata', startPlaybackAtOffset, true);
+      audio.load();
     } else if (audio.readyState >= 1) {
       startPlaybackAtOffset();
     } else {
-      const onReady = () => {
-        audio.removeEventListener('loadedmetadata', onReady);
-        startPlaybackAtOffset();
-      };
-      audio.addEventListener('loadedmetadata', onReady, { once: true });
+      this.bind(audio, 'loadedmetadata', startPlaybackAtOffset, true);
+      // Only trigger audio.load() when browser hasn't started fetching yet (NETWORK_EMPTY / NETWORK_NO_SOURCE)
+      if (audio.networkState === 0 || audio.networkState === 3) {
+        audio.load();
+      }
     }
   }
 

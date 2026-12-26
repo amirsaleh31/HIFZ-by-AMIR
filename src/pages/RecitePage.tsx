@@ -62,9 +62,11 @@ import {
   SHEIKH_STATE_LABELS_AR,
   canMarkRangeAsMastered,
   computeHintText,
+  createAsrResultTracker,
   createInitialEngineState,
   errorTypeLabelAr,
-  extractNewTranscriptWords,
+  extractAsrResultDelta,
+  nextSilencePromptDecision,
   processSpokenWord,
   registerSilencePrompt,
   resolveAccuracyConfidenceThreshold,
@@ -72,6 +74,7 @@ import {
   resolveErrorCorrectionAction,
   resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
+  type AsrResultTracker,
   type AudioQualityLevel,
   type CorrectionScope,
   type CorrectionTriggerMode,
@@ -269,6 +272,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const [fallbackBadgeReason, setFallbackBadgeReason] = useState<string | null>(null);
   const [playingHelpAudio, setPlayingHelpAudio] = useState<boolean>(false);
   const [briefPromptNote, setBriefPromptNote] = useState<string | null>(null);
+  const [silencePromptExhausted, setSilencePromptExhausted] = useState<boolean>(false);
 
   // Persistence & reports (supports both Guest local mode & verified Cloud mode)
   const [clips, setClips] = useState<Array<LocalRecitationClip & { url: string }>>([]);
@@ -305,7 +309,11 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startedAtRef = useRef<number>(0);
-  const processedResultTextRef = useRef<Map<number, string>>(new Map());
+  const asrTrackerRef = useRef<AsrResultTracker>(createAsrResultTracker());
+  const autoPromptStateRef = useRef<{ globalIndex: number; count: number }>({
+    globalIndex: -1,
+    count: 0,
+  });
   const shouldRestartAsrRef = useRef<boolean>(false);
   const restartTimerRef = useRef<number | null>(null);
   const cooldownTimerRef = useRef<number | null>(null);
@@ -314,6 +322,19 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const isSheikhAudioActiveRef = useRef<boolean>(false);
   const tokensRef = useRef<ReturnType<typeof tokenizeVerifiedAyahs>>([]);
   const engineRef = useRef<EngineState>(engine);
+
+  const updateEngine = useCallback(
+    (updater: EngineState | ((prev: EngineState) => EngineState)) => {
+      const next =
+        typeof updater === 'function'
+          ? (updater as (prev: EngineState) => EngineState)(engineRef.current)
+          : updater;
+      engineRef.current = next;
+      setEngine(next);
+      return next;
+    },
+    [],
+  );
 
   const setSheikhStateSync = useCallback((next: SheikhSessionState) => {
     sheikhStateRef.current = next;
@@ -420,7 +441,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       window.clearTimeout(cooldownTimerRef.current);
       cooldownTimerRef.current = null;
     }
-    processedResultTextRef.current.clear();
+    asrTrackerRef.current.clear();
     monitorRef.current.setPaused(true);
     const rec = recognitionRef.current;
     if (rec) {
@@ -437,7 +458,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     (targetState: 'LISTENING' | 'WAITING_REPEAT') => {
       isSheikhAudioActiveRef.current = false;
       echoCooldownUntilRef.current = Date.now() + ECHO_COOLDOWN_MS;
-      processedResultTextRef.current.clear();
+      asrTrackerRef.current.clear();
       monitorRef.current.suppressFor(ECHO_COOLDOWN_MS);
 
       if (phaseRef.current !== 'active') return;
@@ -447,11 +468,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         if (phaseRef.current !== 'active' || isSheikhAudioActiveRef.current) return;
         monitorRef.current.setPaused(false);
         monitorRef.current.resetSilenceTimer();
-        setEngine((prev) => {
-          const next = { ...prev, lastSpeechAtMs: Date.now() };
-          engineRef.current = next;
-          return next;
-        });
+        updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
         setSheikhStateSync(targetState);
         if (speechSupportedRef.current && isOnlineRef.current) {
           shouldRestartAsrRef.current = true;
@@ -477,7 +494,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         }
       }, ECHO_COOLDOWN_MS);
     },
-    [setSheikhStateSync],
+    [setSheikhStateSync, updateEngine],
   );
 
   const stopHelpAudio = useCallback(
@@ -583,9 +600,8 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     setStartAyah(safeStart);
     setEndAyah(safeEnd);
     const fresh = createInitialEngineState(Date.now());
-    setEngine(fresh);
-    engineRef.current = fresh;
-  }, [quran, initialTarget]);
+    updateEngine(fresh);
+  }, [quran, initialTarget, updateEngine]);
 
   // Ensure endAyah never exceeds current surah bounds
   useEffect(() => {
@@ -769,6 +785,27 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       const elapsedSec = (Date.now() - current.lastSpeechAtMs) / 1000;
       if (elapsedSec < silenceWaitRef.current) return;
 
+      const decision = nextSilencePromptDecision({
+        lastWordGlobalIndex: autoPromptStateRef.current.globalIndex,
+        lastCount: autoPromptStateRef.current.count,
+        currentWordGlobalIndex: curToken.globalIndex,
+      });
+      autoPromptStateRef.current = {
+        globalIndex: decision.nextWordGlobalIndex,
+        count: decision.nextCount,
+      };
+
+      if (!decision.shouldAutoPrompt) {
+        setSilencePromptExhausted(true);
+        setBriefPromptNote(
+          'أُوقف التلقين التلقائي لهذا الموضع بعد محاولتين حتى لا يتكرر الصوت. يمكنك إعادة الاستماع يدويًا أو مواصلة التلاوة.',
+        );
+        updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
+        return;
+      }
+
+      setSilencePromptExhausted(false);
+
       const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === curToken.ayahNumber);
       const target = resolveSilencePromptTarget(
         ayahWords,
@@ -776,18 +813,16 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         silenceBehaviorRef.current,
       );
 
-      setEngine((prev) => {
-        const next = registerSilencePrompt(
+      updateEngine((prev) =>
+        registerSilencePrompt(
           prev,
           tokensRef.current,
           target.globalIndices,
           silenceBehaviorRef.current,
           Date.now(),
           isSheikhAudioActiveRef.current,
-        );
-        engineRef.current = next;
-        return next;
-      });
+        ),
+      );
 
       // Clear brief prompt highlight after 4.5s
       if (promptHighlightTimerRef.current !== null) {
@@ -795,7 +830,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       }
       promptHighlightTimerRef.current = window.setTimeout(() => {
         promptHighlightTimerRef.current = null;
-        setEngine((prev) => ({ ...prev, promptedGlobalIndices: [] }));
+        updateEngine((prev) => ({ ...prev, promptedGlobalIndices: [] }));
       }, 4500);
 
       if (target.mode === 'visual_hint') {
@@ -817,7 +852,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
       });
     }, 450);
     return () => window.clearInterval(id);
-  }, [phase, playSheikhSegment, setSheikhStateSync]);
+  }, [phase, playSheikhSegment, setSheikhStateSync, updateEngine]);
 
   const applySpokenWord = useCallback(
     (word: string, confidence: number) => {
@@ -845,18 +880,20 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         suppressed: false,
       });
 
-      engineRef.current = next;
-      setEngine(next);
+      updateEngine(next);
 
       if (next.status === 'completed') {
         shouldRestartAsrRef.current = false;
+        setSilencePromptExhausted(false);
         setPhase('ended');
         setSheikhStateSync('IDLE');
         return;
       }
 
-      // If student recovered and matched the word -> return cleanly to LISTENING
+      // If student recovered and matched the word -> reset auto-prompt counter & return cleanly to LISTENING
       if (next.cursorIndex > prev.cursorIndex) {
+        autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+        setSilencePromptExhausted(false);
         setBriefPromptNote(null);
         setSheikhStateSync('LISTENING');
         return;
@@ -893,7 +930,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         }
       }
     },
-    [playSheikhSegment, setSheikhStateSync],
+    [playSheikhSegment, setSheikhStateSync, updateEngine],
   );
 
   const attachSpeechRecognition = () => {
@@ -909,7 +946,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
-    processedResultTextRef.current.clear();
+    asrTrackerRef.current.clear();
 
     rec.onresult = (ev) => {
       if (
@@ -920,29 +957,35 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
         return;
       }
       const transcriptParts: string[] = [];
+      let sawActiveInterimSpeech = false;
       for (let i = 0; i < ev.results.length; i++) {
         const res = ev.results[i];
         if (!res || !res[0]) continue;
         const text = res[0].transcript || '';
         transcriptParts.push(text);
         if (i >= ev.resultIndex) {
-          const prevText = processedResultTextRef.current.get(i) ?? '';
-          const newWords = extractNewTranscriptWords(prevText, text);
-          if (newWords.length > 0) {
-            processedResultTextRef.current.set(i, text);
-            const rawConf = typeof res[0].confidence === 'number' ? res[0].confidence : 0;
-            const conf = res.isFinal ? (rawConf > 0 ? rawConf : 0.72) : rawConf;
-            if (res.isFinal || conf >= 0.6) {
-              for (const wItem of newWords) {
-                applySpokenWord(wItem, conf);
-              }
-            } else {
-              // Active speech keeps the silence timer alive without false errors
-              setEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
-              monitorRef.current.resetSilenceTimer();
+          const rawConf = typeof res[0].confidence === 'number' ? res[0].confidence : 0;
+          const delta = extractAsrResultDelta({
+            tracker: asrTrackerRef.current,
+            resultIndex: i,
+            transcript: text,
+            isFinal: Boolean(res.isFinal),
+            rawConfidence: rawConf,
+          });
+          if (delta.wordsToProcess.length > 0) {
+            for (const wItem of delta.wordsToProcess) {
+              applySpokenWord(wItem, delta.effectiveConfidence);
             }
+          } else if (delta.hasSpeechActivity) {
+            sawActiveInterimSpeech = true;
           }
         }
+      }
+      if (sawActiveInterimSpeech) {
+        // Active speech keeps the silence timer alive in BOTH engineRef and React state
+        // without advancing cursorIndex or recording speculative errors.
+        updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
+        monitorRef.current.resetSilenceTimer();
       }
       setLiveTranscript(transcriptParts.join(' ').trim());
     };
@@ -957,7 +1000,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     };
 
     rec.onend = () => {
-      processedResultTextRef.current.clear();
+      asrTrackerRef.current.clear();
       if (
         shouldRestartAsrRef.current &&
         phaseRef.current === 'active' &&
@@ -1011,9 +1054,10 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
 
     startedAtRef.current = Date.now();
     setLastSessionDurationSec(0);
+    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    setSilencePromptExhausted(false);
     const fresh = createInitialEngineState(Date.now());
-    setEngine(fresh);
-    engineRef.current = fresh;
+    updateEngine(fresh);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -1093,7 +1137,7 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     setSheikhStateSync('PAUSED');
     shouldRestartAsrRef.current = false;
     monitorRef.current.setPaused(true);
-    processedResultTextRef.current.clear();
+    asrTrackerRef.current.clear();
     if (recognitionRef.current) {
       try {
         if (typeof recognitionRef.current.abort === 'function') {
@@ -1120,10 +1164,10 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     const nextState: SheikhSessionState =
       engineRef.current.status === 'locked_error' ? 'WAITING_REPEAT' : 'LISTENING';
     setSheikhStateSync(nextState);
-    processedResultTextRef.current.clear();
+    asrTrackerRef.current.clear();
     monitorRef.current.setPaused(false);
     monitorRef.current.resetSilenceTimer();
-    setEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
+    updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
     if (recorderRef.current && recorderRef.current.state === 'paused') {
       try {
         recorderRef.current.resume();
@@ -1155,9 +1199,11 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
   const resetSession = () => {
     stopHelpAudio();
     teardownStreams();
+    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    setSilencePromptExhausted(false);
+    asrTrackerRef.current.clear();
     const fresh = createInitialEngineState(Date.now());
-    setEngine(fresh);
-    engineRef.current = fresh;
+    updateEngine(fresh);
     setLiveTranscript('');
     setBriefPromptNote(null);
     setAudioSnap(IDLE_AUDIO);
@@ -1172,29 +1218,27 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
     if (!activeToken) return;
     const firstIdx = tokens.findIndex((t) => t.ayahNumber === activeToken.ayahNumber);
     if (firstIdx < 0) return;
+    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    setSilencePromptExhausted(false);
     setBriefPromptNote(null);
-    setEngine((prev) => {
-      const next: EngineState = {
-        ...prev,
-        cursorIndex: firstIdx,
-        status: 'listening',
-        activeError: null,
-        lastUncertainMessage: null,
-        currentWordAttempts: 0,
-        hintLevel: 0,
-        promptedGlobalIndices: [],
-        lastAcceptedNorm: firstIdx > 0 ? tokens[firstIdx - 1].normalized : '',
-        lastSpeechAtMs: Date.now(),
-      };
-      engineRef.current = next;
-      return next;
-    });
+    updateEngine((prev) => ({
+      ...prev,
+      cursorIndex: firstIdx,
+      status: 'listening',
+      activeError: null,
+      lastUncertainMessage: null,
+      currentWordAttempts: 0,
+      hintLevel: 0,
+      promptedGlobalIndices: [],
+      lastAcceptedNorm: firstIdx > 0 ? tokens[firstIdx - 1].normalized : '',
+      lastSpeechAtMs: Date.now(),
+    }));
     if (phaseRef.current === 'active') setSheikhStateSync('LISTENING');
   };
 
   const requestExtraHint = () => {
     if (mode === 'test') return;
-    setEngine((prev) => ({
+    updateEngine((prev) => ({
       ...prev,
       hintLevel: Math.min(5, prev.hintLevel + 1),
       lastSpeechAtMs: Date.now(),
@@ -2140,7 +2184,41 @@ export function RecitePage({ initialTarget = null }: RecitePageProps) {
               )}
 
               {briefPromptNote && (
-                <p className="mt-2 text-xs font-medium text-[#7D5E24] dark:text-[#E5C98A]">{briefPromptNote}</p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-[#7D5E24] dark:text-[#E5C98A]">{briefPromptNote}</p>
+                  {silencePromptExhausted && phase === 'active' && activeToken && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ayahWords = tokensRef.current.filter(
+                          (t) => t.ayahNumber === activeToken.ayahNumber,
+                        );
+                        const target = resolveSilencePromptTarget(
+                          ayahWords,
+                          activeToken.wordIndexInAyah,
+                          silenceBehaviorRef.current === 'visual_hint'
+                            ? 'one_word'
+                            : silenceBehaviorRef.current,
+                        );
+                        void playSheikhSegment({
+                          purpose: 'prompt',
+                          ayahNumber: activeToken.ayahNumber,
+                          wordStartIndex: target.wordStartIndex,
+                          wordEndIndex: target.wordEndIndex,
+                          forceFullAyah: target.mode === 'full_ayah',
+                          afterState:
+                            engineRef.current.status === 'locked_error'
+                              ? 'WAITING_REPEAT'
+                              : 'LISTENING',
+                        });
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#9C7A3C] bg-white px-3 text-xs font-medium text-[#7D5E24] cursor-pointer hover:bg-[#FAF4E8] dark:border-[#C5A059] dark:bg-[#18201D] dark:text-[#E5C98A]"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>إعادة الاستماع لهذا الموضع</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {engine.lastUncertainMessage && (

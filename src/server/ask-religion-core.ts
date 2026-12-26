@@ -14,6 +14,7 @@ export interface AskReligionRequestInput {
   method?: string;
   body?: unknown;
   clientIp?: string;
+  requestId?: string;
 }
 
 export interface AskReligionResponseOutput {
@@ -72,9 +73,12 @@ const ASK_RATE_LIMIT = 10;
 const ASK_RATE_WINDOW_MS = 60_000;
 const ASK_CACHE_TTL_MS = 15 * 60_000;
 
+const ASK_MODEL_NAME = 'gemini-helium';
+
 let cachedServerQuran: ServerQuranCache | null = null;
 let askCircuitOpenUntil = 0;
 let askDedicatedAi: GoogleGenAI | null = null;
+let askDedicatedKeyHash = '';
 
 const askRateMap = new Map<string, number[]>();
 const askResponseCache = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
@@ -83,6 +87,161 @@ export function resetAskServerStateForTests(): void {
   askCircuitOpenUntil = 0;
   askRateMap.clear();
   askResponseCache.clear();
+  askDedicatedAi = null;
+  askDedicatedKeyHash = '';
+}
+
+export type AskLogErrorType =
+  | 'missing_config'
+  | 'client_init_error'
+  | 'method_not_allowed'
+  | 'invalid_question'
+  | 'rate_limit'
+  | 'quota'
+  | 'timeout'
+  | 'authentication'
+  | 'model_error'
+  | 'network'
+  | 'invalid_payload'
+  | 'upstream_error';
+
+function logAskEvent(event: {
+  level: 'info' | 'warn' | 'error';
+  requestId: string;
+  stage: string;
+  httpStatus: number;
+  envConfigured: boolean;
+  errorType?: AskLogErrorType;
+  model?: string;
+  durationMs?: number;
+  detail?: string;
+}): void {
+  // Never log API keys, tokens, headers, or sensitive user question content.
+  const entry = {
+    service: 'ask-religion',
+    requestId: event.requestId,
+    stage: event.stage,
+    httpStatus: event.httpStatus,
+    envVar: 'GEMINI_API_KEY',
+    envConfigured: event.envConfigured,
+    ...(event.errorType ? { errorType: event.errorType } : {}),
+    ...(event.model ? { model: event.model } : {}),
+    ...(typeof event.durationMs === 'number' ? { durationMs: event.durationMs } : {}),
+    ...(event.detail ? { detail: event.detail } : {}),
+  };
+  const line = JSON.stringify(entry);
+  if (event.level === 'error') console.error(line);
+  else if (event.level === 'warn') console.warn(line);
+  else console.info(line);
+}
+
+function getNormalizedGeminiApiKey(): string | null {
+  const raw = process.env.GEMINI_API_KEY;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') return null;
+  return trimmed;
+}
+
+export function classifyUpstreamAskError(err: unknown): {
+  errorType: AskLogErrorType;
+  status: number;
+  code: string;
+  userMessage: string;
+  retryAfterSeconds?: number;
+} {
+  const msg = err instanceof Error ? err.message : String(err);
+  const name = err instanceof Error ? err.name : '';
+  const lower = msg.toLowerCase();
+
+  // Check rate limit / quota first so it is never mislabeled as missing config
+  if (
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit')
+  ) {
+    return {
+      errorType: 'quota',
+      status: 429,
+      code: 'rate_limited',
+      retryAfterSeconds: Math.ceil(ASK_CIRCUIT_COOLDOWN_MS / 1000),
+      userMessage:
+        'خدمة البحث الخارجي غير متاحة مؤقتًا بسبب تجاوز الحصة المجانية؛ تم عرض الأدلة المحلية الموثقة المرتبطة بسؤالك فقط.',
+    };
+  }
+
+  if (
+    msg === 'ASK_GEMINI_TIMEOUT' ||
+    name === 'AbortError' ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('aborted')
+  ) {
+    return {
+      errorType: 'timeout',
+      status: 504,
+      code: 'timeout',
+      userMessage: 'انتهت مهلة البحث الخارجي المباشر؛ تم عرض الأدلة المحلية الموثقة المتاحة فقط دون انتظار أطول.',
+    };
+  }
+
+  if (
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('UNAUTHENTICATED') ||
+    lower.includes('api key not valid') ||
+    lower.includes('invalid api key') ||
+    lower.includes('unauthorized')
+  ) {
+    return {
+      errorType: 'authentication',
+      status: 502,
+      code: 'authentication_error',
+      userMessage: 'تعذّر التحقق من صلاحية خدمة البحث الخارجي حاليًا؛ تم عرض الأدلة المحلية الموثقة المتاحة فقط.',
+    };
+  }
+
+  if (
+    msg.includes('404') ||
+    msg.includes('NOT_FOUND') ||
+    lower.includes('model not found') ||
+    lower.includes('is not supported') ||
+    lower.includes('invalid_argument')
+  ) {
+    return {
+      errorType: 'model_error',
+      status: 502,
+      code: 'model_error',
+      userMessage: 'خدمة البحث الخارجي غير متاحة مؤقتًا بسبب تعذّر الوصول للنموذج المعتمد؛ تم عرض الأدلة المحلية الموثقة فقط.',
+    };
+  }
+
+  if (
+    lower.includes('fetch failed') ||
+    lower.includes('enotfound') ||
+    lower.includes('econnrefused') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout') ||
+    lower.includes('eai_again') ||
+    lower.includes('network')
+  ) {
+    return {
+      errorType: 'network',
+      status: 503,
+      code: 'network_error',
+      userMessage: 'تعذّر الاتصال بخدمة البحث الخارجي حاليًا بسبب مشكلة اتصال بالشبكة؛ تم عرض الأدلة المحلية الموثقة فقط.',
+    };
+  }
+
+  return {
+    errorType: 'upstream_error',
+    status: 500,
+    code: 'upstream_error',
+    userMessage: 'تعذّر إتمام البحث الخارجي مؤقتًا؛ تم عرض الأدلة المحلية الموثقة المتاحة.',
+  };
 }
 
 export function getVerifiedServerQuran(): ServerQuranCache | null {
@@ -128,21 +287,30 @@ function checkAskRateLimit(ip: string): boolean {
 /**
  * Dedicated Gemini client for «اسأل عن دينك» with SDK internal retries disabled (`attempts: 1`)
  * and explicit 14s timeout so HTTP 429 fails fast instead of waiting ~32s.
+ * Rebuilds automatically if GEMINI_API_KEY changes (compared only via SHA-256 hash).
  */
-function getAskAiClient(): GoogleGenAI | null {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key || key === 'MY_GEMINI_API_KEY') return null;
-  if (!askDedicatedAi) {
-    askDedicatedAi = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-        timeout: ASK_GEMINI_TIMEOUT_MS,
-        retryOptions: { attempts: 1 },
-      },
-    });
+function getAskAiClient(): { client: GoogleGenAI | null; configured: boolean; initError?: unknown } {
+  const key = getNormalizedGeminiApiKey();
+  if (!key) return { client: null, configured: false };
+  const keyHash = crypto.createHash('sha256').update(key).digest('hex');
+  if (!askDedicatedAi || askDedicatedKeyHash !== keyHash) {
+    try {
+      askDedicatedAi = new GoogleGenAI({
+        apiKey: key,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+          timeout: ASK_GEMINI_TIMEOUT_MS,
+          retryOptions: { attempts: 1 },
+        },
+      });
+      askDedicatedKeyHash = keyHash;
+    } catch (err) {
+      askDedicatedAi = null;
+      askDedicatedKeyHash = '';
+      return { client: null, configured: true, initError: err };
+    }
   }
-  return askDedicatedAi;
+  return { client: askDedicatedAi, configured: true };
 }
 
 function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -268,8 +436,20 @@ export async function handleAskReligionRequest(
   input: AskReligionRequestInput,
   deps?: AskReligionDeps,
 ): Promise<AskReligionResponseOutput> {
+  const startedAt = Date.now();
+  const requestId = (input.requestId || '').trim() || crypto.randomUUID().slice(0, 12);
   const method = (input.method || 'POST').toUpperCase();
+  const envConfiguredForLog = Boolean(deps?.isConfigured ? deps.isConfigured() : deps?.createInteraction || getNormalizedGeminiApiKey());
+
   if (method !== 'POST') {
+    logAskEvent({
+      level: 'warn',
+      requestId,
+      stage: 'validation',
+      httpStatus: 405,
+      envConfigured: envConfiguredForLog,
+      errorType: 'method_not_allowed',
+    });
     return {
       status: 405,
       headers: { ...JSON_CONTENT_HEADER, Allow: 'POST' },
@@ -280,9 +460,18 @@ export async function handleAskReligionRequest(
     };
   }
 
-  const ai = deps?.createInteraction ? null : getAskAiClient();
-  const configured = deps?.isConfigured ? deps.isConfigured() : Boolean(deps?.createInteraction || ai);
+  const aiLookup = deps?.createInteraction ? { client: null, configured: true } : getAskAiClient();
+  const configured = deps?.isConfigured ? deps.isConfigured() : Boolean(deps?.createInteraction || aiLookup.configured);
   if (!configured) {
+    logAskEvent({
+      level: 'warn',
+      requestId,
+      stage: 'config',
+      httpStatus: 503,
+      envConfigured: false,
+      errorType: 'missing_config',
+      detail: 'GEMINI_API_KEY is missing, blank, or still set to placeholder.',
+    });
     return {
       status: 503,
       headers: { ...JSON_CONTENT_HEADER },
@@ -293,10 +482,43 @@ export async function handleAskReligionRequest(
     };
   }
 
+  if (!deps?.createInteraction && aiLookup.initError) {
+    logAskEvent({
+      level: 'error',
+      requestId,
+      stage: 'client_init',
+      httpStatus: 500,
+      envConfigured: true,
+      errorType: 'client_init_error',
+      model: ASK_MODEL_NAME,
+      detail: 'Failed to initialize Gemini client instance.',
+    });
+    return {
+      status: 500,
+      headers: { ...JSON_CONTENT_HEADER },
+      body: {
+        error: 'تعذّر تهيئة الاتصال بخدمة البحث الخارجي مؤقتًا؛ تم عرض الأدلة المحلية الموثقة المتاحة.',
+        code: 'client_init_error',
+      },
+    };
+  }
+
+  const ai = aiLookup.client;
+
   // Circuit breaker: fail fast after HTTP 429 so users never wait ~32s on exhausted quota
   const now = Date.now();
   if (now < askCircuitOpenUntil) {
     const retryAfterSeconds = Math.max(1, Math.ceil((askCircuitOpenUntil - now) / 1000));
+    logAskEvent({
+      level: 'warn',
+      requestId,
+      stage: 'circuit_breaker',
+      httpStatus: 429,
+      envConfigured: true,
+      errorType: 'quota',
+      model: ASK_MODEL_NAME,
+      detail: `Circuit open; retryAfterSeconds=${retryAfterSeconds}`,
+    });
     return {
       status: 429,
       headers: { ...JSON_CONTENT_HEADER, 'Retry-After': String(retryAfterSeconds) },
@@ -311,6 +533,14 @@ export async function handleAskReligionRequest(
 
   const clientIp = (input.clientIp || 'anon').trim() || 'anon';
   if (!checkAskRateLimit(clientIp)) {
+    logAskEvent({
+      level: 'warn',
+      requestId,
+      stage: 'rate_limit',
+      httpStatus: 429,
+      envConfigured: true,
+      errorType: 'rate_limit',
+    });
     return {
       status: 429,
       headers: { ...JSON_CONTENT_HEADER, 'Retry-After': '60' },
@@ -382,7 +612,7 @@ export async function handleAskReligionRequest(
         })
       : (ai!.interactions.create(
           {
-            model: 'gemini-helium',
+            model: ASK_MODEL_NAME,
             input: `ابحث في المصادر الإسلامية الرسمية فقط وافتح الصفحات الأصلية للتحقق قبل الإجابة.\nسؤال المستخدم: ${question}${localHint}${personalHint}`,
             system_instruction: ASK_RELIGION_SYSTEM_INSTRUCTION,
             tools: [{ type: 'google_search' }, { type: 'url_context' }],
@@ -421,7 +651,17 @@ export async function handleAskReligionRequest(
 
     const parsed = parseStructuredJsonReply(interaction.output_text || '');
     if (!parsed) {
-      console.warn('[ask-religion] Unparseable structured JSON reply from model; returning 502 without caching.');
+      logAskEvent({
+        level: 'warn',
+        requestId,
+        stage: 'parse_response',
+        httpStatus: 502,
+        envConfigured: true,
+        errorType: 'invalid_payload',
+        model: ASK_MODEL_NAME,
+        durationMs: Date.now() - startedAt,
+        detail: 'Model reply could not be parsed as valid JSON; not cached.',
+      });
       return {
         status: 502,
         headers: { ...JSON_CONTENT_HEADER },
@@ -603,55 +843,54 @@ export async function handleAskReligionRequest(
       askResponseCache.delete(cacheKey);
     }
 
+    logAskEvent({
+      level: 'info',
+      requestId,
+      stage: 'complete',
+      httpStatus: 200,
+      envConfigured: true,
+      model: ASK_MODEL_NAME,
+      durationMs: Date.now() - startedAt,
+      detail: `confidence=${confidence}; sources=${sources.length}`,
+    });
+
     return {
       status: 200,
       headers: { ...JSON_CONTENT_HEADER },
       body: payload,
     };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const isTimeout =
-      msg === 'ASK_GEMINI_TIMEOUT' ||
-      (err instanceof Error && err.name === 'AbortError') ||
-      msg.toLowerCase().includes('timeout') ||
-      msg.toLowerCase().includes('aborted');
-    const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+    const classified = classifyUpstreamAskError(err);
+    const durationMs = Date.now() - startedAt;
 
-    if (isRateLimit) {
+    if (classified.errorType === 'quota') {
       askCircuitOpenUntil = Date.now() + ASK_CIRCUIT_COOLDOWN_MS;
-      const retryAfterSeconds = Math.ceil(ASK_CIRCUIT_COOLDOWN_MS / 1000);
-      console.warn(`[ask-religion] HTTP 429 received; circuit breaker opened for ${retryAfterSeconds}s.`);
-      return {
-        status: 429,
-        headers: { ...JSON_CONTENT_HEADER, 'Retry-After': String(retryAfterSeconds) },
-        body: {
-          error:
-            'خدمة البحث الخارجي غير متاحة مؤقتًا بسبب تجاوز الحصة المجانية؛ تم عرض الأدلة المحلية الموثقة المرتبطة بسؤالك فقط.',
-          code: 'rate_limited',
-          retryAfterSeconds,
-        },
-      };
     }
 
-    if (isTimeout) {
-      console.warn(`[ask-religion] Request timed out after ${ASK_GEMINI_TIMEOUT_MS}ms.`);
-      return {
-        status: 504,
-        headers: { ...JSON_CONTENT_HEADER },
-        body: {
-          error: 'انتهت مهلة البحث الخارجي المباشر؛ تم عرض الأدلة المحلية الموثقة المتاحة فقط دون انتظار أطول.',
-          code: 'timeout',
-        },
-      };
-    }
+    logAskEvent({
+      level: classified.status >= 500 ? 'error' : 'warn',
+      requestId,
+      stage: 'gemini_request',
+      httpStatus: classified.status,
+      envConfigured: true,
+      errorType: classified.errorType,
+      model: ASK_MODEL_NAME,
+      durationMs,
+      detail:
+        classified.errorType === 'quota'
+          ? `Circuit opened for ${classified.retryAfterSeconds}s.`
+          : undefined,
+    });
 
-    console.warn(`[ask-religion] Upstream error: ${msg.slice(0, 160)}`);
     return {
-      status: 500,
-      headers: { ...JSON_CONTENT_HEADER },
+      status: classified.status,
+      headers: classified.retryAfterSeconds
+        ? { ...JSON_CONTENT_HEADER, 'Retry-After': String(classified.retryAfterSeconds) }
+        : { ...JSON_CONTENT_HEADER },
       body: {
-        error: 'تعذّر إتمام البحث الخارجي مؤقتًا؛ تم عرض الأدلة المحلية الموثقة المتاحة.',
-        code: 'upstream_error',
+        error: classified.userMessage,
+        code: classified.code,
+        ...(classified.retryAfterSeconds ? { retryAfterSeconds: classified.retryAfterSeconds } : {}),
       },
     };
   }

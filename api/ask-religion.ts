@@ -65,11 +65,13 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   const body = method === 'POST' ? await readJsonBody(req) : undefined;
   const forwarded = getHeaderString(req, 'x-forwarded-for');
   const clientIp = (forwarded.split(',')[0] || req.socket?.remoteAddress || 'anon').trim();
+  const requestId = (getHeaderString(req, 'x-vercel-id') || getHeaderString(req, 'x-request-id')).trim() || undefined;
 
   const result = await handleAskReligionRequest({
     method,
     body,
     clientIp,
+    requestId,
   });
 
   for (const [k, v] of Object.entries(result.headers)) {

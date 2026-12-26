@@ -1,3 +1,7 @@
+import {
+  ISLAMIC_KNOWLEDGE_BASE,
+  type IslamicKnowledgeEntry,
+} from '../data/islamicKnowledgeBase';
 import { FULL_TAJWEED_LESSONS } from '../data/tajweedContent';
 import {
   getOfficialSiteByUrl,
@@ -205,6 +209,170 @@ const TOPIC_TERM_ALIASES: Record<string, string[]> = {
 };
 
 /**
+ * Colloquial Egyptian / conversational phrasing & singular-plural normalizations used
+ * strictly for local topic matching (never mutates displayed question or scriptural texts).
+ */
+const COLLOQUIAL_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/(?:^|\s)(?:ازاي|ازي|ازى)(?=\s|$)/g, ' كيف '],
+  [/(?:^|\s)(?:ايه|ايش)(?=\s|$)/g, ' ما '],
+  [/(?:^|\s)(?:ليه|ليش)(?=\s|$)/g, ' لماذا '],
+  [/(?:^|\s)كام(?=\s|$)/g, ' كم '],
+  [/(?:^|\s)(?:قولي|قول لي|قلي|احكيلي|علمني|فهمني|اشرحلي|وريني|عرفني)(?=\s|$)/g, ' شرح '],
+  [/(?:^|\s)(?:اتوضا|اتوضي|اتوضى|توضي)(?=\s|$)/g, ' وضوء '],
+  [/(?:^|\s)(?:اصلي|اصلى|صلي)(?=\s|$)/g, ' صلاه '],
+  [/(?:^|\s)(?:اصوم|صوم)(?=\s|$)/g, ' صيام '],
+  [/(?:^|\s)(?:اغتسل|اتغسل)(?=\s|$)/g, ' غسل '],
+  [/(?:^|\s)(?:اتيمم|يتيمم)(?=\s|$)/g, ' تيمم '],
+  [/(?:^|\s)(?:اخشع|يخشع)(?=\s|$)/g, ' خشوع '],
+  [/(?:^|\s)(?:اتوب|يتوب)(?=\s|$)/g, ' توبه '],
+  [/(?:^|\s)(?:يبوظ|بيبوظ|بيبطل|يفسد|يتنقض|بيتنقض)(?=\s|$)/g, ' يبطل '],
+  [/(?:^|\s)(?:العشا)(?=\s|$)/g, ' العشاء '],
+  [/(?:^|\s)(?:اللي)(?=\s|$)/g, ' الذي '],
+  [/(?:^|\s)(?:ايه هي|هي ايه)(?=\s|$)/g, ' ما هي '],
+  [/(?:^|\s)(?:اواظب|المواظبه)(?=\s|$)/g, ' محافظه '],
+  [/(?:^|\s)(?:بسرح|ابطل سرحان)(?=\s|$)/g, ' سرحان '],
+];
+
+const SINGULAR_PLURAL_EQUIVALENTS: Record<string, string[]> = {
+  ركن: ['ركن', 'اركان'],
+  اركان: ['اركان', 'ركن'],
+  فرض: ['فرض', 'فرائض', 'فروض'],
+  فرائض: ['فرائض', 'فرض', 'فروض'],
+  شرط: ['شرط', 'شروط'],
+  شروط: ['شروط', 'شرط'],
+  واجب: ['واجب', 'واجبات'],
+  واجبات: ['واجبات', 'واجب'],
+  سنه: ['سنه', 'سنن'],
+  سنن: ['سنن', 'سنه'],
+  ناقض: ['ناقض', 'نواقض'],
+  نواقض: ['نواقض', 'ناقض', 'مبطلات', 'يبطل', 'ينقض'],
+  مبطل: ['مبطل', 'مبطلات', 'يبطل', 'تبطل', 'نواقض'],
+  مبطلات: ['مبطلات', 'مبطل', 'يبطل', 'تبطل', 'نواقض'],
+  ملاك: ['ملاك', 'ملائكه'],
+  ملائكه: ['ملائكه', 'ملاك'],
+  كتاب: ['كتاب', 'كتب'],
+  كتب: ['كتب', 'كتاب'],
+  رسول: ['رسول', 'رسل'],
+  رسل: ['رسل', 'رسول', 'انبياء'],
+  نبي: ['نبي', 'انبياء', 'رسل'],
+  انبياء: ['انبياء', 'نبي', 'رسل'],
+  ركعه: ['ركعه', 'ركعات'],
+  ركعات: ['ركعات', 'ركعه'],
+  ذكر: ['ذكر', 'اذكار'],
+  اذكار: ['اذكار', 'ذكر'],
+  خلق: ['خلق', 'اخلاق'],
+  اخلاق: ['اخلاق', 'خلق'],
+  والد: ['والد', 'والدين', 'الوالدين'],
+  والدين: ['والدين', 'الوالدين', 'والد'],
+};
+
+export function normalizeQuestionForMatching(rawQuestion: string): string {
+  let norm = normalizeArabicSearch(rawQuestion);
+  if (!norm) return '';
+  for (const [re, replacement] of COLLOQUIAL_REPLACEMENTS) {
+    norm = norm.replace(re, replacement);
+  }
+  return norm.replace(/\s+/g, ' ').trim();
+}
+
+export interface KnowledgeMatchResult {
+  entry: IslamicKnowledgeEntry;
+  score: number;
+  matchedByPhrase: boolean;
+  matchedKeywords: string[];
+}
+
+/**
+ * Matches a question against the verified local Islamic knowledge base with strict relevance scoring.
+ * Strictly ignores any `pending_review` entry, honors `excludeIfPhrases`, and rejects weak/accidental overlaps.
+ */
+export function matchIslamicKnowledgeBase(rawQuestion: string): KnowledgeMatchResult[] {
+  const rawNorm = normalizeArabicSearch(rawQuestion);
+  const matchNorm = normalizeQuestionForMatching(rawQuestion);
+  if (!matchNorm) return [];
+
+  // Never hijack concrete personal fatwa cases (divorce oath, estate division, etc.)
+  if (isComplexPersonalQuestion(rawQuestion)) return [];
+
+  const words = buildNormalizedWordSet(matchNorm);
+  // Expand words with safe singular/plural equivalents
+  const expandedWords = new Set<string>(words);
+  for (const w of words) {
+    const eqs = SINGULAR_PLURAL_EQUIVALENTS[w];
+    if (eqs) {
+      for (const e of eqs) expandedWords.add(e);
+    }
+  }
+
+  const results: KnowledgeMatchResult[] = [];
+
+  for (const entry of ISLAMIC_KNOWLEDGE_BASE) {
+    if (entry.reviewStatus !== 'verified_source') continue;
+
+    // Exclude entry if question explicitly asks about a conflicting/specialized case
+    if (
+      entry.excludeIfPhrases?.some(
+        (ex) => hasArabicPhrase(rawNorm, ex) || hasArabicPhrase(matchNorm, ex),
+      )
+    ) {
+      continue;
+    }
+
+    let score = 0;
+    let matchedByPhrase = false;
+
+    for (const phrase of entry.phrases) {
+      if (hasArabicPhrase(rawNorm, phrase) || hasArabicPhrase(matchNorm, phrase)) {
+        const wordCount = normalizeArabicSearch(phrase).split(/\s+/).filter(Boolean).length;
+        score += wordCount >= 3 ? 28 : wordCount === 2 ? 22 : 12;
+        matchedByPhrase = true;
+      }
+    }
+
+    if (entry.colloquialPhrases) {
+      for (const cp of entry.colloquialPhrases) {
+        if (hasArabicPhrase(rawNorm, cp) || hasArabicPhrase(matchNorm, cp)) {
+          score += 26;
+          matchedByPhrase = true;
+        }
+      }
+    }
+
+    const matchedKeywords: string[] = [];
+    const matchedStems = new Set<string>();
+    for (const kw of entry.keywords) {
+      const kwNorm = normalizeArabicSearch(kw);
+      const kwBare = stripSafeArabicPrefix(kwNorm);
+      if (matchedStems.has(kwBare)) continue;
+      if (
+        expandedWords.has(kwNorm) ||
+        expandedWords.has(kwBare)
+      ) {
+        matchedStems.add(kwBare);
+        matchedKeywords.push(kwNorm);
+        score += 5;
+      }
+    }
+
+    // Strict relevance gate:
+    // - Either matched a real multi-word topical/colloquial phrase, OR
+    // - Matched at least 2 distinct topical keywords (never a single generic word!)
+    const passed = matchedByPhrase || matchedKeywords.length >= 2;
+    if (!passed || score < 10) continue;
+
+    results.push({
+      entry,
+      score: score + (entry.priority ?? 0) * 0.1,
+      matchedByPhrase,
+      matchedKeywords,
+    });
+  }
+
+  results.sort((a, b) => b.score - a.score);
+  return results;
+}
+
+/**
  * Unicode-safe Arabic whole-word / phrase matcher.
  * IMPORTANT: JavaScript `\b` only treats ASCII `[A-Za-z0-9_]` as word chars and FAILS on Arabic text.
  */
@@ -251,6 +419,9 @@ const DEFINITE_PERSONAL_PHRASES = [
   'خلاف مع شريكي',
   'حالتي الشخصيه',
   'اريد فتوي لحالتي',
+  'مساله شخصيه',
+  'مساله فقهيه شخصيه',
+  'سؤال شخصي معقد',
 ];
 
 const SENSITIVE_FATWA_WORDS = [
@@ -536,11 +707,15 @@ export interface LocalLibrarySearchResult {
   verses: VerifiedVerseEvidence[];
   hadiths: HadithEvidence[];
   tajweed: LocalTajweedMatch[];
+  knowledgeMatch?: IslamicKnowledgeEntry;
+  knowledgeScore?: number;
   usedOnlineCache: boolean;
   /** True only when at least one result passed the strict topical relevance gate. */
   passedRelevanceGate: boolean;
   /** True when the question directly named a verified surah/ayah/verse coordinate or matched a Tajweed unit directly. */
   hasDirectReference: boolean;
+  /** True when the verified local library already provides a complete standalone answer without needing external search. */
+  hasCompleteLocalAnswer?: boolean;
   /** Optional description of a matched named reference (e.g. آية الكرسي). */
   directReferenceNote?: string;
   /** True when the question asks for a fiqh ruling that requires an authoritative fatwa source. */
@@ -571,15 +746,41 @@ export async function searchLocalIslamicLibrary(
   const tajweed: LocalTajweedMatch[] = [];
   let usedOnlineCache = false;
   let hasDirectReference = false;
+  let hasCompleteLocalAnswer = false;
   let directReferenceNote: string | undefined;
+  let knowledgeMatch: IslamicKnowledgeEntry | undefined;
+  let knowledgeScore = 0;
 
-  const questionWordSet = buildNormalizedWordSet(rawQuestion);
+  const questionWordSet = buildNormalizedWordSet(normalizeQuestionForMatching(rawQuestion));
   const isTajweedQuestion =
     hasAnyArabicPhrase(normQuestion, [
       'تجويد', 'اظهار', 'ادغام', 'اخفاء', 'اقلاب', 'قلقله', 'مدود',
       'نون ساكنه', 'تنوين', 'ميم ساكنه', 'تفخيم', 'ترقيق', 'مخارج',
       'صفات الحروف', 'غنه', 'احكام الراء', 'احكام النون', 'احكام الميم',
     ]) || Array.from(TAJWEED_DOMAIN_TERMS).some((term) => term.length >= 4 && questionWordSet.has(term));
+
+  // 0) Structured verified Islamic knowledge base (basic core topics: Pillars, Iman, Wudu, Prayer, Essentials)
+  // Suppress if explicitly asking about Tajweed rules or a named specific Quran verse (like آية الكرسي)
+  const kbMatches = isTajweedQuestion ? [] : matchIslamicKnowledgeBase(rawQuestion);
+  const topKb = kbMatches[0];
+  if (topKb) {
+    knowledgeMatch = topKb.entry;
+    knowledgeScore = topKb.score;
+    hasDirectReference = true;
+    hasCompleteLocalAnswer = true;
+    directReferenceNote = topKb.entry.titleAr;
+
+    for (const h of topKb.entry.hadithRefs) {
+      hadiths.push({
+        bookName: h.bookName,
+        hadithNumber: h.hadithNumber,
+        text: h.text,
+        grade: h.grade,
+        gradeSource: h.gradeSource,
+        verifiedFromLibrary: true,
+      });
+    }
+  }
 
   // 1) Local Tajweed lessons — ONLY for explicit Tajweed questions (prevents hijacking fiqh/ibadah questions!)
   if (isTajweedQuestion && topicKeywords.length > 0) {
@@ -614,6 +815,7 @@ export async function searchLocalIslamicLibrary(
     }
     if (tajweed.length > 0) {
       hasDirectReference = true;
+      hasCompleteLocalAnswer = true;
     }
   }
 
@@ -622,7 +824,23 @@ export async function searchLocalIslamicLibrary(
     const quran = await loadVerifiedQuran();
     const namedMatch = resolveNamedQuranRefs(rawQuestion, quran.bundle.surahs);
 
-    if (namedMatch.refs.length > 0) {
+    // If a knowledge base entry matched, hydrate its exact Quran references verbatim from Tanzil
+    if (knowledgeMatch && knowledgeMatch.quranRefs.length > 0) {
+      for (const ref of knowledgeMatch.quranRefs) {
+        const surah = quran.bundle.surahs.find((s) => s.number === ref.surah);
+        const ayah = surah?.ayahs.find((a) => a.number === ref.ayah);
+        if (surah && ayah && !verses.some((v) => v.surahNumber === surah.number && v.ayahNumber === ayah.number)) {
+          verses.push({
+            surahNumber: surah.number,
+            surahName: surah.name,
+            ayahNumber: ayah.number,
+            text: ayah.text,
+            sourceLabel: `${quran.manifest.sourceName} v${quran.manifest.version} (${quran.manifest.narration})`,
+            verifiedFromBundle: true,
+          });
+        }
+      }
+    } else if (namedMatch.refs.length > 0) {
       hasDirectReference = true;
       directReferenceNote = namedMatch.noteAr;
       for (const ref of namedMatch.refs) {
@@ -641,9 +859,9 @@ export async function searchLocalIslamicLibrary(
       }
     }
 
-    // Whole-word keyword search ONLY when no direct named verse already answered the exact reference
+    // Whole-word keyword search ONLY when no direct named verse or knowledge entry already matched
     // AND there is at least one real non-generic topic keyword.
-    if (verses.length === 0 && topicKeywords.length > 0) {
+    if (!knowledgeMatch && verses.length === 0 && topicKeywords.length > 0) {
       const matches: Array<{
         surahNumber: number;
         surahName: string;
@@ -724,7 +942,7 @@ export async function searchLocalIslamicLibrary(
     }
 
     // Optional Tafsir snippet for top verse (only if online or already cached by SW)
-    if (verses.length > 0 && isOnline) {
+    if (verses.length > 0 && isOnline && !knowledgeMatch) {
       const top = verses[0];
       try {
         const tafsir = await fetchSurahTafsir('ar-tafsir-muyassar', top.surahNumber);
@@ -785,15 +1003,18 @@ export async function searchLocalIslamicLibrary(
   }
 
   const passedRelevanceGate =
-    hasDirectReference || verses.length > 0 || hadiths.length > 0 || tajweed.length > 0;
+    hasDirectReference || Boolean(knowledgeMatch) || verses.length > 0 || hadiths.length > 0 || tajweed.length > 0;
 
   return {
     verses,
     hadiths,
     tajweed,
+    knowledgeMatch,
+    knowledgeScore,
     usedOnlineCache,
     passedRelevanceGate,
     hasDirectReference,
+    hasCompleteLocalAnswer,
     directReferenceNote,
     isFiqhRulingQuestion,
   };
@@ -831,13 +1052,14 @@ export const RELIGIOUS_QA_DISCLAIMER =
 export function buildLocalFallbackAnswer(
   question: string,
   local: LocalLibrarySearchResult,
-  reasonMessage: string,
+  reasonMessage?: string,
 ): ReligiousQaAnswer {
   const personal = isComplexPersonalQuestion(question);
   const normQ = normalizeArabicSearch(question);
   const mentionsExplicitQuranRef = hasArabicPhrase(normQ, 'في القران');
   const isUnansweredFiqhRuling =
     !personal &&
+    !local.knowledgeMatch &&
     local.isFiqhRulingQuestion &&
     !mentionsExplicitQuranRef &&
     !(local.tajweed.length > 0 && local.hasDirectReference) &&
@@ -845,6 +1067,8 @@ export function buildLocalFallbackAnswer(
 
   let shortAnswer = '';
   let simpleExplanation = '';
+  let fiqhNote: string | undefined;
+  let scholarViews: string[] = [];
   let confidence: AnswerConfidence = 'insufficient';
 
   if (personal) {
@@ -853,6 +1077,14 @@ export function buildLocalFallbackAnswer(
       'هذا السؤال يتعلق بمسألة شخصية أو فقهية دقيقة لا يجوز الجزم بحكمها آليًا، وتحتاج إلى استفتاء عالم مؤهل أو جهة إفتاء رسمية.';
     simpleExplanation =
       'نعرض لك أدناه ما تيسّر من النصوص ذات الصلة في المكتبة الموثقة (إن وجدت)، مع روابط مباشرة لجهات الإفتاء الرسمية لتقديم سؤالك بتفاصيله الكاملة.';
+  } else if (local.knowledgeMatch) {
+    const kb = local.knowledgeMatch;
+    confidence = 'verified_local';
+    shortAnswer = kb.shortAnswer;
+    const pointsBlock = kb.keyPoints.length > 0 ? `\n\nنقاط أساسية:\n${kb.keyPoints.map((p) => `• ${p}`).join('\n')}` : '';
+    simpleExplanation = `${kb.simpleExplanation}${pointsBlock}`;
+    fiqhNote = kb.fiqhNote;
+    scholarViews = kb.sourceRefs.length > 0 ? kb.sourceRefs : [];
   } else if (local.tajweed.length > 0 && local.hasDirectReference) {
     confidence = 'verified_local';
     shortAnswer = local.tajweed[0].summary;
@@ -894,9 +1126,10 @@ export function buildLocalFallbackAnswer(
     question: question.trim(),
     shortAnswer,
     simpleExplanation,
+    fiqhNote,
     quranEvidence: showEvidence ? local.verses : [],
     hadithEvidence: showEvidence ? local.hadiths : [],
-    scholarViews: [],
+    scholarViews,
     tajweedMatches: showEvidence ? local.tajweed : [],
     sources: [],
     videos: [],
@@ -936,6 +1169,13 @@ export async function askReligiousQuestion(
   const timeoutMs = options?.timeoutMs ?? ASK_CLIENT_TIMEOUT_MS;
   const local = await searchLocalIslamicLibrary(question, { isOnline });
   const personal = isComplexPersonalQuestion(question);
+
+  // 1 & 2: If the verified local library already provides a complete direct answer
+  // (e.g., Pillars of Islam/Iman, Wudu, Prayer, Tajweed lesson, core essentials),
+  // return it immediately WITHOUT calling external search and WITHOUT any failure banner.
+  if (!personal && local.hasCompleteLocalAnswer) {
+    return buildLocalFallbackAnswer(question, local, undefined);
+  }
 
   if (!isOnline) {
     return buildLocalFallbackAnswer(

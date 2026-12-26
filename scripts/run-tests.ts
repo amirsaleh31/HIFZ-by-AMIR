@@ -82,12 +82,16 @@ import {
   validateResetForm,
 } from '../src/lib/auth-validation';
 import {
+  MAX_AUTO_SILENCE_PROMPTS_PER_WORD,
   SHEIKH_STATE_LABELS_AR,
   areWordsEquivalentForAsr,
   canMarkRangeAsMastered,
   computeHintText,
+  createAsrResultTracker,
   createInitialEngineState,
+  extractAsrResultDelta,
   extractNewTranscriptWords,
+  nextSilencePromptDecision,
   normalizeForQuranMatch,
   processSpokenWord,
   registerPauseTimeout,
@@ -100,6 +104,7 @@ import {
 } from '../src/lib/smart-recitation-engine';
 import {
   buildSegmentPlaybackPlan,
+  createSliceStopTimerController,
   parseQdcSegmentResponse,
   reciterSupportsWordSegments,
 } from '../src/lib/audio-segments';
@@ -133,11 +138,17 @@ import {
   getAskExternalCooldownRemainingMs,
   isComplexPersonalQuestion,
   loadAskHistory,
+  matchIslamicKnowledgeBase,
   parseVerseRefInQuestion,
   resetAskExternalCooldown,
   resolveNamedQuranRefs,
   saveAskHistoryItem,
 } from '../src/lib/religious-qa';
+import {
+  classifyUpstreamAskError,
+  handleAskReligionRequest,
+  resetAskServerStateForTests,
+} from '../src/server/ask-religion-core.js';
 
 // 1. Quran SHA-256 & tamper detection
 execSync('npx tsx scripts/verify-quran.ts', { stdio: 'inherit' });
@@ -1651,7 +1662,527 @@ async function runMushafTests() {
     (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, and Ask About Your Religion (Phase 1 + Phase 2) tests passed.');
+  // Section 24: Local Islamic Knowledge Base (all 12 required questions + colloquial Egyptian + API 503/error taxonomy + safe logging)
+  {
+    const savedFetch24 = globalThis.fetch;
+    const savedOrigKey24 = process.env.GEMINI_API_KEY;
+    const savedConsoleWarn = console.warn;
+    const savedConsoleError = console.error;
+    const capturedLogs: string[] = [];
+    console.warn = (...args: unknown[]) => { capturedLogs.push(args.map(String).join(' ')); };
+    console.error = (...args: unknown[]) => { capturedLogs.push(args.map(String).join(' ')); };
+
+    let externalApiHits = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      if (u === '/api/ask-religion') {
+        externalApiHits += 1;
+        return new Response(
+          JSON.stringify({
+            error: 'البحث الخارجي غير مهيأ حاليًا على الخادم؛ تم عرض نتائج المكتبة الموثقة وروابط الجهات الرسمية.',
+            code: 'not_configured',
+          }),
+          { status: 503, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+
+    try {
+      resetAskExternalCooldown();
+
+      // 1-10: Core local knowledge base questions MUST succeed locally even if /api/ask-religion returns 503,
+      // with ZERO external API calls and NO failure warning banner.
+      const localExpectations: Array<{ q: string; expectedId: string }> = [
+        { q: 'ما هي أركان الإسلام؟', expectedId: 'islam-pillars' },
+        { q: 'ما عدد أركان الإسلام؟', expectedId: 'islam-pillars' },
+        { q: 'قولي أركان الإسلام', expectedId: 'islam-pillars' },
+        { q: 'الإسلام ليه كام ركن؟', expectedId: 'islam-pillars' },
+        { q: 'إيه أركان الإسلام؟', expectedId: 'islam-pillars' },
+        { q: 'ما هي أركان الإيمان؟', expectedId: 'iman-pillars' },
+        { q: 'كيف أتوضأ؟', expectedId: 'wudu-how' },
+        { q: 'إزاي أتوضأ صح؟', expectedId: 'wudu-how' },
+        { q: 'ما نواقض الوضوء؟', expectedId: 'wudu-nullifiers' },
+        { q: 'ما الذي يبطل الوضوء؟', expectedId: 'wudu-nullifiers' },
+        { q: 'ما أركان الصلاة؟', expectedId: 'salah-pillars-wajibs-sunnahs' },
+        { q: 'علمني أصلي', expectedId: 'salah-how' },
+        { q: 'كم عدد ركعات الفجر؟', expectedId: 'salah-rakahs' },
+        { q: 'كيف أحافظ على الخشوع؟', expectedId: 'salah-khushu' },
+        { q: 'ما فضل بر الوالدين؟', expectedId: 'birr-al-walidayn' },
+      ];
+
+      for (const tc of localExpectations) {
+        const kbTop = matchIslamicKnowledgeBase(tc.q)[0];
+        assert.ok(kbTop, `Expected local KB match for: ${tc.q}`);
+        assert.equal(kbTop.entry.id, tc.expectedId, `Wrong KB topic for "${tc.q}": got ${kbTop.entry.id}, expected ${tc.expectedId}`);
+
+        const ans = await askReligiousQuestion(tc.q, { isOnline: true });
+        assert.equal(ans.confidence, 'verified_local', `Expected verified_local for: ${tc.q}`);
+        assert.equal(ans.externalSearchUsed, false, `Should answer locally without calling external API for: ${tc.q}`);
+        assert.equal(ans.externalSearchNote, undefined, `No failure banner should appear for direct local answer: ${tc.q}`);
+        assert.ok(ans.shortAnswer.length > 15, `Short answer missing for: ${tc.q}`);
+      }
+      assert.equal(externalApiHits, 0, 'External 503 API must NOT be hit for complete verified local answers');
+
+      // Dual-topic charity + parents must NOT be hijacked exclusively by one topic
+      assert.equal(matchIslamicKnowledgeBase('ما فضل الصدقة وبر الوالدين؟').length, 0);
+
+      // 9) Ayah al-Kursi: verbatim Tanzil 2:255 even when external API returns 503
+      const kursiAns = await askReligiousQuestion('ما فضل آية الكرسي؟', { isOnline: true });
+      assert.equal(kursiAns.confidence, 'verified_local');
+      assert.equal(kursiAns.quranEvidence[0]?.surahNumber, 2);
+      assert.equal(kursiAns.quranEvidence[0]?.ayahNumber, 255);
+      assert.ok(kursiAns.quranEvidence[0]?.verifiedFromBundle);
+      assert.ok(kursiAns.externalSearchNote?.includes('غير مهيأ'));
+
+      // 11) Personal complex question -> personal_referral
+      const personalAns = await askReligiousQuestion('ما حكم مسألة فقهية شخصية معقدة؟', { isOnline: true });
+      assert.equal(personalAns.confidence, 'personal_referral');
+      assert.equal(personalAns.isPersonalComplex, true);
+      const divorceAns = await askReligiousQuestion('حلفت بالطلاق على زوجتي.', { isOnline: true });
+      assert.equal(divorceAns.confidence, 'personal_referral');
+
+      // 12) Unrelated non-religious question -> insufficient (no random religious content)
+      const phoneAns = await askReligiousQuestion('ما أفضل هاتف؟', { isOnline: true });
+      assert.equal(phoneAns.confidence, 'insufficient');
+      assert.equal(phoneAns.quranEvidence.length, 0);
+      assert.equal(phoneAns.hadithEvidence.length, 0);
+
+      // Fiqh ruling not covered locally must NOT be hijacked by salah-rakahs/salah-how
+      const fajrLateAns = await askReligiousQuestion('ما حكم صلاة الفجر بعد طلوع الشمس؟', { isOnline: true });
+      assert.equal(fajrLateAns.confidence, 'insufficient');
+      assert.equal(fajrLateAns.quranEvidence.length, 0);
+
+      // Server core error classification & safe logging (never logs GEMINI_API_KEY value!)
+      const secretSentinel = 'TEST_SECRET_VALUE_MUST_NEVER_APPEAR_987654';
+      delete process.env.GEMINI_API_KEY;
+      resetAskServerStateForTests();
+      const missingRes = await handleAskReligionRequest({
+        method: 'POST',
+        body: { question: 'ما فضل آية الكرسي؟' },
+        clientIp: '10.0.0.1',
+        requestId: 'req-missing-1',
+      });
+      assert.equal(missingRes.status, 503);
+      assert.equal(missingRes.body.code, 'not_configured');
+
+      process.env.GEMINI_API_KEY = '   MY_GEMINI_API_KEY   ';
+      resetAskServerStateForTests();
+      const placeholderRes = await handleAskReligionRequest({
+        method: 'POST',
+        body: { question: 'ما فضل آية الكرسي؟' },
+        clientIp: '10.0.0.2',
+        requestId: 'req-placeholder-1',
+      });
+      assert.equal(placeholderRes.status, 503);
+      assert.equal(placeholderRes.body.code, 'not_configured');
+
+      process.env.GEMINI_API_KEY = secretSentinel;
+      resetAskServerStateForTests();
+      const getRes = await handleAskReligionRequest({ method: 'GET', requestId: 'req-get-1' });
+      assert.equal(getRes.status, 405);
+      assert.equal(getRes.headers.Allow, 'POST');
+
+      const quotaRes = await handleAskReligionRequest(
+        { method: 'POST', body: { question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟' }, clientIp: '10.0.0.3', requestId: 'req-quota-1' },
+        { isConfigured: () => true, createInteraction: async () => { throw new Error('429 RESOURCE_EXHAUSTED'); } },
+      );
+      assert.equal(quotaRes.status, 429);
+      assert.equal(quotaRes.body.code, 'rate_limited');
+      assert.ok(quotaRes.headers['Retry-After']);
+
+      resetAskServerStateForTests();
+      const authRes = await handleAskReligionRequest(
+        { method: 'POST', body: { question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟' }, clientIp: '10.0.0.4', requestId: 'req-auth-1' },
+        { isConfigured: () => true, createInteraction: async () => { throw new Error(`403 PERMISSION_DENIED ${secretSentinel}`); } },
+      );
+      assert.equal(authRes.status, 502);
+      assert.equal(authRes.body.code, 'authentication_error');
+
+      resetAskServerStateForTests();
+      const modelRes = await handleAskReligionRequest(
+        { method: 'POST', body: { question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟' }, clientIp: '10.0.0.5', requestId: 'req-model-1' },
+        { isConfigured: () => true, createInteraction: async () => { throw new Error('404 NOT_FOUND model not found'); } },
+      );
+      assert.equal(modelRes.status, 502);
+      assert.equal(modelRes.body.code, 'model_error');
+
+      resetAskServerStateForTests();
+      const netRes = await handleAskReligionRequest(
+        { method: 'POST', body: { question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟' }, clientIp: '10.0.0.6', requestId: 'req-net-1' },
+        { isConfigured: () => true, createInteraction: async () => { throw new Error('fetch failed ENOTFOUND'); } },
+      );
+      assert.equal(netRes.status, 503);
+      assert.equal(netRes.body.code, 'network_error');
+
+      resetAskServerStateForTests();
+      const timeoutRes = await handleAskReligionRequest(
+        { method: 'POST', body: { question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟' }, clientIp: '10.0.0.7', requestId: 'req-to-1' },
+        { isConfigured: () => true, createInteraction: async () => { throw new Error('ASK_GEMINI_TIMEOUT'); } },
+      );
+      assert.equal(timeoutRes.status, 504);
+      assert.equal(timeoutRes.body.code, 'timeout');
+
+      assert.equal(classifyUpstreamAskError(new Error('429 quota')).errorType, 'quota');
+      assert.equal(classifyUpstreamAskError(new Error('401 API_KEY_INVALID')).errorType, 'authentication');
+      assert.equal(classifyUpstreamAskError(new Error('ENOTFOUND')).errorType, 'network');
+      assert.equal(classifyUpstreamAskError(new Error('model not found')).errorType, 'model_error');
+      assert.equal(classifyUpstreamAskError(new Error('ASK_GEMINI_TIMEOUT')).errorType, 'timeout');
+
+      // Verify secret NEVER appeared in any log or response
+      const joinedLogs = capturedLogs.join('\n');
+      assert.ok(!joinedLogs.includes(secretSentinel), 'API key MUST NEVER appear in server logs');
+      assert.ok(joinedLogs.includes('req-missing-1') && joinedLogs.includes('missing_config'));
+      assert.ok(joinedLogs.includes('req-quota-1') && joinedLogs.includes('quota'));
+      assert.ok(joinedLogs.includes('req-auth-1') && joinedLogs.includes('authentication'));
+      assert.ok(joinedLogs.includes('req-model-1') && joinedLogs.includes('model_error'));
+      assert.ok(joinedLogs.includes('req-net-1') && joinedLogs.includes('network'));
+      assert.ok(joinedLogs.includes('req-to-1') && joinedLogs.includes('timeout'));
+    } finally {
+      resetAskServerStateForTests();
+      resetAskExternalCooldown();
+      globalThis.fetch = savedFetch24;
+      console.warn = savedConsoleWarn;
+      console.error = savedConsoleError;
+      if (savedOrigKey24 === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = savedOrigKey24;
+    }
+  }
+
+  // 25. Smart Recitation Fix Verification (ASR Interim->Final, Prompt Cap, Buffering Timer, QDC Duplicates, Dosari 1:1, All 8 Reciters)
+  {
+    // 25.1 Interim confidence 0 followed by final with the exact same word
+    const tracker = createAsrResultTracker();
+    const interim0 = extractAsrResultDelta({
+      tracker,
+      resultIndex: 0,
+      transcript: 'بسم',
+      isFinal: false,
+      rawConfidence: 0,
+    });
+    assert.deepEqual(interim0.wordsToProcess, [], 'Low-confidence interim must not emit words');
+    assert.equal(interim0.hasSpeechActivity, true, 'Interim with text must still signal speech activity');
+    const finalSame = extractAsrResultDelta({
+      tracker,
+      resultIndex: 0,
+      transcript: 'بسم',
+      isFinal: true,
+      rawConfidence: 0,
+    });
+    assert.deepEqual(finalSame.wordsToProcess, ['بسم'], 'Final word after confidence-0 interim MUST be emitted');
+    assert.ok(finalSame.effectiveConfidence >= 0.7, 'Final with browser-default 0 confidence gets fallback confidence');
+
+    // 25.2 Duplicate final for same resultIndex MUST be ignored
+    const dupFinal = extractAsrResultDelta({
+      tracker,
+      resultIndex: 0,
+      transcript: 'بسم',
+      isFinal: true,
+      rawConfidence: 0.9,
+    });
+    assert.deepEqual(dupFinal.wordsToProcess, []);
+    assert.equal(dupFinal.ignoredDuplicateFinal, true);
+
+    // 25.3 Interim with high confidence then final with a corrected word of equal length
+    const corrTracker = createAsrResultTracker();
+    const hiInterim = extractAsrResultDelta({
+      tracker: corrTracker,
+      resultIndex: 0,
+      transcript: 'بسم الله الرحم',
+      isFinal: false,
+      rawConfidence: 0.85,
+    });
+    assert.deepEqual(hiInterim.wordsToProcess, ['بسم', 'الله', 'الرحم']);
+    const corrFinal = extractAsrResultDelta({
+      tracker: corrTracker,
+      resultIndex: 0,
+      transcript: 'بسم الله الرحمن',
+      isFinal: true,
+      rawConfidence: 0.92,
+    });
+    assert.deepEqual(corrFinal.wordsToProcess, ['الرحمن'], 'Corrected final word of equal length MUST be emitted');
+
+    // 25.4 extractNewTranscriptWords handles equal-length correction & multi-word order
+    assert.deepEqual(extractNewTranscriptWords('بسم الله الرحم', 'بسم الله الرحمن'), ['الرحمن']);
+    assert.deepEqual(extractNewTranscriptWords('', 'بسم الله الرحمن الرحيم'), ['بسم', 'الله', 'الرحمن', 'الرحيم']);
+
+    // 25.5 New result after SpeechRecognition restart (tracker.clear)
+    corrTracker.clear();
+    const postRestart = extractAsrResultDelta({
+      tracker: corrTracker,
+      resultIndex: 0,
+      transcript: 'الرحيم',
+      isFinal: true,
+      rawConfidence: 0.9,
+    });
+    assert.deepEqual(postRestart.wordsToProcess, ['الرحيم']);
+
+    // 25.6 Full Al-Fatihah 1:1 progression via ASR tracker -> processSpokenWord (no skip, low mic blocked)
+    const fTokens = tokenizeVerifiedAyahs(1, [
+      { number: 1, text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ' },
+    ]);
+    let fState = createInitialEngineState(1000);
+    const fTracker = createAsrResultTracker();
+    // Low-confidence interim must NOT advance cursor
+    const step0a = extractAsrResultDelta({ tracker: fTracker, resultIndex: 0, transcript: 'بسم', isFinal: false, rawConfidence: 0 });
+    assert.equal(step0a.wordsToProcess.length, 0);
+    assert.equal(fState.cursorIndex, 0);
+    // Low mic quality MUST NOT advance or skip even on exact word
+    const lowMic = processSpokenWord({
+      state: fState,
+      tokens: fTokens,
+      spokenRaw: 'بسم',
+      confidence: 0.95,
+      audioQuality: 'low',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+    });
+    assert.equal(lowMic.cursorIndex, 0, 'Low mic quality must never skip word');
+    assert.equal(lowMic.errors.length, 0, 'Low mic quality must never record Quran error');
+    // Final word 1 advances 0 -> 1
+    const step0b = extractAsrResultDelta({ tracker: fTracker, resultIndex: 0, transcript: 'بسم', isFinal: true, rawConfidence: 0 });
+    for (const w of step0b.wordsToProcess) {
+      fState = processSpokenWord({
+        state: fState,
+        tokens: fTokens,
+        spokenRaw: w,
+        confidence: step0b.effectiveConfidence,
+        audioQuality: 'good',
+        mode: 'memorize',
+        maxAutoHelpLevel: 4,
+      });
+    }
+    assert.equal(fState.cursorIndex, 1, 'After matching word 1, cursor MUST advance to word 2');
+    // Multi-word final advances 1 -> 4 cleanly in order
+    const stepRest = extractAsrResultDelta({
+      tracker: fTracker,
+      resultIndex: 1,
+      transcript: 'الله الرحمن الرحيم',
+      isFinal: true,
+      rawConfidence: 0.91,
+    });
+    for (const w of stepRest.wordsToProcess) {
+      fState = processSpokenWord({
+        state: fState,
+        tokens: fTokens,
+        spokenRaw: w,
+        confidence: stepRest.effectiveConfidence,
+        audioQuality: 'good',
+        mode: 'memorize',
+        maxAutoHelpLevel: 4,
+      });
+    }
+    assert.equal(fState.cursorIndex, 4);
+    assert.equal(fState.status, 'completed');
+
+    // 25.7 Silence prompt retry cap stops infinite repeat on same word & resets on next word
+    const p1 = nextSilencePromptDecision({ lastWordGlobalIndex: -1, lastCount: 0, currentWordGlobalIndex: 0 });
+    assert.equal(p1.shouldAutoPrompt, true);
+    assert.equal(p1.nextCount, 1);
+    const p2 = nextSilencePromptDecision({ lastWordGlobalIndex: p1.nextWordGlobalIndex, lastCount: p1.nextCount, currentWordGlobalIndex: 0 });
+    assert.equal(p2.shouldAutoPrompt, true);
+    assert.equal(p2.nextCount, MAX_AUTO_SILENCE_PROMPTS_PER_WORD);
+    const p3 = nextSilencePromptDecision({ lastWordGlobalIndex: p2.nextWordGlobalIndex, lastCount: p2.nextCount, currentWordGlobalIndex: 0 });
+    assert.equal(p3.shouldAutoPrompt, false, 'Must stop auto-repeating same word after retry limit');
+    assert.equal(p3.exhausted, true);
+    const pNextWord = nextSilencePromptDecision({ lastWordGlobalIndex: p3.nextWordGlobalIndex, lastCount: p3.nextCount, currentWordGlobalIndex: 1 });
+    assert.equal(pNextWord.shouldAutoPrompt, true, 'Prompt counter MUST reset on next word');
+    assert.equal(pNextWord.nextCount, 1);
+
+    // Silence prompt MUST NOT advance cursorIndex or mark mastered
+    const silenced = registerSilencePrompt(createInitialEngineState(1000), fTokens, [0], 'one_word', 6000, false);
+    assert.equal(silenced.cursorIndex, 0);
+    assert.equal(canMarkRangeAsMastered({ ...silenced, cursorIndex: fTokens.length, status: 'completed' }, fTokens.length), false);
+
+    // 25.8 SliceStopTimerController buffering/seek safety & single-fire completion
+    const fakeTimers: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
+    let nextTimerId = 1;
+    let finishCalls = 0;
+    let timeoutCalls = 0;
+    const ctrl = createSliceStopTimerController({
+      startSec: 2.0,
+      endSec: 2.8,
+      requiresSeek: true,
+      loadTimeoutMs: 12000,
+      stallTimeoutMs: 10000,
+      onFinish: () => { finishCalls += 1; },
+      onLoadTimeout: () => { timeoutCalls += 1; },
+      setTimeoutFn: (fn, ms) => {
+        const id = nextTimerId++;
+        fakeTimers.push({ id, fn, ms, cleared: false });
+        return id;
+      },
+      clearTimeoutFn: (h) => {
+        const t = fakeTimers.find((x) => x.id === h);
+        if (t) t.cleared = true;
+      },
+    });
+    // Before seeked, markPlaying MUST NOT arm stopTimer
+    ctrl.markPlaying(0);
+    assert.equal(ctrl.getState().stopTimerArmed, false, 'stopTimer must NOT start before seek settles');
+    assert.equal(ctrl.getState().loadTimerArmed, true, 'load timeout must guard dead network');
+    // After seeked + playing, stopTimer arms and loadTimer clears
+    ctrl.markSeeked();
+    ctrl.markPlaying(2.0, 60.0);
+    assert.equal(ctrl.getState().stopTimerArmed, true);
+    assert.equal(ctrl.getState().loadTimerArmed, false);
+    // Stall/waiting MUST pause stopTimer and arm stall timeout
+    ctrl.markWaitingOrStalled();
+    assert.equal(ctrl.getState().stopTimerArmed, false, 'stopTimer must pause during waiting/stalled');
+    assert.equal(ctrl.getState().loadTimerArmed, true);
+    // Resume playing re-arms stopTimer cleanly and settles once
+    ctrl.markPlaying(2.3, 60.0);
+    const activeStop = fakeTimers.find((t) => !t.cleared);
+    assert.ok(activeStop && activeStop.ms >= 700, 'Remaining slice stopTimer should preserve remaining word audio');
+    activeStop?.fn();
+    activeStop?.fn();
+    assert.equal(finishCalls, 1, 'onFinish MUST execute at most once');
+    assert.equal(timeoutCalls, 0);
+
+    // 25.9 Real QDC duplicate wordPos1 fixtures (Al-Baqarah 2:14, 2:22, Al-Kahf 18:10, and missing-word 18:13)
+    const dupBaqarah = parseQdcSegmentResponse('alafasy', 2, 7, {
+      audio_file: {
+        audio_url: 'https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/2.mp3',
+        timestamps: [
+          {
+            verse_key: '2:14',
+            timestamp_from: 164190,
+            timestamp_to: 187960,
+            segments: [
+              [1, 164055, 164875], [2, 164875, 165225], [3, 165225, 166115], [4, 166115, 167105],
+              [5, 167105, 168995], [6, 168995, 170575], [7, 170575, 171305], [8, 171305, 171905],
+              [9, 171905, 172385], [10, 172385, 173975], [11, 173975, 174805],
+              [7, 174805, 175885], [8, 175885, 176525], [9, 176525, 177025], [10, 177025, 178695],
+              [11, 178695, 180665], [12, 180665, 182075], [13, 182075, 182885], [14, 182885, 184545],
+              [15, 184545, 185085], [16, 185085, 187740],
+            ],
+          },
+          {
+            verse_key: '2:22',
+            timestamp_from: 307470,
+            timestamp_to: 338530,
+            segments: [
+              [1, 307375, 308335], [2, 308335, 308905], [3, 308905, 309335], [4, 309335, 310075],
+              [5, 310075, 310835], [6, 310835, 313785], [7, 313785, 316135],
+              [8, 316135, 318485], [8, 318485, 320735],
+              [9, 320735, 321015], [10, 321015, 323095], [11, 323095, 325514], [12, 325515, 326435],
+              [13, 326435, 326975], [14, 326975, 327315], [15, 327315, 328455], [16, 328455, 329065],
+              [17, 329065, 330125], [18, 330125, 330655], [19, 330655, 331535], [20, 331535, 332425],
+              [21, 332425, 334115], [22, 334115, 335995], [23, 335995, 338350],
+            ],
+          },
+        ],
+      },
+    });
+    assert.ok(dupBaqarah !== null);
+    assert.equal(dupBaqarah.ayahs[14].segments.length, 16, '2:14 must deduplicate to 16 unique words');
+    const p2_14_first = buildSegmentPlaybackPlan({
+      bundle: dupBaqarah, reciterId: 'alafasy', reciterFolder: 'Alafasy_128kbps',
+      surahNumber: 2, ayahNumber: 14, wordStartIndex: 4, wordEndIndex: 7, expectedWordCount: 16,
+    });
+    assert.equal(p2_14_first.mode, 'word_segment');
+    if (p2_14_first.mode === 'word_segment') {
+      assert.ok(p2_14_first.endMs <= 172100, '2:14 words 5-8 must pick first connected span without repeat');
+    }
+    const p2_14_second = buildSegmentPlaybackPlan({
+      bundle: dupBaqarah, reciterId: 'alafasy', reciterFolder: 'Alafasy_128kbps',
+      surahNumber: 2, ayahNumber: 14, wordStartIndex: 9, wordEndIndex: 12, expectedWordCount: 16,
+    });
+    assert.equal(p2_14_second.mode, 'word_segment');
+    if (p2_14_second.mode === 'word_segment') {
+      assert.ok(p2_14_second.startMs >= 176900, '2:14 words 10-13 must pick second connected span without repeat');
+    }
+    // 2:22 contiguous split on word 8 (index 7) MUST merge into full duration
+    assert.equal(dupBaqarah.ayahs[22].segments.length, 23);
+    const w8Merged = dupBaqarah.ayahs[22].segments.find((s) => s.wordIndex === 7);
+    assert.deepEqual(w8Merged, { wordIndex: 7, startMs: 316135, endMs: 320735 });
+
+    // Al-Kahf 18:10 (waqf-repeat) & 18:13 (genuinely missing word 1 -> must fallback!)
+    const dupKahf = parseQdcSegmentResponse('alafasy', 18, 7, {
+      audio_file: {
+        audio_url: 'https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/18.mp3',
+        timestamps: [
+          {
+            verse_key: '18:10',
+            timestamp_from: 98500,
+            timestamp_to: 121880,
+            segments: [
+              [1, 98455, 98865], [2, 98865, 99255], [3, 99255, 100275], [4, 100275, 100585],
+              [5, 100585, 101395], [6, 101395, 102525], [7, 102525, 104485], [8, 104486, 106155],
+              [9, 106155, 106485], [10, 106485, 108195], [11, 108195, 109325],
+              [6, 109345, 110425], [7, 110425, 111235], [8, 111235, 113775], [9, 113775, 113975],
+              [10, 113975, 115705], [11, 115705, 116615], [12, 116615, 118445], [13, 118445, 119095],
+              [14, 119095, 119515], [15, 119515, 120295], [16, 120295, 121790],
+            ],
+          },
+          {
+            verse_key: '18:13',
+            timestamp_from: 140010,
+            timestamp_to: 152970,
+            segments: [
+              [2, 139985, 141555], [3, 141555, 142385], [4, 142385, 144135], [5, 144135, 145505],
+              [6, 145505, 147085], [7, 147085, 148155], [8, 148155, 149165], [9, 149165, 150455],
+              [10, 150455, 151835], [11, 151835, 152640],
+            ],
+          },
+        ],
+      },
+    });
+    assert.ok(dupKahf !== null);
+    assert.equal(dupKahf.ayahs[10].segments.length, 16);
+    assert.equal(
+      buildSegmentPlaybackPlan({
+        bundle: dupKahf, reciterId: 'alafasy', reciterFolder: 'Alafasy_128kbps',
+        surahNumber: 18, ayahNumber: 10, wordStartIndex: 0, wordEndIndex: 1, expectedWordCount: 16,
+      }).mode,
+      'word_segment',
+    );
+    const missingWordPlan = buildSegmentPlaybackPlan({
+      bundle: dupKahf, reciterId: 'alafasy', reciterFolder: 'Alafasy_128kbps',
+      surahNumber: 18, ayahNumber: 13, wordStartIndex: 0, wordEndIndex: 0, expectedWordCount: 11,
+    });
+    assert.equal(missingWordPlan.mode, 'full_ayah_fallback', 'Missing word 1 in 18:13 MUST fall back safely');
+    if (missingWordPlan.mode === 'full_ayah_fallback') {
+      assert.equal(missingWordPlan.reason, 'word_mismatch');
+    }
+
+    // 25.10 Dosari 1:1 preserves leading 100ms before timestamp_from (280ms)
+    const dosariBundle = parseQdcSegmentResponse('dosari', 1, 97, {
+      audio_file: {
+        audio_url: 'https://download.quranicaudio.com/quran/yasser_ad-dussary//001.mp3',
+        timestamps: [
+          {
+            verse_key: '1:1',
+            timestamp_from: 280,
+            timestamp_to: 3080,
+            segments: [[1, 180, 780], [2, 800, 1430], [3, 1430, 2330], [4, 2330, 3080]],
+          },
+        ],
+      },
+    });
+    assert.ok(dosariBundle !== null);
+    const dosariWord1 = buildSegmentPlaybackPlan({
+      bundle: dosariBundle, reciterId: 'dosari', reciterFolder: 'Yasser_Ad-Dussary_128kbps',
+      surahNumber: 1, ayahNumber: 1, wordStartIndex: 0, wordEndIndex: 0, expectedWordCount: 4,
+    });
+    assert.equal(dosariWord1.mode, 'word_segment');
+    if (dosariWord1.mode === 'word_segment') {
+      assert.ok(dosariWord1.startMs <= 180, `Dosari word 1 startMs (${dosariWord1.startMs}) MUST NOT clip beginning at 280ms`);
+      assert.ok(dosariWord1.startMs >= 0, 'startMs must never be negative');
+    }
+
+    // 25.11 All 8 reciters support matrix check
+    for (const rId of ['alafasy', 'abdulbasit', 'sudais', 'husary', 'minshawy', 'dosari']) {
+      assert.equal(reciterSupportsWordSegments(rId), true, `${rId} should support QDC word segments`);
+    }
+    for (const rId of ['muaiqly', 'ghamdi']) {
+      assert.equal(reciterSupportsWordSegments(rId), false, `${rId} must safely fall back to full_ayah_fallback`);
+    }
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), and Recitation ASR/Timer/QDC/Dosari Fix tests passed.');
 }
 
 void runMushafTests().catch((err) => {
