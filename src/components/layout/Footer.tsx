@@ -92,6 +92,11 @@ export function Footer({ onNavigate }: FooterProps) {
                 </button>
               </li>
               <li>
+                <button type="button" onClick={() => onNavigate('ask-religion')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
+                  اسأل عن دينك
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => onNavigate('assistant')} className="cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
                   المساعد التعليمي
                 </button>

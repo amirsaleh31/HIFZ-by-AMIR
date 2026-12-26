@@ -113,6 +113,22 @@ import {
   getLevelInfo,
   getUnlockedBadges,
 } from '../src/lib/kids-progress';
+import {
+  TRUSTED_OFFICIAL_SITES,
+  buildOfficialSearchUrl,
+  extractCanonicalYouTubeUrl,
+  getOfficialSiteByUrl,
+  isAllowedOfficialUrl,
+  matchTrustedYouTubeChannel,
+} from '../src/data/trustedIslamicSources';
+import {
+  RELIGIOUS_QA_DISCLAIMER,
+  buildLocalFallbackAnswer,
+  extractArabicSearchKeywords,
+  filterTrustedScholarLinks,
+  isComplexPersonalQuestion,
+  parseVerseRefInQuestion,
+} from '../src/lib/religious-qa';
 
 // 1. Quran SHA-256 & tamper detection
 execSync('npx tsx scripts/verify-quran.ts', { stdio: 'inherit' });
@@ -1299,7 +1315,105 @@ async function runMushafTests() {
   assert.equal(hasEmptyHadithRefMarker('رواه ابن ماجه [رقم:]'), true);
   assert.equal(hasEmptyHadithRefMarker('رواه البخاري [رقم:1]'), false);
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, and Data Accuracy tests passed.');
+  // Section 22: Ask About Your Religion («اسأل عن دينك») trusted sources & safety guards
+  assert.equal(isAllowedOfficialUrl('https://www.dar-alifta.org/ar/fatwas/123'), true);
+  assert.equal(isAllowedOfficialUrl('https://azhar.eg/article/1'), true);
+  assert.equal(isAllowedOfficialUrl('https://dorar.net/hadith/search?q=صلاة'), true);
+  assert.equal(isAllowedOfficialUrl('https://sub.islamweb.net/ar/fatwa/10'), true);
+  assert.equal(isAllowedOfficialUrl('https://binbaz.org.sa/fatwas/1'), true);
+  assert.equal(isAllowedOfficialUrl('https://untrusted-fatwa.example.com/1'), false);
+  assert.equal(isAllowedOfficialUrl('https://evil-dar-alifta.org.example.com/1'), false);
+  assert.equal(isAllowedOfficialUrl('javascript:alert(1)'), false);
+  assert.equal(isAllowedOfficialUrl('not-a-url'), false);
+
+  const darSite = getOfficialSiteByUrl('https://www.dar-alifta.org/ar/fatwas/123');
+  assert.equal(darSite?.id, 'dar-alifta');
+  assert.equal(getOfficialSiteByUrl('https://example.com'), undefined);
+  const darSearchUrl = buildOfficialSearchUrl(TRUSTED_OFFICIAL_SITES[0], 'حكم الصدقة');
+  assert.ok(darSearchUrl.includes(encodeURIComponent('حكم الصدقة')), 'Official search URL must URL-encode Arabic query');
+
+  assert.deepEqual(extractCanonicalYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s'), {
+    videoId: 'dQw4w9WgXcQ',
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  });
+  assert.deepEqual(extractCanonicalYouTubeUrl('https://youtu.be/abcDEF123_-'), {
+    videoId: 'abcDEF123_-',
+    url: 'https://www.youtube.com/watch?v=abcDEF123_-',
+  });
+  assert.deepEqual(extractCanonicalYouTubeUrl('https://youtube.com/shorts/12345678901'), {
+    videoId: '12345678901',
+    url: 'https://www.youtube.com/watch?v=12345678901',
+  });
+  assert.equal(extractCanonicalYouTubeUrl('https://youtube.com/watch?v=short'), null);
+  assert.equal(extractCanonicalYouTubeUrl('https://vimeo.com/12345678901'), null);
+
+  assert.equal(matchTrustedYouTubeChannel('دار الإفتاء المصرية')?.id, 'dar-alifta-yt');
+  assert.equal(matchTrustedYouTubeChannel('Al-Azhar Official')?.id, 'al-azhar-yt');
+  assert.equal(matchTrustedYouTubeChannel('Random Viral Channel'), undefined);
+
+  assert.equal(isComplexPersonalQuestion('حلفت بالطلاق على زوجتي ما الحكم؟'), true);
+  assert.equal(isComplexPersonalQuestion('كيف يتم تقسيم الميراث بين الورثة؟'), true);
+  assert.equal(isComplexPersonalQuestion('لدي نزاع مالي مع شريكي'), true);
+  assert.equal(isComplexPersonalQuestion('ما فضل الصدقة في الإسلام؟'), false);
+
+  assert.deepEqual(parseVerseRefInQuestion('ما تفسير ٢:٢٥٥ في القرآن؟'), { surah: 2, ayah: 255 });
+  assert.deepEqual(parseVerseRefInQuestion('اشرح 112:1 من فضلك'), { surah: 112, ayah: 1 });
+  assert.equal(parseVerseRefInQuestion('رقم 150:1'), null);
+  assert.equal(parseVerseRefInQuestion('رقم 2:999'), null);
+
+  const kw = extractArabicSearchKeywords('ما حكم الصدقة والزكاة والتبرع للمحتاجين في الإسلام اليوم؟');
+  assert.ok(kw.length > 0 && kw.length <= 6, 'Arabic keywords must be non-empty and capped at 6');
+  assert.ok(!kw.includes('حكم') && !kw.includes('الإسلام'), 'Arabic stopwords must be filtered');
+
+  const filteredLinks = filterTrustedScholarLinks([
+    { title: 'فتوى 1', url: 'https://www.dar-alifta.org/ar/fatwas/1', siteName: '' },
+    { title: 'فتوى مكررة', url: 'https://www.dar-alifta.org/ar/fatwas/1', siteName: 'دار الإفتاء' },
+    { title: 'رابط غير موثق', url: 'https://spam.example.org/fatwa', siteName: 'مجهول' },
+  ]);
+  assert.equal(filteredLinks.length, 1);
+  assert.equal(filteredLinks[0].siteName, 'دار الإفتاء المصرية');
+
+  const personalFallback = buildLocalFallbackAnswer(
+    'ما حكم طلاق زوجتي؟',
+    { verses: [], hadiths: [], tajweed: [], usedOnlineCache: false },
+    'اختبار',
+  );
+  assert.equal(personalFallback.confidence, 'personal_referral');
+  assert.equal(personalFallback.isPersonalComplex, true);
+  assert.equal(personalFallback.disclaimer, RELIGIOUS_QA_DISCLAIMER);
+
+  const emptyFallback = buildLocalFallbackAnswer(
+    'سؤال غير موجود محليًا',
+    { verses: [], hadiths: [], tajweed: [], usedOnlineCache: false },
+    'اختبار',
+  );
+  assert.equal(emptyFallback.confidence, 'insufficient');
+  assert.equal(emptyFallback.externalSearchUsed, false);
+
+  const localVerseFallback = buildLocalFallbackAnswer(
+    'ما فضل آية الكرسي؟',
+    {
+      verses: [{ surahNumber: 2, surahName: 'البقرة', ayahNumber: 255, text: 'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ', sourceLabel: 'Tanzil Uthmani v1.1', verifiedFromBundle: true }],
+      hadiths: [],
+      tajweed: [],
+      usedOnlineCache: false,
+    },
+    'اختبار',
+  );
+  assert.equal(localVerseFallback.confidence, 'verified_local');
+
+  const askRouteHits = searchGlobalIndex({
+    query: 'اسأل عن دينك',
+    category: 'all',
+    staticIndex: buildStaticSearchIndex(),
+    quranBundle,
+  });
+  assert.ok(
+    askRouteHits.some((h) => h.action.kind === 'route' && h.action.route === 'ask-religion'),
+    'Global search must find the new ask-religion page',
+  );
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, and Ask About Your Religion tests passed.');
 }
 
 void runMushafTests().catch((err) => {

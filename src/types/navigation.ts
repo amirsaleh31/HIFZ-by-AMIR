@@ -19,6 +19,7 @@ export type AppRoute =
   | 'about'
   | 'install'
   | 'auth'
-  | 'roadmap';
+  | 'roadmap'
+  | 'ask-religion';
 
 export type AudienceMode = 'adults' | 'kids';

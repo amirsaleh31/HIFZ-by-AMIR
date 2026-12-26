@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   Headphones,
+  MessageCircleQuestion,
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
@@ -194,6 +195,36 @@ export function HomePage({ onNavigate }: HomePageProps) {
           >
             <span>افتح براعم الإيمان</span>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Independent Prominent CTA: Ask About Your Religion */}
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={() => onNavigate('ask-religion')}
+            className="group flex w-full flex-col gap-4 rounded-2xl border border-[#9C7A3C]/45 bg-[#1B5E4A] px-6 py-6 text-right text-white shadow-sm cursor-pointer transition-colors duration-150 hover:bg-[#144838] sm:flex-row sm:items-center sm:justify-between sm:px-8 dark:border-[#C5A059]/45 dark:bg-[#194A3B] dark:hover:bg-[#153D31]"
+          >
+            <div className="flex items-start gap-4">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#DEC388]/50 bg-[#9C7A3C]/25 text-[#F6E6BC]">
+                <MessageCircleQuestion className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-[#F1DBA2]">
+                  قسم مستقل · مجاني بالكامل · بمصادر أهل العلم الموثوقة
+                </p>
+                <h2 className="mt-1 font-editorial text-2xl font-bold text-white sm:text-3xl">
+                  اسأل عن دينك
+                </h2>
+                <p className="mt-1.5 text-sm leading-7 text-[#E3EFEA]">
+                  اسأل عن أي أمر في دينك، واعرف الإجابة من القرآن والسنة ومصادر أهل العلم الموثوقة.
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex min-h-[44px] w-fit shrink-0 items-center gap-2 rounded-lg border border-[#F1DBA2]/60 bg-[#9C7A3C] px-5 text-sm font-semibold text-white transition-colors group-hover:bg-[#8B6C34] dark:bg-[#B28D49] dark:group-hover:bg-[#9E7C3E]">
+              <span>اطرح سؤالك</span>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </span>
           </button>
         </div>
 

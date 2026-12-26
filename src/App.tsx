@@ -13,6 +13,7 @@ import { loadVerifiedMushafMeta } from './lib/mushaf-meta';
 import { loadLocalMushafProgress } from './lib/mushaf-storage';
 import { AboutPage } from './pages/AboutPage';
 import { AdminPage } from './pages/AdminPage';
+import { AskReligionPage } from './pages/AskReligionPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -53,6 +54,7 @@ const VALID_ROUTES: AppRoute[] = [
   'install',
   'auth',
   'roadmap',
+  'ask-religion',
 ];
 
 function parseHashLocation(): { route: AppRoute; reciterId: string | null } {
@@ -243,6 +245,8 @@ function HifzShell() {
         return <TajweedPage />;
       case 'kids':
         return <KidsPage onNavigate={navigate} />;
+      case 'ask-religion':
+        return <AskReligionPage onNavigate={navigate} onOpenTafsir={openTafsirAt} />;
       case 'assistant':
         return <AssistantPage onNavigate={navigate} />;
       case 'dashboard':
