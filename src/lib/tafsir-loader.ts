@@ -286,6 +286,8 @@ export function normalizeArabicSearch(text: string): string {
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\u060C\u061B\u061F\u066A-\u066D\u06D4«»""''„“”()[\]{}<>.,!?;:/\\|`~@#$%^&*_+=—–\-…]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .toLowerCase()
     .trim();
 }

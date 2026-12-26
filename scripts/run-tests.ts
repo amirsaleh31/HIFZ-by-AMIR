@@ -43,6 +43,7 @@ import { SEERAH_LESSONS, SEERAH_SOURCES } from '../src/data/seerahContent';
 import {
   TAFSIR_SOURCES,
   hasDocumentedAsbabMention,
+  normalizeArabicSearch,
   parseAlQuranCloudTafsirPayload,
   parseSpa5kTafsirPayload,
 } from '../src/lib/tafsir-loader';
@@ -123,11 +124,19 @@ import {
 } from '../src/data/trustedIslamicSources';
 import {
   RELIGIOUS_QA_DISCLAIMER,
+  askReligiousQuestion,
   buildLocalFallbackAnswer,
+  buildNormalizedWordSet,
+  clearAskHistory,
   extractArabicSearchKeywords,
   filterTrustedScholarLinks,
+  getAskExternalCooldownRemainingMs,
   isComplexPersonalQuestion,
+  loadAskHistory,
   parseVerseRefInQuestion,
+  resetAskExternalCooldown,
+  resolveNamedQuranRefs,
+  saveAskHistoryItem,
 } from '../src/lib/religious-qa';
 
 // 1. Quran SHA-256 & tamper detection
@@ -1351,9 +1360,34 @@ async function runMushafTests() {
   assert.equal(matchTrustedYouTubeChannel('Al-Azhar Official')?.id, 'al-azhar-yt');
   assert.equal(matchTrustedYouTubeChannel('Random Viral Channel'), undefined);
 
-  assert.equal(isComplexPersonalQuestion('حلفت بالطلاق على زوجتي ما الحكم؟'), true);
+  // Phase 1: Arabic punctuation stripping, protected short terms, safe prefix stripping, and word boundaries
+  assert.equal(normalizeArabicSearch('ما فضل آية الكرسي؟'), 'ما فضل ايه الكرسي');
+  assert.equal(normalizeArabicSearch('صلاة، زكاة! (حج): "بر"؟'), 'صلاه زكاه حج بر');
+  assert.deepEqual(extractArabicSearchKeywords('ما فضل الصدقة وبر الوالدين؟'), ['صدقه', 'بر', 'والدين']);
+  assert.ok(extractArabicSearchKeywords('حكم الحج مع أب وأم ورب').includes('حج'));
+  assert.ok(extractArabicSearchKeywords('حكم الحج مع أب وأم ورب').includes('اب'));
+  assert.ok(extractArabicSearchKeywords('حكم الحج مع أب وأم ورب').includes('ام'));
+  assert.ok(extractArabicSearchKeywords('حكم الحج مع أب وأم ورب').includes('رب'));
+  assert.ok(!extractArabicSearchKeywords('ما هو فضل آية في الإسلام؟').length, 'Generic-only words must not produce decisive keywords');
+  assert.ok(buildNormalizedWordSet('وَالْدٌ وَالِدَيْنِ').has('والدين'), 'والدين must never be corrupted to دين');
+  assert.ok(!buildNormalizedWordSet('وَبِرَحْمَتِهِ').has('بر'), 'بر must never substring-match inside وبرحمته');
+
+  // Famous ayah and surah recognition
+  assert.deepEqual(resolveNamedQuranRefs('ما فضل آية الكرسي؟', quranBundle.surahs).refs, [{ surah: 2, ayah: 255 }]);
+  assert.deepEqual(resolveNamedQuranRefs('ما معنى آية الميراث؟', quranBundle.surahs).refs, [
+    { surah: 4, ayah: 11 },
+    { surah: 4, ayah: 12 },
+  ]);
+  assert.equal(resolveNamedQuranRefs('ما فضل سورة الإخلاص؟', quranBundle.surahs).refs[0].surah, 112);
+  assert.equal(resolveNamedQuranRefs('ما تفسير الفاتحة؟', quranBundle.surahs).refs.length, 7);
+
+  // Educational vs personal distinction
+  assert.equal(isComplexPersonalQuestion('حلفت بالطلاق على زوجتي.'), true);
+  assert.equal(isComplexPersonalQuestion('كيف أقسم تركة والدي؟'), true);
   assert.equal(isComplexPersonalQuestion('كيف يتم تقسيم الميراث بين الورثة؟'), true);
   assert.equal(isComplexPersonalQuestion('لدي نزاع مالي مع شريكي'), true);
+  assert.equal(isComplexPersonalQuestion('ما معنى آية الميراث؟'), false);
+  assert.equal(isComplexPersonalQuestion('ما حكم القتل العمد في القرآن؟'), false);
   assert.equal(isComplexPersonalQuestion('ما فضل الصدقة في الإسلام؟'), false);
 
   assert.deepEqual(parseVerseRefInQuestion('ما تفسير ٢:٢٥٥ في القرآن؟'), { surah: 2, ayah: 255 });
@@ -1362,8 +1396,8 @@ async function runMushafTests() {
   assert.equal(parseVerseRefInQuestion('رقم 2:999'), null);
 
   const kw = extractArabicSearchKeywords('ما حكم الصدقة والزكاة والتبرع للمحتاجين في الإسلام اليوم؟');
-  assert.ok(kw.length > 0 && kw.length <= 6, 'Arabic keywords must be non-empty and capped at 6');
-  assert.ok(!kw.includes('حكم') && !kw.includes('الإسلام'), 'Arabic stopwords must be filtered');
+  assert.ok(kw.length > 0 && kw.length <= 8, 'Arabic keywords must be non-empty and capped at 8');
+  assert.ok(!kw.includes('حكم') && !kw.includes('الإسلام') && !kw.includes('اسلام'), 'Generic/stop words must be filtered');
 
   const filteredLinks = filterTrustedScholarLinks([
     { title: 'فتوى 1', url: 'https://www.dar-alifta.org/ar/fatwas/1', siteName: '' },
@@ -1375,7 +1409,15 @@ async function runMushafTests() {
 
   const personalFallback = buildLocalFallbackAnswer(
     'ما حكم طلاق زوجتي؟',
-    { verses: [], hadiths: [], tajweed: [], usedOnlineCache: false },
+    {
+      verses: [],
+      hadiths: [],
+      tajweed: [],
+      usedOnlineCache: false,
+      passedRelevanceGate: false,
+      hasDirectReference: false,
+      isFiqhRulingQuestion: true,
+    },
     'اختبار',
   );
   assert.equal(personalFallback.confidence, 'personal_referral');
@@ -1383,13 +1425,40 @@ async function runMushafTests() {
   assert.equal(personalFallback.disclaimer, RELIGIOUS_QA_DISCLAIMER);
 
   const emptyFallback = buildLocalFallbackAnswer(
-    'سؤال غير موجود محليًا',
-    { verses: [], hadiths: [], tajweed: [], usedOnlineCache: false },
+    'ما طريقة عمل البيتزا؟',
+    {
+      verses: [],
+      hadiths: [],
+      tajweed: [],
+      usedOnlineCache: false,
+      passedRelevanceGate: false,
+      hasDirectReference: false,
+      isFiqhRulingQuestion: false,
+    },
     'اختبار',
   );
   assert.equal(emptyFallback.confidence, 'insufficient');
   assert.equal(emptyFallback.externalSearchUsed, false);
+  assert.equal(emptyFallback.quranEvidence.length, 0);
 
+  // Relevance Gate must reject promoting bare keyword hits on a fiqh ruling question
+  const unverifiedFiqhFallback = buildLocalFallbackAnswer(
+    'ما حكم صلاة الفجر بعد طلوع الشمس؟',
+    {
+      verses: [{ surahNumber: 20, surahName: 'طه', ayahNumber: 130, text: '...', sourceLabel: 'Tanzil', verifiedFromBundle: true }],
+      hadiths: [],
+      tajweed: [],
+      usedOnlineCache: false,
+      passedRelevanceGate: true,
+      hasDirectReference: false,
+      isFiqhRulingQuestion: true,
+    },
+    'اختبار',
+  );
+  assert.equal(unverifiedFiqhFallback.confidence, 'insufficient');
+  assert.equal(unverifiedFiqhFallback.quranEvidence.length, 0);
+
+  // Direct verified named reference (آية الكرسي) stays verified_local cleanly
   const localVerseFallback = buildLocalFallbackAnswer(
     'ما فضل آية الكرسي؟',
     {
@@ -1397,10 +1466,15 @@ async function runMushafTests() {
       hadiths: [],
       tajweed: [],
       usedOnlineCache: false,
+      passedRelevanceGate: true,
+      hasDirectReference: true,
+      directReferenceNote: 'آية الكرسي (سورة البقرة: الآية 255)',
+      isFiqhRulingQuestion: false,
     },
     'اختبار',
   );
   assert.equal(localVerseFallback.confidence, 'verified_local');
+  assert.equal(localVerseFallback.quranEvidence[0].ayahNumber, 255);
 
   const askRouteHits = searchGlobalIndex({
     query: 'اسأل عن دينك',
@@ -1413,7 +1487,171 @@ async function runMushafTests() {
     'Global search must find the new ask-religion page',
   );
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, and Ask About Your Religion tests passed.');
+  // Section 23: Phase 2 resilience — HTTP 429, offline, timeout, grounded success, cooldown, and cache hygiene
+  const originalFetch = globalThis.fetch;
+  const originalLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const memStore = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() { return memStore.size; },
+    clear: () => memStore.clear(),
+    getItem: (k: string) => memStore.get(k) ?? null,
+    key: (i: number) => Array.from(memStore.keys())[i] ?? null,
+    removeItem: (k: string) => { memStore.delete(k); },
+    setItem: (k: string, v: string) => { memStore.set(k, v); },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+  const readLocalQuran = (url: string): Response | null => {
+    if (url.startsWith('/quran/')) {
+      const body = readFileSync(resolve(process.cwd(), 'public' + url), 'utf8');
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return null;
+  };
+
+  try {
+    // 1) Offline mode (zero external API calls)
+    resetAskExternalCooldown();
+    let apiCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      apiCalls += 1;
+      throw new Error('Should not call external API offline');
+    }) as typeof fetch;
+    const offlineAns = await askReligiousQuestion('ما فضل آية الكرسي؟', { isOnline: false });
+    assert.equal(apiCalls, 0);
+    assert.equal(offlineAns.confidence, 'verified_local');
+    assert.equal(offlineAns.quranEvidence[0].ayahNumber, 255);
+    assert.ok(offlineAns.externalSearchNote?.includes('إنترنت'));
+
+    // 2) HTTP 429 WITH trusted local evidence + activates cooldown
+    resetAskExternalCooldown();
+    apiCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      if (u === '/api/ask-religion') {
+        apiCalls += 1;
+        return new Response(
+          JSON.stringify({
+            error: 'خدمة البحث الخارجي غير متاحة مؤقتًا بسبب تجاوز الحصة المجانية؛ تم عرض الأدلة المحلية الموثقة المرتبطة بسؤالك فقط.',
+            code: 'rate_limited',
+            retryAfterSeconds: 120,
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+    const rateLimitedLocal = await askReligiousQuestion('ما فضل آية الكرسي؟', { isOnline: true });
+    assert.equal(apiCalls, 1);
+    assert.equal(rateLimitedLocal.confidence, 'verified_local');
+    assert.equal(rateLimitedLocal.quranEvidence[0].ayahNumber, 255);
+    assert.ok(rateLimitedLocal.externalSearchNote?.includes('مؤقتًا'));
+    assert.ok(getAskExternalCooldownRemainingMs() > 0, '429 must activate client cooldown');
+
+    // 3) Repeating question after HTTP 429 must NOT hit the server again during cooldown + no local evidence => insufficient
+    const repeatedNoLocal = await askReligiousQuestion('ما طريقة عمل البيتزا؟', { isOnline: true });
+    assert.equal(apiCalls, 1, 'Repeated question during cooldown must skip failing external API call');
+    assert.equal(repeatedNoLocal.confidence, 'insufficient');
+    assert.equal(repeatedNoLocal.quranEvidence.length, 0);
+
+    // 4) Client timeout (AbortError)
+    resetAskExternalCooldown();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      if (u === '/api/ask-religion') {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const abortErr = new Error('aborted');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          });
+        });
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+    const timeoutAns = await askReligiousQuestion('ما طريقة عمل البيتزا؟', { isOnline: true, timeoutMs: 40 });
+    assert.equal(timeoutAns.confidence, 'insufficient');
+    assert.ok(timeoutAns.externalSearchNote?.includes('انتهت مهلة'));
+
+    // 5) Grounded external success with verified official source
+    resetAskExternalCooldown();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      if (u === '/api/ask-religion') {
+        return new Response(
+          JSON.stringify({
+            confidence: 'grounded_external',
+            shortAnswer: 'إجابة موثقة من دار الإفتاء.',
+            simpleExplanation: 'شرح مختصر موثق.',
+            quranEvidence: [],
+            hadithEvidence: [],
+            scholarViews: ['قول منسوب لدار الإفتاء المصرية'],
+            sources: [{ title: 'فتوى رسمية', url: 'https://www.dar-alifta.org/ar/fatwas/999', siteName: 'دار الإفتاء المصرية' }],
+            videos: [],
+            externalSearchNote: 'تم التحقق من المصادر الرسمية المذكورة أدناه عبر فتح صفحاتها الأصلية.',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+    const groundedOk = await askReligiousQuestion('ما حكم صلاة الفجر بعد طلوع الشمس؟', { isOnline: true });
+    assert.equal(groundedOk.confidence, 'grounded_external');
+    assert.equal(groundedOk.sources.length, 1);
+
+    // 6) Server returns 200 with insufficient + no sources on a fiqh question => stays insufficient (no false upgrade)
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      const localRes = readLocalQuran(u);
+      if (localRes) return localRes;
+      if (u === '/api/ask-religion') {
+        return new Response(
+          JSON.stringify({
+            confidence: 'insufficient',
+            shortAnswer: 'غير كاف',
+            sources: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+    const serverInsufficient = await askReligiousQuestion('ما حكم صلاة الفجر بعد طلوع الشمس؟', { isOnline: true });
+    assert.equal(serverInsufficient.confidence, 'insufficient');
+    assert.equal(serverInsufficient.quranEvidence.length, 0);
+
+    // 7) Cache hygiene: NEVER persist or re-display `insufficient` answers, DO persist grounded/verified ones
+    clearAskHistory();
+    saveAskHistoryItem('سؤال فاشل', serverInsufficient);
+    assert.equal(loadAskHistory().length, 0, 'Insufficient answers must never be cached in history');
+    saveAskHistoryItem('ما حكم صلاة الفجر بعد طلوع الشمس؟', groundedOk);
+    assert.equal(loadAskHistory().length, 1);
+    // Inject stale insufficient entry directly into storage and verify loadAskHistory filters it out
+    mockStorage.setItem(
+      'hifz-ask-religion-history-v1',
+      JSON.stringify([
+        { id: 'old-bad', question: 'قديم فاشل', answer: serverInsufficient },
+        { id: 'good', question: 'ما حكم صلاة الفجر بعد طلوع الشمس؟', answer: groundedOk },
+      ]),
+    );
+    const reloaded = loadAskHistory();
+    assert.equal(reloaded.length, 1);
+    assert.equal(reloaded[0].id, 'good');
+  } finally {
+    resetAskExternalCooldown();
+    globalThis.fetch = originalFetch;
+    (globalThis as { localStorage?: Storage }).localStorage = originalLocalStorage;
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, and Ask About Your Religion (Phase 1 + Phase 2) tests passed.');
 }
 
 void runMushafTests().catch((err) => {

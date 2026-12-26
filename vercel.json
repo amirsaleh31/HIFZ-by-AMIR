@@ -28,6 +28,12 @@
       ]
     }
   ],
+  "functions": {
+    "api/ask-religion.ts": {
+      "includeFiles": "public/quran/{quran-manifest,quran-uthmani}.json",
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/|quran/|mushaf/|assets/).*)",
