@@ -325,6 +325,11 @@ export interface ProcessWordInput {
   nowMs?: number;
   /** True while Sheikh audio is playing, paused, or inside the post-audio echo cooldown. */
   suppressed?: boolean;
+  /**
+   * True when the word originated from an unstable interim transcript whose earlier prefix changed.
+   * Speculative words may advance cursorIndex on a verified match, but NEVER record a false error.
+   */
+  speculative?: boolean;
 }
 
 /**
@@ -340,10 +345,11 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
     audioQuality,
     mode,
     maxAutoHelpLevel,
-    minConfidence = 0.55,
+    minConfidence = resolveAccuracyConfidenceThreshold(false),
     config = DEFAULT_ESCALATION_CONFIG,
     nowMs = Date.now(),
     suppressed = false,
+    speculative = false,
   } = input;
 
   // Strict echo prevention: ignore any buffered/delayed input while Sheikh audio is active or cooling down.
@@ -357,11 +363,13 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
   if (!spokenNorm) return state;
 
   const expected = tokens[state.cursorIndex];
+  const isWordEquivalent = areWordsEquivalentForAsr(expected.normalized, spokenNorm);
 
   // Low confidence or poor microphone quality -> ask to repeat instead of issuing a false error
   if (audioQuality === 'low' || (confidence > 0 && confidence < minConfidence)) {
-    // Allow exact match even if confidence is borderline (0.40+) only when clearly identical
-    if (confidence >= 0.4 && audioQuality !== 'low' && expected.normalized === spokenNorm) {
+    // Allow verified match (exact or approved ASR equivalent) only at borderline confidence (0.40+)
+    // AND only when microphone quality is NOT 'low' (preserves clipping & heavy-noise protection).
+    if (confidence >= 0.4 && audioQuality !== 'low' && isWordEquivalent) {
       // proceed to normal match
     } else {
       return {
@@ -380,7 +388,7 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
   }
 
   // Exact or ASR-equivalent match -> advance cursor cleanly!
-  if (areWordsEquivalentForAsr(expected.normalized, spokenNorm)) {
+  if (isWordEquivalent) {
     const nextCursor = state.cursorIndex + 1;
     const completed = nextCursor >= tokens.length;
     return {
@@ -394,6 +402,16 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
       promptedGlobalIndices: [],
       matchedCount: state.matchedCount + 1,
       lastAcceptedNorm: expected.normalized,
+      lastSpeechAtMs: nowMs,
+    };
+  }
+
+  // Speculative interim word that followed a revised earlier prefix -> hold as pending until final!
+  if (speculative) {
+    return {
+      ...state,
+      status: state.activeError ? 'locked_error' : 'uncertain',
+      activeError: state.activeError,
       lastSpeechAtMs: nowMs,
     };
   }
@@ -732,30 +750,204 @@ export function extractNewTranscriptWords(previousText: string, currentText: str
   return currWords.slice(prefixLen);
 }
 
+export type AsrWordDisposition = 'accepted' | 'pending' | 'rejected' | 'suppressed';
+
+export interface AsrWordSlot {
+  word: string;
+  normalized: string;
+  /** True ONLY after processSpokenWord() matched this word and advanced cursorIndex. */
+  accepted: boolean;
+  /** True after processSpokenWord() recorded a confirmed error for this exact normalized word. */
+  errorRecorded: boolean;
+  /** True while waiting to be re-evaluated (low quality, low confidence, suppressed, or speculative mismatch). */
+  pending: boolean;
+  /** Last processing disposition recorded for this word slot. */
+  lastDisposition: AsrWordDisposition;
+  /** Last confidence evaluated for this word slot. */
+  lastConfidence: number;
+  /** Last audio quality level observed when this word slot was evaluated. */
+  lastQuality: AudioQualityLevel;
+  /** Cursor position when this slot was last evaluated. */
+  evaluatedAtCursor: number;
+  /** Generation number of the result entry when this slot was emitted. */
+  generation: number;
+  /** Unique sequential occurrence ID within the tracker lifecycle. */
+  tokenId: number;
+}
+
 export interface AsrResultEntryState {
+  epoch: number;
+  resultIndex: number;
+  generation: number;
   finalized: boolean;
+  lastTranscriptNorm: string;
+  /** Dispatched word strings kept aligned with the latest transcript snapshot. */
   emittedWords: string[];
+  /** Per-position tracking separating extracted vs accepted vs pending slots. */
+  slots: AsrWordSlot[];
+}
+
+export interface AsrDeltaWord {
+  word: string;
+  normalized: string;
+  entryKey: string;
+  epoch: number;
+  resultIndex: number;
+  generation: number;
+  wordPos: number;
+  tokenId: number;
+  isRetry: boolean;
+  /** True when the word follows an unstable interim revision of an earlier word. */
+  speculative: boolean;
 }
 
 export interface AsrResultTracker {
   entries: Map<number, AsrResultEntryState>;
+  epochEntries: Map<string, AsrResultEntryState>;
+  epoch: number;
+  nextTokenId: number;
+  /** Count of pending word occurrences preserved across interim/final and restarts. */
+  pendingHistory: Array<{ normalized: string; word: string; epoch: number; resultIndex: number; wordPos: number }>;
+  /** Advances to a new recognition epoch on ASR restart without discarding accepted-history metadata. */
+  beginNextEpoch: () => void;
+  /** Full reset for a brand-new session or intentional ayah restart. */
   clear: () => void;
 }
 
 /**
- * Tracks per-result-index SpeechRecognition progress across interim and final events.
+ * Tracks per-(epoch, resultIndex) SpeechRecognition progress across interim, final,
+ * revised, reused-index, and restarted ASR events.
  * Guarantees:
- * - Low-confidence interim results NEVER mark text as processed (so subsequent final is preserved).
- * - Interim -> final transitions with the same word or corrected word are emitted cleanly.
- * - Duplicate final events for the same result index are ignored.
- * - Sequential words preserve exact spoken order.
+ * - Extracted words are strictly separated from accepted words (`slot.accepted`).
+ * - Low-confidence or low-audioQuality interim words remain `pending` so subsequent
+ *   final or improved-quality events re-evaluate them instead of dropping them forever.
+ * - Already accepted words are NEVER re-emitted to cause false substitution/repetition errors
+ *   when Chrome revises an earlier word in interim or final transcripts.
+ * - Reused resultIndex after `isFinal: true` safely increments generation when new words appear.
+ * - Restarting SpeechRecognition advances `epoch` so fresh results never collide with old indices.
  */
 export function createAsrResultTracker(): AsrResultTracker {
   const entries = new Map<number, AsrResultEntryState>();
-  return {
+  const epochEntries = new Map<string, AsrResultEntryState>();
+  const tracker: AsrResultTracker = {
     entries,
-    clear: () => entries.clear(),
+    epochEntries,
+    epoch: 0,
+    nextTokenId: 1,
+    pendingHistory: [],
+    beginNextEpoch: () => {
+      // Preserve snapshot of any unresolved pending words from the ending epoch
+      const unresolved: Array<{ normalized: string; word: string; epoch: number; resultIndex: number; wordPos: number }> = [];
+      for (const entry of epochEntries.values()) {
+        for (let i = 0; i < entry.slots.length; i++) {
+          const s = entry.slots[i];
+          if (s && s.pending && !s.accepted) {
+            unresolved.push({
+              normalized: s.normalized,
+              word: s.word,
+              epoch: entry.epoch,
+              resultIndex: entry.resultIndex,
+              wordPos: i,
+            });
+          }
+        }
+      }
+      tracker.pendingHistory = unresolved;
+      tracker.epoch += 1;
+      // Clear current-epoch index shortcut map so new ASR instance resultIndex 0 starts cleanly
+      entries.clear();
+    },
+    clear: () => {
+      entries.clear();
+      epochEntries.clear();
+      tracker.epoch = 0;
+      tracker.nextTokenId = 1;
+      tracker.pendingHistory = [];
+    },
   };
+  return tracker;
+}
+
+function getAcceptedPrefixBoundary(slots: AsrWordSlot[], currNorms: string[]): {
+  acceptedCount: number;
+  startIdx: number;
+  prefixRevised: boolean;
+} {
+  let acceptedCount = 0;
+  for (let i = 0; i < slots.length; i++) {
+    if (slots[i]?.accepted) acceptedCount += 1;
+    else break;
+  }
+  if (acceptedCount === 0) {
+    return { acceptedCount: 0, startIdx: 0, prefixRevised: false };
+  }
+
+  // Exact/equivalent 1-to-1 prefix match
+  let matchedAll = currNorms.length >= acceptedCount;
+  let exactAll = matchedAll;
+  if (matchedAll) {
+    for (let i = 0; i < acceptedCount; i++) {
+      if (slots[i].normalized !== currNorms[i]) {
+        exactAll = false;
+      }
+      if (!areWordsEquivalentForAsr(slots[i].normalized, currNorms[i])) {
+        matchedAll = false;
+        break;
+      }
+    }
+  }
+  if (matchedAll) {
+    return { acceptedCount, startIdx: acceptedCount, prefixRevised: !exactAll };
+  }
+
+  // Case 1: Chrome revised an earlier accepted word 1-to-1 (e.g. بسم -> باسم while الله stays at index 1)
+  // or split an accepted word into two (e.g. بس م الله الرحمن). Locate the last accepted word anchor.
+  const lastAcceptedNorm = slots[acceptedCount - 1].normalized;
+  const searchFrom = Math.max(0, acceptedCount - 2);
+  const searchTo = Math.min(currNorms.length - 1, acceptedCount + 1);
+  for (let k = searchTo; k >= searchFrom; k--) {
+    if (areWordsEquivalentForAsr(lastAcceptedNorm, currNorms[k])) {
+      return { acceptedCount, startIdx: k + 1, prefixRevised: true };
+    }
+  }
+
+  // Case 2: Chrome merged accepted prefix words together (e.g. بسم الله -> بسمالله)
+  let accJoined = '';
+  for (let i = 0; i < acceptedCount; i++) accJoined += slots[i].normalized;
+  let currJoined = '';
+  for (let k = 0; k < currNorms.length; k++) {
+    currJoined += currNorms[k];
+    if (currJoined === accJoined) {
+      return { acceptedCount, startIdx: k + 1, prefixRevised: true };
+    }
+    if (currJoined.length > accJoined.length) break;
+  }
+
+  // Fallback: never re-emit already accepted prefix positions
+  return {
+    acceptedCount,
+    startIdx: Math.min(acceptedCount, currNorms.length),
+    prefixRevised: true,
+  };
+}
+
+function shouldRetryPendingSlot(params: {
+  slot: AsrWordSlot;
+  currNorm: string;
+  isFinal: boolean;
+  effectiveConfidence: number;
+  minThreshold: number;
+  audioQuality: AudioQualityLevel;
+}): boolean {
+  const { slot, currNorm, isFinal, effectiveConfidence, minThreshold, audioQuality } = params;
+  if (!slot.pending || slot.accepted) return false;
+  if (isFinal) return true;
+  if (slot.normalized !== currNorm) return true;
+  if (slot.lastDisposition === 'suppressed') return true;
+  if (slot.lastQuality === 'low' && audioQuality !== 'low') return true;
+  if (slot.lastConfidence < minThreshold && effectiveConfidence >= minThreshold) return true;
+  if (effectiveConfidence > slot.lastConfidence + 0.05 && audioQuality !== 'low') return true;
+  return false;
 }
 
 export function extractAsrResultDelta(params: {
@@ -764,27 +956,72 @@ export function extractAsrResultDelta(params: {
   transcript: string;
   isFinal: boolean;
   rawConfidence: number;
+  /** Unified confidence threshold (prefer passing resolveAccuracyConfidenceThreshold(advancedAccuracy)). */
+  minConfidence?: number;
+  /** Deprecated alias kept for backwards compatibility with existing callers/tests. */
   interimMinConfidence?: number;
+  /** Convenience flag to derive unified threshold when minConfidence is not explicitly passed. */
+  advancedAccuracy?: boolean;
+  /** Current live microphone quality so low-quality interim slots remain pending and retry on recovery. */
+  audioQuality?: AudioQualityLevel;
 }): {
   wordsToProcess: string[];
+  itemsToProcess: AsrDeltaWord[];
   effectiveConfidence: number;
   hasSpeechActivity: boolean;
   ignoredDuplicateFinal: boolean;
 } {
-  const interimThreshold = params.interimMinConfidence ?? 0.6;
+  const unifiedThreshold =
+    params.interimMinConfidence ??
+    params.minConfidence ??
+    resolveAccuracyConfidenceThreshold(Boolean(params.advancedAccuracy));
+  const audioQuality: AudioQualityLevel = params.audioQuality ?? 'good';
   const currWords = params.transcript.trim().split(/\s+/).filter(Boolean);
-  const existing = params.tracker.entries.get(params.resultIndex) ?? {
+  const currNorms = currWords.map((w) => normalizeForQuranMatch(w));
+  const currNormJoined = currNorms.filter(Boolean).join(' ');
+  const epoch = params.tracker.epoch;
+  const entryKey = `${epoch}:${params.resultIndex}`;
+
+  const existing: AsrResultEntryState = params.tracker.epochEntries.get(entryKey) ?? {
+    epoch,
+    resultIndex: params.resultIndex,
+    generation: 0,
     finalized: false,
+    lastTranscriptNorm: '',
     emittedWords: [],
+    slots: [],
   };
 
+  const hasPendingSlot = existing.slots.some((s) => s && s.pending && !s.accepted);
+
   if (existing.finalized) {
-    return {
-      wordsToProcess: [],
-      effectiveConfidence: 0,
-      hasSpeechActivity: false,
-      ignoredDuplicateFinal: params.isFinal,
-    };
+    // Truly identical repeated final with no unresolved pending slots -> ignore safely
+    if (currNormJoined === existing.lastTranscriptNorm && !hasPendingSlot) {
+      return {
+        wordsToProcess: [],
+        itemsToProcess: [],
+        effectiveConfidence: 0,
+        hasSpeechActivity: false,
+        ignoredDuplicateFinal: params.isFinal,
+      };
+    }
+
+    // Reused resultIndex after isFinal with genuinely new trailing content -> advance generation!
+    const { startIdx } = getAcceptedPrefixBoundary(existing.slots, currNorms);
+    const hasNewContent = currWords.length > existing.slots.length || (currWords.length > startIdx && currNormJoined !== existing.lastTranscriptNorm);
+    if (!hasPendingSlot && !hasNewContent) {
+      return {
+        wordsToProcess: [],
+        itemsToProcess: [],
+        effectiveConfidence: 0,
+        hasSpeechActivity: false,
+        ignoredDuplicateFinal: params.isFinal,
+      };
+    }
+    if (currNormJoined !== existing.lastTranscriptNorm) {
+      existing.generation += 1;
+      existing.finalized = false;
+    }
   }
 
   const effectiveConfidence = params.isFinal
@@ -793,57 +1030,377 @@ export function extractAsrResultDelta(params: {
       : 0.72
     : params.rawConfidence;
 
-  if (!params.isFinal && effectiveConfidence < interimThreshold) {
-    // IMPORTANT: Do NOT persist interim text in emittedWords or finalized!
-    // Return speech activity flag only so silence timer pauses without moving cursor.
+  // Low-confidence interim result -> DO NOT consume any words; keep speech timer alive only.
+  if (!params.isFinal && effectiveConfidence < unifiedThreshold) {
     return {
       wordsToProcess: [],
+      itemsToProcess: [],
       effectiveConfidence,
       hasSpeechActivity: currWords.length > 0,
       ignoredDuplicateFinal: false,
     };
   }
 
-  let wordsToProcess: string[];
-  if (existing.emittedWords.length === 0) {
-    wordsToProcess = currWords;
-  } else {
-    let prefixLen = 0;
-    const maxPrefix = Math.min(existing.emittedWords.length, currWords.length);
-    while (prefixLen < maxPrefix) {
-      const pNorm = normalizeForQuranMatch(existing.emittedWords[prefixLen]);
-      const cNorm = normalizeForQuranMatch(currWords[prefixLen]);
-      if (pNorm !== cNorm) break;
-      prefixLen += 1;
-    }
+  const itemsToProcess: AsrDeltaWord[] = [];
+  const nextSlots: AsrWordSlot[] = [];
 
-    if (prefixLen === existing.emittedWords.length) {
-      wordsToProcess = currWords.slice(existing.emittedWords.length);
-    } else if (params.isFinal) {
-      // Final result revised an earlier high-confidence interim word — emit from first change.
-      wordsToProcess = currWords.slice(prefixLen);
-    } else {
-      // Unstable interim revision: wait for final instead of emitting speculative rewrites.
-      return {
-        wordsToProcess: [],
-        effectiveConfidence,
-        hasSpeechActivity: currWords.length > 0,
-        ignoredDuplicateFinal: false,
+  if (existing.slots.length === 0) {
+    for (let i = 0; i < currWords.length; i++) {
+      const tokenId = params.tracker.nextTokenId++;
+      const slot: AsrWordSlot = {
+        word: currWords[i],
+        normalized: currNorms[i],
+        accepted: false,
+        errorRecorded: false,
+        pending: false,
+        lastDisposition: 'accepted',
+        lastConfidence: effectiveConfidence,
+        lastQuality: audioQuality,
+        evaluatedAtCursor: -1,
+        generation: existing.generation,
+        tokenId,
       };
+      nextSlots.push(slot);
+      itemsToProcess.push({
+        word: currWords[i],
+        normalized: currNorms[i],
+        entryKey,
+        epoch,
+        resultIndex: params.resultIndex,
+        generation: existing.generation,
+        wordPos: i,
+        tokenId,
+        isRetry: false,
+        speculative: false,
+      });
+    }
+  } else {
+    const { acceptedCount, startIdx, prefixRevised } = getAcceptedPrefixBoundary(existing.slots, currNorms);
+
+    // Keep accepted prefix slots intact — NEVER re-emit accepted words!
+    if (acceptedCount > 0) {
+      // Align accepted prefix slots directly with currWords[0..startIdx-1]
+      // (handles 1-to-1 revisions, splits, AND merges such as 'بسم الله' -> 'بسمالله')
+      for (let i = 0; i < Math.min(startIdx, currWords.length); i++) {
+        const mappedSlot = i < acceptedCount && startIdx === acceptedCount ? existing.slots[i] : undefined;
+        if (mappedSlot) {
+          nextSlots.push(mappedSlot);
+        } else {
+          nextSlots.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            accepted: true,
+            errorRecorded: false,
+            pending: false,
+            lastDisposition: 'accepted',
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            evaluatedAtCursor: -1,
+            generation: existing.generation,
+            tokenId: existing.slots[Math.min(i, acceptedCount - 1)]?.tokenId ?? params.tracker.nextTokenId++,
+          });
+        }
+      }
+
+      // Check whether any unaccepted word exists past the accepted boundary
+      const unacceptedPriorDiverged = (() => {
+        for (let i = startIdx; i < currWords.length; i++) {
+          const prevIdx = acceptedCount + (i - startIdx);
+          const prevSlot = existing.slots[prevIdx];
+          if (prevSlot && !prevSlot.accepted && !areWordsEquivalentForAsr(prevSlot.normalized, currNorms[i])) {
+            return true;
+          }
+        }
+        return false;
+      })();
+
+      for (let i = startIdx; i < currWords.length; i++) {
+        const prevSlot = existing.slots[acceptedCount + (i - startIdx)];
+        const currNorm = currNorms[i];
+        if (!prevSlot) {
+          const tokenId = params.tracker.nextTokenId++;
+          nextSlots[i] = {
+            word: currWords[i],
+            normalized: currNorm,
+            accepted: false,
+            errorRecorded: false,
+            pending: false,
+            lastDisposition: 'accepted',
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            evaluatedAtCursor: -1,
+            generation: existing.generation,
+            tokenId,
+          };
+          itemsToProcess.push({
+            word: currWords[i],
+            normalized: currNorm,
+            entryKey,
+            epoch,
+            resultIndex: params.resultIndex,
+            generation: existing.generation,
+            wordPos: i,
+            tokenId,
+            isRetry: false,
+            // If an earlier accepted word was rewritten during interim, allow matching cleanly
+            // without recording a false error until final arrives.
+            speculative: !params.isFinal && (prefixRevised || unacceptedPriorDiverged),
+          });
+        } else if (prevSlot.accepted) {
+          nextSlots[i] = prevSlot;
+        } else if (prevSlot.pending) {
+          const retry = shouldRetryPendingSlot({
+            slot: prevSlot,
+            currNorm,
+            isFinal: params.isFinal,
+            effectiveConfidence,
+            minThreshold: unifiedThreshold,
+            audioQuality,
+          });
+          if (retry) {
+            const updatedSlot: AsrWordSlot = {
+              ...prevSlot,
+              word: currWords[i],
+              normalized: currNorm,
+              pending: false,
+              lastConfidence: effectiveConfidence,
+              lastQuality: audioQuality,
+              generation: existing.generation,
+            };
+            nextSlots[i] = updatedSlot;
+            itemsToProcess.push({
+              word: currWords[i],
+              normalized: currNorm,
+              entryKey,
+              epoch,
+              resultIndex: params.resultIndex,
+              generation: existing.generation,
+              wordPos: i,
+              tokenId: prevSlot.tokenId,
+              isRetry: true,
+              speculative: !params.isFinal && (prefixRevised || unacceptedPriorDiverged),
+            });
+          } else {
+            nextSlots[i] = prevSlot;
+          }
+        } else if (prevSlot.normalized !== currNorm) {
+          // Spelling revised at an unaccepted slot
+          if (params.isFinal) {
+            const tokenId = params.tracker.nextTokenId++;
+            nextSlots[i] = {
+              word: currWords[i],
+              normalized: currNorm,
+              accepted: false,
+              errorRecorded: false,
+              pending: false,
+              lastDisposition: 'accepted',
+              lastConfidence: effectiveConfidence,
+              lastQuality: audioQuality,
+              evaluatedAtCursor: -1,
+              generation: existing.generation,
+              tokenId,
+            };
+            itemsToProcess.push({
+              word: currWords[i],
+              normalized: currNorm,
+              entryKey,
+              epoch,
+              resultIndex: params.resultIndex,
+              generation: existing.generation,
+              wordPos: i,
+              tokenId,
+              isRetry: false,
+              speculative: false,
+            });
+          } else {
+            // Keep prior slot until final settles
+            nextSlots[i] = prevSlot;
+          }
+        } else {
+          // Identical already-dispatched unaccepted slot (e.g., error already recorded on same word)
+          nextSlots[i] = prevSlot;
+        }
+      }
+    } else {
+      // No accepted prefix yet — preserve exact common-prefix diffing (backward-compatible with Section 25.3!)
+      let prefixLen = 0;
+      const maxPrefix = Math.min(existing.slots.length, currWords.length);
+      while (prefixLen < maxPrefix) {
+        if (existing.slots[prefixLen].normalized !== currNorms[prefixLen]) break;
+        prefixLen += 1;
+      }
+
+      // First carry forward matching prefix slots (retrying any that are still `pending`)
+      for (let i = 0; i < prefixLen; i++) {
+        const prevSlot = existing.slots[i];
+        if (
+          prevSlot.pending &&
+          shouldRetryPendingSlot({
+            slot: prevSlot,
+            currNorm: currNorms[i],
+            isFinal: params.isFinal,
+            effectiveConfidence,
+            minThreshold: unifiedThreshold,
+            audioQuality,
+          })
+        ) {
+          nextSlots.push({
+            ...prevSlot,
+            word: currWords[i],
+            normalized: currNorms[i],
+            pending: false,
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            generation: existing.generation,
+          });
+          itemsToProcess.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            entryKey,
+            epoch,
+            resultIndex: params.resultIndex,
+            generation: existing.generation,
+            wordPos: i,
+            tokenId: prevSlot.tokenId,
+            isRetry: true,
+            speculative: false,
+          });
+        } else {
+          nextSlots.push(prevSlot);
+        }
+      }
+
+      if (prefixLen === existing.slots.length) {
+        // Pure append — emit all newly appended words in exact order
+        for (let i = prefixLen; i < currWords.length; i++) {
+          const tokenId = params.tracker.nextTokenId++;
+          nextSlots.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            accepted: false,
+            errorRecorded: false,
+            pending: false,
+            lastDisposition: 'accepted',
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            evaluatedAtCursor: -1,
+            generation: existing.generation,
+            tokenId,
+          });
+          itemsToProcess.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            entryKey,
+            epoch,
+            resultIndex: params.resultIndex,
+            generation: existing.generation,
+            wordPos: i,
+            tokenId,
+            isRetry: false,
+            speculative: false,
+          });
+        }
+      } else if (params.isFinal) {
+        // Final revised earlier unaccepted word(s) — emit from first divergence point
+        for (let i = prefixLen; i < currWords.length; i++) {
+          const tokenId = params.tracker.nextTokenId++;
+          nextSlots.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            accepted: false,
+            errorRecorded: false,
+            pending: false,
+            lastDisposition: 'accepted',
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            evaluatedAtCursor: -1,
+            generation: existing.generation,
+            tokenId,
+          });
+          itemsToProcess.push({
+            word: currWords[i],
+            normalized: currNorms[i],
+            entryKey,
+            epoch,
+            resultIndex: params.resultIndex,
+            generation: existing.generation,
+            wordPos: i,
+            tokenId,
+            isRetry: false,
+            speculative: false,
+          });
+        }
+      } else {
+        // Unstable interim rewrite with NO accepted prefix yet: keep speech timer alive & wait for final
+        return {
+          wordsToProcess: [],
+          itemsToProcess: [],
+          effectiveConfidence,
+          hasSpeechActivity: currWords.length > 0,
+          ignoredDuplicateFinal: false,
+        };
+      }
     }
   }
 
-  params.tracker.entries.set(params.resultIndex, {
+  const nextEntry: AsrResultEntryState = {
+    epoch,
+    resultIndex: params.resultIndex,
+    generation: existing.generation,
     finalized: params.isFinal,
+    lastTranscriptNorm: currNormJoined,
     emittedWords: currWords,
-  });
+    slots: nextSlots,
+  };
+  params.tracker.epochEntries.set(entryKey, nextEntry);
+  params.tracker.entries.set(params.resultIndex, nextEntry);
 
   return {
-    wordsToProcess,
+    wordsToProcess: itemsToProcess.map((it) => it.word),
+    itemsToProcess,
     effectiveConfidence,
     hasSpeechActivity: currWords.length > 0,
     ignoredDuplicateFinal: false,
   };
+}
+
+/**
+ * Records the real outcome of processSpokenWord() back into the ASR result tracker
+ * so pending/low-quality/suppressed words remain eligible for re-evaluation while
+ * accepted words are permanently protected from duplicate emission or false errors.
+ */
+export function recordAsrWordOutcome(params: {
+  tracker: AsrResultTracker;
+  item: AsrDeltaWord;
+  disposition: AsrWordDisposition;
+  confidence: number;
+  audioQuality: AudioQualityLevel;
+  cursorBefore: number;
+}): void {
+  const entry = params.tracker.epochEntries.get(params.item.entryKey);
+  if (!entry) return;
+  const slot = entry.slots[params.item.wordPos];
+  if (!slot || slot.tokenId !== params.item.tokenId) return;
+
+  slot.lastDisposition = params.disposition;
+  slot.lastConfidence = params.confidence;
+  slot.lastQuality = params.audioQuality;
+  slot.evaluatedAtCursor = params.cursorBefore;
+
+  if (params.disposition === 'accepted') {
+    slot.accepted = true;
+    slot.pending = false;
+    slot.errorRecorded = false;
+  } else if (params.disposition === 'pending' || params.disposition === 'suppressed') {
+    slot.accepted = false;
+    slot.pending = true;
+    // Allow subsequent events on this resultIndex to retry even if already finalized
+    entry.finalized = false;
+  } else {
+    slot.accepted = false;
+    slot.pending = false;
+    slot.errorRecorded = true;
+  }
 }
 
 export const MAX_AUTO_SILENCE_PROMPTS_PER_WORD = 2;

@@ -178,9 +178,9 @@ export class LiveAudioMonitor {
       }
 
       let quality: AudioQualityLevel = 'good';
-      if (isClipping || this.noiseFloor > 0.14 || (isSpeaking && rms < this.noiseFloor * 1.8)) {
+      if (isClipping || this.noiseFloor > 0.14 || (isSpeaking && rms < this.noiseFloor * 1.35)) {
         quality = 'low';
-      } else if (this.noiseFloor > 0.07 || rms < 0.04) {
+      } else if (this.noiseFloor > 0.07 || rms < 0.04 || (isSpeaking && rms < this.noiseFloor * 1.8)) {
         quality = 'fair';
       }
 

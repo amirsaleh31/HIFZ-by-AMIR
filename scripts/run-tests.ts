@@ -94,10 +94,12 @@ import {
   nextSilencePromptDecision,
   normalizeForQuranMatch,
   processSpokenWord,
+  recordAsrWordOutcome,
   registerPauseTimeout,
   registerSilencePrompt,
   resolveAccuracyConfidenceThreshold,
   resolveCorrectionTriggerConfig,
+  type AsrWordDisposition,
   resolveErrorCorrectionAction,
   resolveSilencePromptTarget,
   tokenizeVerifiedAyahs,
@@ -2182,7 +2184,422 @@ async function runMushafTests() {
     }
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), and Recitation ASR/Timer/QDC/Dosari Fix tests passed.');
+  // 26. Comprehensive Live Smart Recitation Fix Verification (A–E)
+  {
+    const runPipeline = (params: {
+      tokens: ReturnType<typeof tokenizeVerifiedAyahs>;
+      events: Array<{
+        idx?: number;
+        text?: string;
+        isFinal?: boolean;
+        conf?: number;
+        quality?: 'good' | 'fair' | 'low';
+        suppressed?: boolean;
+        action?: 'restart_epoch' | 'clear';
+      }>;
+      advancedAccuracy?: boolean;
+      mode?: 'memorize' | 'test';
+    }) => {
+      const tracker = createAsrResultTracker();
+      let state = createInitialEngineState(1000);
+      const minConfidence = resolveAccuracyConfidenceThreshold(Boolean(params.advancedAccuracy));
+      let pendingSnapshotAtRestart = 0;
+
+      for (const ev of params.events) {
+        if (ev.action === 'restart_epoch') {
+          tracker.beginNextEpoch();
+          pendingSnapshotAtRestart = tracker.pendingHistory.length;
+          continue;
+        }
+        if (ev.action === 'clear') {
+          tracker.clear();
+          continue;
+        }
+        const quality = ev.quality ?? 'good';
+        const delta = extractAsrResultDelta({
+          tracker,
+          resultIndex: ev.idx ?? 0,
+          transcript: ev.text ?? '',
+          isFinal: Boolean(ev.isFinal),
+          rawConfidence: ev.conf ?? 0.9,
+          minConfidence,
+          audioQuality: quality,
+        });
+        for (const item of delta.itemsToProcess) {
+          const prevCursor = state.cursorIndex;
+          const prevErrors = state.errors.length;
+          state = processSpokenWord({
+            state,
+            tokens: params.tokens,
+            spokenRaw: item.word,
+            confidence: delta.effectiveConfidence,
+            audioQuality: quality,
+            mode: params.mode ?? 'memorize',
+            maxAutoHelpLevel: 4,
+            minConfidence,
+            nowMs: 2000,
+            suppressed: Boolean(ev.suppressed),
+            speculative: item.speculative,
+          });
+          const disposition: AsrWordDisposition = ev.suppressed
+            ? 'suppressed'
+            : state.cursorIndex > prevCursor
+              ? 'accepted'
+              : state.errors.length > prevErrors
+                ? 'rejected'
+                : 'pending';
+          recordAsrWordOutcome({
+            tracker,
+            item,
+            disposition,
+            confidence: delta.effectiveConfidence,
+            audioQuality: quality,
+            cursorBefore: prevCursor,
+          });
+        }
+      }
+      return { state, tracker, pendingSnapshotAtRestart };
+    };
+
+    const fatihahSurah = quranBundle.surahs.find((s) => s.number === 1)!;
+    const fatihahTokens = tokenizeVerifiedAyahs(1, fatihahSurah.ayahs);
+    const ayah1Tokens = tokenizeVerifiedAyahs(1, [fatihahSurah.ayahs[0]]);
+    assert.equal(fatihahTokens.length, 29, 'Al-Fatihah must tokenize to 29 verified words');
+    assert.equal(ayah1Tokens.length, 4);
+
+    // 26.A Full Al-Fatihah 1:1 -> 1:7 cumulative word-by-word progression (no skip, duplicate, or error)
+    const fatihahEvents: Array<{ idx: number; text: string; isFinal: boolean; conf: number }> = [];
+    for (let a = 1; a <= 7; a++) {
+      const aw = fatihahTokens.filter((t) => t.ayahNumber === a).map((t) => t.normalized);
+      let cum = '';
+      for (let i = 0; i < aw.length; i++) {
+        cum = cum ? `${cum} ${aw[i]}` : aw[i];
+        fatihahEvents.push({ idx: a - 1, text: cum, isFinal: i === aw.length - 1, conf: 0.9 });
+      }
+      // Also emit duplicate final to confirm idempotency
+      fatihahEvents.push({ idx: a - 1, text: cum, isFinal: true, conf: 0.94 });
+    }
+    const resA = runPipeline({ tokens: fatihahTokens, events: fatihahEvents });
+    assert.equal(resA.state.cursorIndex, 29, '26.A: Al-Fatihah MUST reach word 29/29');
+    assert.equal(resA.state.matchedCount, 29, '26.A: No word may be skipped or duplicated');
+    assert.equal(resA.state.errors.length, 0, '26.A: Zero false errors');
+    assert.equal(resA.state.status, 'completed');
+
+    // 26.B.1 Word 3 interim conf=0.80 + quality='low' -> final conf=0.95 + quality='good'
+    const resB1 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85, quality: 'good' },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.8, quality: 'low' },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.95, quality: 'good' },
+      ],
+    });
+    assert.equal(resB1.state.cursorIndex, 3, '26.B.1: Pending low-quality interim word 3 MUST advance on good final');
+    assert.equal(resB1.state.errors.length, 0);
+
+    // 26.B.1b Recovery on next interim (before final!) when audioQuality recovers from low -> good
+    const resB1b = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85, quality: 'good' },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.8, quality: 'low' },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.85, quality: 'good' },
+      ],
+    });
+    assert.equal(resB1b.state.cursorIndex, 3, '26.B.1b: Pending low-quality word 3 MUST recover when quality improves');
+    assert.equal(resB1b.state.errors.length, 0);
+
+    // 26.B.2 advancedAccuracy=true (0.68), approved spelling 'الرحمان' interim conf=0.63 -> final conf=0.95
+    const resB2 = runPipeline({
+      tokens: ayah1Tokens,
+      advancedAccuracy: true,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85, quality: 'good' },
+        { idx: 0, text: 'بسم الله الرحمان', isFinal: false, conf: 0.63, quality: 'good' },
+        { idx: 0, text: 'بسم الله الرحمان', isFinal: true, conf: 0.95, quality: 'good' },
+      ],
+    });
+    assert.equal(resB2.state.cursorIndex, 3, '26.B.2: advancedAccuracy interim 0.63 MUST stay pending and match at final 0.95');
+    assert.equal(resB2.state.errors.length, 0);
+    assert.equal(resB2.state.uncertainCount, 0, '26.B.2: Unified threshold holds 0.63 interim without spurious uncertain bump');
+
+    // 26.B.3 interim conf=0 -> final conf=0 (Android Chrome pattern)
+    const resB3 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم', isFinal: false, conf: 0 },
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0 },
+      ],
+    });
+    assert.equal(resB3.state.cursorIndex, 3, '26.B.3: Android conf=0 interim->final MUST advance cleanly');
+    assert.equal(resB3.state.errors.length, 0);
+
+    // 26.B.4 Earlier word revised during interim ('بسم الاه الرحمن' -> 'بسم الاه الرحمن الرحيم')
+    const resB4 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'بسم الاه الرحمن', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'بسم الاه الرحمن الرحيم', isFinal: false, conf: 0.85 },
+      ],
+    });
+    assert.equal(resB4.state.cursorIndex, 4, '26.B.4: Earlier-word interim rewrite MUST NOT block words 3 and 4');
+    assert.equal(resB4.state.errors.length, 0);
+    assert.equal(resB4.state.status, 'completed');
+
+    // 26.B.5 Earlier word revised at final ('بسم الله' accepted -> final 'باسم الله الرحمن')
+    const resB5 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'باسم الله الرحمن', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'باسم الله الرحمن', isFinal: true, conf: 0.95 },
+      ],
+    });
+    assert.equal(resB5.state.cursorIndex, 3, '26.B.5: Earlier-word final rewrite MUST advance to word 3');
+    assert.equal(resB5.state.errors.length, 0, '26.B.5: Accepted words MUST NEVER re-fire as substitution/repetition errors');
+
+    // 26.B.5b Merged accepted prefix in final ('بسم الله' accepted -> 'بسمالله الرحمن')
+    const resB5b = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'بسمالله الرحمن', isFinal: true, conf: 0.95 },
+      ],
+    });
+    assert.equal(resB5b.state.cursorIndex, 3, '26.B.5b: Merged accepted prefix MUST still extract word 3 cleanly');
+    assert.equal(resB5b.state.errors.length, 0);
+
+    // 26.B.6 Reusing resultIndex=0 after isFinal:true with new trailing word 3
+    const resB6 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: true, conf: 0.9 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.92 },
+        { idx: 0, text: 'بسم الله الرحمن الرحيم', isFinal: true, conf: 0.93 },
+      ],
+    });
+    assert.equal(resB6.state.cursorIndex, 4, '26.B.6: Reused finalized resultIndex MUST NOT drop trailing words');
+    assert.equal(resB6.state.errors.length, 0);
+
+    // 26.B.7 Longer cumulative result without modifying earlier words
+    const resB7 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم', isFinal: false, conf: 0.86 },
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.86 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.86 },
+        { idx: 0, text: 'بسم الله الرحمن الرحيم', isFinal: true, conf: 0.96 },
+      ],
+    });
+    assert.equal(resB7.state.cursorIndex, 4);
+    assert.equal(resB7.state.matchedCount, 4);
+    assert.equal(resB7.state.errors.length, 0);
+
+    // 26.B.8 Speculative interim mismatch following revised earlier word MUST NOT create false error
+    const resB8 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'باسم الله رحم', isFinal: false, conf: 0.85 },
+        { idx: 0, text: 'باسم الله الرحمن', isFinal: true, conf: 0.95 },
+      ],
+    });
+    assert.equal(resB8.state.cursorIndex, 3, '26.B.8: Final corrected word 3 MUST advance cleanly');
+    assert.equal(resB8.state.errors.length, 0, '26.B.8: Speculative interim mismatch MUST NOT trigger false locked_error');
+
+    // 26.B.9 SpeechRecognition stop & restart (beginNextEpoch preserves cursor & isolates fresh index 0)
+    const resB9 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: true, conf: 0.92 },
+        { action: 'restart_epoch' },
+        { idx: 0, text: 'الرحمن الرحيم', isFinal: true, conf: 0.91 },
+      ],
+    });
+    assert.equal(resB9.state.cursorIndex, 4, '26.B.9: Fresh resultIndex=0 after ASR restart MUST advance remaining words');
+    assert.equal(resB9.state.errors.length, 0);
+
+    // 26.B.10 Restarting microphone while word 3 is pending (preserves pendingHistory + accepts on retry)
+    const resB10 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.85, quality: 'good' },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.8, quality: 'low' },
+        { action: 'restart_epoch' },
+        { idx: 0, text: 'الرحمن', isFinal: true, conf: 0.92, quality: 'good' },
+      ],
+    });
+    assert.equal(resB10.pendingSnapshotAtRestart, 1, '26.B.10: Pending word 3 MUST remain tracked across ASR restart');
+    assert.equal(resB10.state.cursorIndex, 3, '26.B.10: Re-spoken word 3 after restart MUST advance cursor');
+    assert.equal(resB10.state.errors.length, 0);
+
+    // 26.C Arabic matching matrix
+    // Diacritic differences accepted
+    const resC1 = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بِسْمِ اللّٰهِ الرَّحْمَٰنِ الرَّحِيْمِ', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resC1.state.cursorIndex, 4, '26.C: Harakat/diacritic variants must match');
+
+    // الرحمان / الرحمن accepted even at borderline confidence >= 0.40 when audioQuality !== 'low'
+    const eqBorderline = processSpokenWord({
+      state: { ...createInitialEngineState(1000), cursorIndex: 2 },
+      tokens: ayah1Tokens,
+      spokenRaw: 'الرحمان',
+      confidence: 0.48,
+      audioQuality: 'fair',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      minConfidence: 0.68,
+    });
+    assert.equal(eqBorderline.cursorIndex, 3, '26.C: Borderline valid equivalent الرحمان with fair audio must match');
+
+    // Missing 'ال' ('رحمن'), merged ('الرحمنالرحيم'), repetition ('الله'), wrong verb ('تعملون'/'يعملون') MUST reject
+    assert.equal(areWordsEquivalentForAsr('الرحمن', normalizeForQuranMatch('رحمن')), false);
+    assert.equal(areWordsEquivalentForAsr('الرحمن', normalizeForQuranMatch('لرحمن')), false);
+    assert.equal(areWordsEquivalentForAsr('الرحمن', normalizeForQuranMatch('والرحمن')), false);
+    assert.equal(areWordsEquivalentForAsr('الرحمن', normalizeForQuranMatch('الرحمنالرحيم')), false);
+    assert.equal(areWordsEquivalentForAsr('تعملون', 'يعملون'), false);
+
+    const resCMissAl = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله رحمن', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCMissAl.state.cursorIndex, 2, '26.C: Missing ال MUST lock at word 3');
+    assert.equal(resCMissAl.state.errors[0]?.type, 'substitution');
+
+    const resCMerge = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله الرحمنالرحيم', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCMerge.state.cursorIndex, 2, '26.C: Merged words MUST lock at word 3');
+
+    const resCRep = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله الله', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCRep.state.cursorIndex, 2, '26.C: Repeated previous word MUST lock with repetition');
+    assert.equal(resCRep.state.errors[0]?.type, 'repetition');
+
+    // Extra wrong word without self-correction MUST lock at word 3
+    const resCExtra = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله الحمد', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCExtra.state.cursorIndex, 2, '26.C: Wrong inserted word MUST lock at word 3');
+    assert.equal(resCExtra.state.errors.length, 1);
+
+    // Extra wrong word followed by skipped word 3 ('الرحيم') MUST stay locked at word 3
+    const resCExtraSkip = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله الحمد الرحيم', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCExtraSkip.state.cursorIndex, 2, '26.C: Skipping word 3 after extra word MUST stay locked at word 3');
+    assert.equal(resCExtraSkip.state.errors.length, 2);
+
+    // Extra wrong word followed by self-correction ('الرحمن') records error AND recovers to cursor 3
+    const resCSelfCorrect = runPipeline({
+      tokens: ayah1Tokens,
+      events: [{ idx: 0, text: 'بسم الله الحمد الرحمن', isFinal: true, conf: 0.95 }],
+    });
+    assert.equal(resCSelfCorrect.state.errors.length, 1, '26.C: Wrong word before self-correction MUST still be recorded as an error');
+    assert.equal(resCSelfCorrect.state.cursorIndex, 3, '26.C: Speaking exact required word الرحمن afterward recovers cleanly');
+
+    // 26.D Strict NO-SKIP invariants
+    const startAtW3 = { ...createInitialEngineState(1000), cursorIndex: 2 };
+    // Low quality
+    assert.equal(
+      processSpokenWord({ state: startAtW3, tokens: ayah1Tokens, spokenRaw: 'الرحمن', confidence: 0.99, audioQuality: 'low', mode: 'memorize', maxAutoHelpLevel: 4 }).cursorIndex,
+      2,
+      '26.D: low quality must never advance cursor',
+    );
+    // Low confidence (< 0.40 even on exact word)
+    assert.equal(
+      processSpokenWord({ state: startAtW3, tokens: ayah1Tokens, spokenRaw: 'الرحمن', confidence: 0.25, audioQuality: 'good', mode: 'memorize', maxAutoHelpLevel: 4 }).cursorIndex,
+      2,
+      '26.D: low confidence must never advance cursor',
+    );
+    // Suppressed (Sheikh audio active / end-of-audio cooldown)
+    const suppressedRes = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.9 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.9, suppressed: true },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.95, suppressed: false },
+      ],
+    });
+    assert.equal(suppressedRes.state.cursorIndex, 3, '26.D: Suppressed word stays pending and advances after Sheikh finishes');
+    // Silence prompt never advances cursor
+    const silenceAfterW2 = registerSilencePrompt(startAtW3, ayah1Tokens, [2], 'two_words', 7000, false);
+    assert.equal(silenceAfterW2.cursorIndex, 2, '26.D: Silence prompt must never advance cursor');
+    // Pause timeout never advances cursor
+    assert.equal(registerPauseTimeout(startAtW3, ayah1Tokens, 'memorize', 4, 10000).cursorIndex, 2, '26.D: Pause timeout must never advance cursor');
+    // Duplicate ASR event never advances twice
+    const dupCheck = runPipeline({
+      tokens: ayah1Tokens,
+      events: [
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.92 },
+        { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.92 },
+      ],
+    });
+    assert.equal(dupCheck.state.cursorIndex, 3, '26.D: Duplicate final must not advance past word 3');
+    assert.equal(dupCheck.state.matchedCount, 3);
+
+    // 26.E All 8 reciters support matrix + word segment / fallback plan verification on Al-Fatihah 1:1
+    assert.equal(VERIFIED_RECITERS.length, 8, 'All 8 reciters must remain registered');
+    const expectedIds = ['abdulbasit', 'husary', 'minshawy', 'alafasy', 'sudais', 'muaiqly', 'ghamdi', 'dosari'];
+    for (const rId of expectedIds) {
+      const rec = VERIFIED_RECITERS.find((r) => r.id === rId);
+      assert.ok(rec, `Reciter ${rId} must exist`);
+      const supportsSeg = reciterSupportsWordSegments(rId);
+      if (rId === 'muaiqly' || rId === 'ghamdi') {
+        assert.equal(supportsSeg, false);
+        const fb = buildSegmentPlaybackPlan({
+          bundle: null,
+          reciterId: rId,
+          reciterFolder: rec.folder,
+          surahNumber: 1,
+          ayahNumber: 1,
+          wordStartIndex: 2,
+          wordEndIndex: 2,
+          expectedWordCount: 4,
+        });
+        assert.equal(fb.mode, 'full_ayah_fallback');
+        if (fb.mode === 'full_ayah_fallback') assert.equal(fb.reason, 'unsupported_reciter');
+      } else {
+        assert.equal(supportsSeg, true);
+        const mockBundle = parseQdcSegmentResponse(rId, 1, 7, {
+          audio_file: {
+            audio_url: `https://download.quranicaudio.com/test/${rId}/001.mp3`,
+            timestamps: [
+              {
+                verse_key: '1:1',
+                timestamp_from: 0,
+                timestamp_to: 4000,
+                segments: [[1, 0, 600], [2, 600, 1400], [3, 1400, 2400], [4, 2400, 4000]],
+              },
+            ],
+          },
+        });
+        const segPlan = buildSegmentPlaybackPlan({
+          bundle: mockBundle,
+          reciterId: rId,
+          reciterFolder: rec.folder,
+          surahNumber: 1,
+          ayahNumber: 1,
+          wordStartIndex: 2,
+          wordEndIndex: 2,
+          expectedWordCount: 4,
+        });
+        assert.equal(segPlan.mode, 'word_segment', `26.E: ${rId} must use word_segment`);
+      }
+    }
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, and Section 26 Live ASR Pending/Accepted/Epoch/No-Skip tests passed.');
 }
 
 void runMushafTests().catch((err) => {
