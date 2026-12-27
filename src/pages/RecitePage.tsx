@@ -75,6 +75,7 @@ import {
   createAsrResultTracker,
   createInitialEngineState,
   createSilencePromptTracker,
+  diagnosePromptTargetResolution,
   errorTypeLabelAr,
   evaluateSilencePromptAttempt,
   extractAsrResultDelta,
@@ -83,7 +84,6 @@ import {
   registerSilencePrompt,
   resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
-  resolveExpectedPromptTarget,
   shouldExecuteDeferredPrompt,
   tokenizeVerifiedAyahs,
   type AsrDeltaWord,
@@ -798,15 +798,26 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
       const reciter = getReciterByFolder(reciterFolderRef.current) ?? VERIFIED_RECITERS[3];
 
-      // For silence prompts targeting a specific word (not full_ayah), NEVER interrupt the mic or
+      // For silence prompts or single-word corrections (not explicit full_ayah), NEVER interrupt the mic or
       // silently play the ayah from word #1 when the selected reciter lacks word-level timestamps.
       if (
-        params.purpose === 'prompt' &&
+        (params.purpose === 'prompt' || params.purpose === 'correction') &&
         !params.forceFullAyah &&
         !reciterSupportsWordSegments(reciter.id)
       ) {
-        setFallbackBadgeReason('هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة بصريًا');
-        setBriefPromptNote('هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.');
+        setFallbackBadgeReason(
+          params.purpose === 'correction'
+            ? 'هذا القارئ لا يدعم تصحيح كلمة محددة؛ تم تمييز الكلمة بصريًا'
+            : 'هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة بصريًا',
+        );
+        setBriefPromptNote(
+          params.purpose === 'correction'
+            ? 'هذا القارئ لا يدعم تصحيح كلمة محددة؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.'
+            : 'هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.',
+        );
+        if (params.purpose === 'correction') {
+          setSheikhStateSync(params.afterState);
+        }
         return;
       }
 
@@ -892,10 +903,10 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         return;
       }
 
-      // For automatic silence prompts, re-validate exact session, ayah, and word cursor
-      // before playing a single millisecond of audio.
+      // For automatic silence prompts and single-word corrections, re-validate exact session,
+      // ayah, and word cursor before playing a single millisecond of audio.
       if (
-        params.purpose === 'prompt' &&
+        (params.purpose === 'prompt' || params.purpose === 'correction') &&
         typeof params.expectedCursorIndex === 'number' &&
         typeof params.expectedGlobalIndex === 'number'
       ) {
@@ -938,8 +949,8 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         setFallbackBadgeReason(reasonLabelAr);
 
         // CRITICAL: Never silently play a full ayah from word #1 during a silence prompt
-        // when the student paused at a specific word position.
-        if (params.purpose === 'prompt') {
+        // or single-word correction when the student is at a specific word position.
+        if (params.purpose === 'prompt' || params.purpose === 'correction') {
           setBriefPromptNote(`${reasonLabelAr}؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.`);
           finishAndResume();
           return;
@@ -988,18 +999,29 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         return;
       }
 
-      const target = resolveExpectedPromptTarget({
+      const diagnosis = diagnosePromptTargetResolution({
         tokens: tokensRef.current,
         state: current,
         behavior: silenceBehaviorRef.current,
       });
-      if (!target) {
-        if (current.cursorIndex >= tokensRef.current.length && tokensRef.current.length > 0) {
-          setPhase('ended');
-          setSheikhStateSync('COMPLETED');
+      if (!diagnosis.target) {
+        if (diagnosis.reason === 'completed') {
+          if (current.cursorIndex >= tokensRef.current.length && tokensRef.current.length > 0) {
+            setPhase('ended');
+            setSheikhStateSync('COMPLETED');
+          }
+          return;
+        }
+        // Uncertain or inconsistent position: stop automatic prompting instead of guessing word #1.
+        if (diagnosis.reason !== 'empty_tokens') {
+          setBriefPromptNote(
+            'تعذر تحديد موضع الكلمة التالية بدقة؛ تم إيقاف التلقين التلقائي مؤقتًا لمنع تكرار أول كلمة.',
+          );
+          updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
         }
         return;
       }
+      const target = diagnosis.target;
 
       const elapsedSec = (Date.now() - current.lastSpeechAtMs) / 1000;
       if (elapsedSec < silenceWaitRef.current) return;
@@ -1154,7 +1176,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       if (next.status === 'locked_error' && next.activeError && next.errors.length > prev.errors.length) {
         const errToken = tokensRef.current[next.cursorIndex];
         if (!errToken) return disposition;
-        const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === errToken.ayahNumber);
+        const ayahWords = tokensRef.current.filter(
+          (t) => t.surahNumber === errToken.surahNumber && t.ayahNumber === errToken.ayahNumber,
+        );
         const action = resolveErrorCorrectionAction({
           enabled: autoCorrectRef.current,
           attemptNumber: next.currentWordAttempts,
@@ -1182,6 +1206,8 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
             wordEndIndex: action.wordEndIndex,
             forceFullAyah: action.isEscalatedFullAyah,
             afterState: 'WAITING_REPEAT',
+            expectedCursorIndex: next.cursorIndex,
+            expectedGlobalIndex: errToken.globalIndex,
             promptNoteAr: action.isEscalatedFullAyah
               ? 'استمع للآية كاملة ثم أعد الكلمة الصحيحة.'
               : 'استمع لتصحيح الشيخ ثم أعد الكلمة الصحيحة.',
@@ -1538,7 +1564,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
   const restartCurrentAyah = () => {
     if (!activeToken) return;
-    const firstIdx = tokens.findIndex((t) => t.ayahNumber === activeToken.ayahNumber);
+    const firstIdx = tokens.findIndex(
+      (t) => t.surahNumber === activeToken.surahNumber && t.ayahNumber === activeToken.ayahNumber,
+    );
     if (firstIdx < 0) return;
     sessionIdRef.current += 1;
     clearTimers();
@@ -2559,7 +2587,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                     <button
                       type="button"
                       onClick={() => {
-                        const target = resolveExpectedPromptTarget({
+                        const diagnosis = diagnosePromptTargetResolution({
                           tokens: tokensRef.current,
                           state: engineRef.current,
                           behavior:
@@ -2567,7 +2595,15 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                               ? 'one_word'
                               : silenceBehaviorRef.current,
                         });
-                        if (!target) return;
+                        if (!diagnosis.target) {
+                          if (diagnosis.reason !== 'completed') {
+                            setBriefPromptNote(
+                              'تعذر تحديد موضع الكلمة التالية بدقة؛ لم يُشغَّل الصوت لمنع تكرار أول كلمة.',
+                            );
+                          }
+                          return;
+                        }
+                        const target = diagnosis.target;
                         void playSheikhSegment({
                           purpose: 'prompt',
                           ayahNumber: target.ayahNumber,
@@ -2730,6 +2766,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                   <span>كلمات معلقة: <strong>{asrTrackerRef.current.pendingHistory.length}</strong></span>
                   <span>القارئ: <strong>{reciterSupportsWordSegments(activeReciter.id) ? 'توقيت كلمات' : 'آية كاملة'}</strong></span>
                   <span>صوت الشيخ: <strong>{Math.round(recSettings.sheikhVolume * 100)}%</strong></span>
+                  <span>المؤشر/المقبول: <strong>{engine.cursorIndex}/{engine.matchedCount}</strong></span>
+                  <span>آخر تلقين: <strong>{autoPromptStateRef.current.lastPromptedIndex}</strong> (×{autoPromptStateRef.current.promptCountForCurrentWord})</span>
+                  <span>جلسة: <strong>#{sessionIdRef.current}</strong></span>
                 </div>
               </div>
             )}

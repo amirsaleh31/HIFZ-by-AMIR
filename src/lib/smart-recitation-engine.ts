@@ -636,10 +636,83 @@ export interface ExpectedPromptTarget {
   ayahWordCount: number;
 }
 
+export type PromptTargetFailureReason =
+  | 'ok'
+  | 'empty_tokens'
+  | 'completed'
+  | 'invalid_cursor'
+  | 'progress_mismatch'
+  | 'token_index_mismatch'
+  | 'ayah_word_missing';
+
+export interface PromptTargetDiagnosis {
+  target: ExpectedPromptTarget | null;
+  reason: PromptTargetFailureReason;
+}
+
+/**
+ * Single source of truth for silence-prompt target resolution with explicit diagnostics.
+ * Validates cursor integer bounds, token globalIndex alignment, and matchedCount consistency
+ * so uncertain/inconsistent states NEVER guess or fall back to word 0 (first word of the ayah).
+ */
+export function diagnosePromptTargetResolution(params: {
+  tokens: QuranWordToken[];
+  state: EngineState;
+  behavior: SilenceBehavior;
+}): PromptTargetDiagnosis {
+  const { tokens, state, behavior } = params;
+  if (!tokens.length) return { target: null, reason: 'empty_tokens' };
+  if (state.status === 'completed') return { target: null, reason: 'completed' };
+  if (!Number.isInteger(state.cursorIndex) || state.cursorIndex < 0) {
+    return { target: null, reason: 'invalid_cursor' };
+  }
+  if (state.cursorIndex >= tokens.length) {
+    return { target: null, reason: 'completed' };
+  }
+  if (!Number.isInteger(state.matchedCount) || state.matchedCount !== state.cursorIndex) {
+    return { target: null, reason: 'progress_mismatch' };
+  }
+
+  const expected = tokens[state.cursorIndex];
+  if (!expected) return { target: null, reason: 'invalid_cursor' };
+  if (expected.globalIndex !== state.cursorIndex) {
+    return { target: null, reason: 'token_index_mismatch' };
+  }
+
+  const ayahWords = tokens.filter(
+    (t) => t.surahNumber === expected.surahNumber && t.ayahNumber === expected.ayahNumber,
+  );
+  if (!ayahWords.length) return { target: null, reason: 'ayah_word_missing' };
+
+  const indexInAyah = ayahWords.findIndex((t) => t.globalIndex === expected.globalIndex);
+  if (indexInAyah < 0) return { target: null, reason: 'ayah_word_missing' };
+
+  const resolved = resolveSilencePromptTarget(ayahWords, indexInAyah, behavior);
+  if (resolved.wordStartIndex < 0 || resolved.wordEndIndex < resolved.wordStartIndex) {
+    return { target: null, reason: 'ayah_word_missing' };
+  }
+
+  return {
+    reason: 'ok',
+    target: {
+      mode: resolved.mode,
+      surahNumber: expected.surahNumber,
+      ayahNumber: expected.ayahNumber,
+      cursorIndex: state.cursorIndex,
+      expectedGlobalIndex: expected.globalIndex,
+      expectedWordText: expected.originalText,
+      wordStartIndex: resolved.wordStartIndex,
+      wordEndIndex: resolved.wordEndIndex,
+      globalIndices: resolved.globalIndices,
+      ayahWordCount: ayahWords.length,
+    },
+  };
+}
+
 /**
  * Single source of truth for silence-prompt target resolution.
  * Always derives the exact expected word/range from the live EngineState cursor.
- * Returns null if the session/range is completed or cursor is out of bounds,
+ * Returns null if the session/range is completed or position cannot be verified,
  * guaranteeing it NEVER falls back to word 0 (first word of the ayah).
  */
 export function resolveExpectedPromptTarget(params: {
@@ -647,38 +720,7 @@ export function resolveExpectedPromptTarget(params: {
   state: EngineState;
   behavior: SilenceBehavior;
 }): ExpectedPromptTarget | null {
-  const { tokens, state, behavior } = params;
-  if (!tokens.length || state.status === 'completed') return null;
-  if (state.cursorIndex < 0 || state.cursorIndex >= tokens.length) return null;
-
-  const expected = tokens[state.cursorIndex];
-  if (!expected) return null;
-
-  const ayahWords = tokens.filter(
-    (t) => t.surahNumber === expected.surahNumber && t.ayahNumber === expected.ayahNumber,
-  );
-  if (!ayahWords.length) return null;
-
-  const indexInAyah = ayahWords.findIndex((t) => t.globalIndex === expected.globalIndex);
-  if (indexInAyah < 0) return null;
-
-  const resolved = resolveSilencePromptTarget(ayahWords, indexInAyah, behavior);
-  if (resolved.wordStartIndex < 0 || resolved.wordEndIndex < resolved.wordStartIndex) {
-    return null;
-  }
-
-  return {
-    mode: resolved.mode,
-    surahNumber: expected.surahNumber,
-    ayahNumber: expected.ayahNumber,
-    cursorIndex: state.cursorIndex,
-    expectedGlobalIndex: expected.globalIndex,
-    expectedWordText: expected.originalText,
-    wordStartIndex: resolved.wordStartIndex,
-    wordEndIndex: resolved.wordEndIndex,
-    globalIndices: resolved.globalIndices,
-    ayahWordCount: ayahWords.length,
-  };
+  return diagnosePromptTargetResolution(params).target;
 }
 
 /**

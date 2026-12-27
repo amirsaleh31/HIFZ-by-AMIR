@@ -380,8 +380,20 @@ export function buildSegmentPlaybackPlan(params: {
     return { mode: 'full_ayah_fallback', audioUrl: fallbackUrl, reason: 'word_mismatch' };
   }
 
-  const safeStart = Math.max(0, params.wordStartIndex);
-  const safeEnd = Math.max(safeStart, params.wordEndIndex);
+  if (
+    !Number.isInteger(params.wordStartIndex) ||
+    !Number.isInteger(params.wordEndIndex) ||
+    params.wordStartIndex < 0 ||
+    params.wordEndIndex < params.wordStartIndex ||
+    (typeof params.expectedWordCount === 'number' &&
+      params.expectedWordCount > 0 &&
+      params.wordStartIndex >= params.expectedWordCount)
+  ) {
+    return { mode: 'full_ayah_fallback', audioUrl: fallbackUrl, reason: 'word_mismatch' };
+  }
+
+  const safeStart = params.wordStartIndex;
+  const safeEnd = params.wordEndIndex;
 
   let segStart: WordSegment | undefined;
   let segEnd: WordSegment | undefined;
