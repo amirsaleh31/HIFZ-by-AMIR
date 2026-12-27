@@ -84,6 +84,7 @@ import {
   registerSilencePrompt,
   resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
+  resolveWordHighlightState,
   shouldExecuteDeferredPrompt,
   tokenizeVerifiedAyahs,
   type AsrDeltaWord,
@@ -263,7 +264,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   );
   const [correctionScope, setCorrectionScope] = useState<CorrectionScope>('single_word');
   const [silenceWaitSec, setSilenceWaitSec] = useState<number>(recSettings.silenceWaitSec);
-  const [silenceBehavior, setSilenceBehavior] = useState<SilenceBehavior>('two_words');
+  const [silenceBehavior, setSilenceBehavior] = useState<SilenceBehavior>('one_word');
   const [revealPromptInTest, setRevealPromptInTest] = useState<boolean>(false);
   const [eyesClosedExam, setEyesClosedExam] = useState<boolean>(false);
   const [matchAccuracy, setMatchAccuracy] = useState<MatchAccuracyLevel>(
@@ -322,7 +323,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   const modeRef = useRef<RecitationMode>('memorize');
   const maxHelpRef = useRef<number>(4);
   const silenceWaitRef = useRef<number>(5);
-  const silenceBehaviorRef = useRef<SilenceBehavior>('two_words');
+  const silenceBehaviorRef = useRef<SilenceBehavior>('one_word');
   const autoCorrectRef = useRef<boolean>(true);
   const correctAfterRef = useRef<number>(2);
   const correctionScopeRef = useRef<CorrectionScope>('single_word');
@@ -1579,6 +1580,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       ...prev,
       cursorIndex: firstIdx,
       matchedCount: Math.min(prev.matchedCount, firstIdx),
+      acceptedGlobalIndices: (prev.acceptedGlobalIndices ?? []).filter((idx) => idx < firstIdx),
       status: 'listening',
       activeError: null,
       lastUncertainMessage: null,
@@ -2698,16 +2700,12 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                   >
                     <p className="font-editorial text-2xl leading-[2.4] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]">
                       {group.words.map((token, idx) => {
-                        const isMatched = token.globalIndex < engine.cursorIndex;
-                        const isCurrent = token.globalIndex === engine.cursorIndex && phase !== 'idle' && phase !== 'ended';
-                        const isErrorLocked = isCurrent && Boolean(engine.activeError);
-                        const wasPrompted = engine.promptedWords.some(
-                          (p) =>
-                            p.surahNumber === token.surahNumber &&
-                            p.ayahNumber === token.ayahNumber &&
-                            p.wordIndex === token.wordIndexInAyah,
-                        );
-                        const isPrompted = engine.promptedGlobalIndices.includes(token.globalIndex);
+                        const hl = resolveWordHighlightState({
+                          token,
+                          state: engine,
+                          phase,
+                        });
+                        const { isMatched, isCurrent, isErrorLocked, wasPrompted, isPrompted } = hl;
                         const allowPromptReveal = mode === 'memorize' || revealPromptInTest;
                         // In Test Mode: highlight wrong word clearly WITHOUT exposing other hidden words
                         const shouldMask =

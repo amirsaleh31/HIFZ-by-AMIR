@@ -117,6 +117,8 @@ export interface EngineState {
   hintLevel: number;
   /** Total matched words in order. */
   matchedCount: number;
+  /** Immutable ledger of accepted global word indices for the active session/range. */
+  acceptedGlobalIndices?: number[];
   /** Recorded confirmed error events (never includes low-confidence uncertain reads or silence prompts). */
   errors: ErrorEvent[];
   /** Words prompted by Sheikh upon silence/hesitation (tracked separately from errors). */
@@ -264,6 +266,7 @@ export function createInitialEngineState(nowMs = Date.now()): EngineState {
     currentWordAttempts: 0,
     hintLevel: 0,
     matchedCount: 0,
+    acceptedGlobalIndices: [],
     errors: [],
     promptedWords: [],
     promptedGlobalIndices: [],
@@ -401,6 +404,10 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
   if (isWordEquivalent) {
     const nextCursor = state.cursorIndex + 1;
     const completed = nextCursor >= tokens.length;
+    const prevAccepted = state.acceptedGlobalIndices ?? [];
+    const acceptedGlobalIndices = prevAccepted.includes(expected.globalIndex)
+      ? prevAccepted
+      : [...prevAccepted, expected.globalIndex];
     return {
       ...state,
       cursorIndex: nextCursor,
@@ -411,6 +418,7 @@ export function processSpokenWord(input: ProcessWordInput): EngineState {
       hintLevel: 0,
       promptedGlobalIndices: [],
       matchedCount: state.matchedCount + 1,
+      acceptedGlobalIndices,
       lastAcceptedNorm: expected.normalized,
       lastSpeechAtMs: nowMs,
     };
@@ -1217,8 +1225,19 @@ export function extractAsrResultDelta(params: {
   } else {
     const { acceptedCount, startIdx, prefixRevised } = getAcceptedPrefixBoundary(existing.slots, currNorms);
 
-    // Keep accepted prefix slots intact — NEVER re-emit accepted words!
+    // Keep accepted prefix slots intact — NEVER re-emit or erase accepted words!
     if (acceptedCount > 0) {
+      // A shortened/truncated interim hypothesis must NEVER shrink or overwrite accepted slots.
+      if (!params.isFinal && currWords.length < acceptedCount) {
+        return {
+          wordsToProcess: [],
+          itemsToProcess: [],
+          effectiveConfidence,
+          hasSpeechActivity: currWords.length > 0,
+          ignoredDuplicateFinal: false,
+        };
+      }
+
       // Align accepted prefix slots directly with currWords[0..startIdx-1]
       // (handles 1-to-1 revisions, splits, AND merges such as 'بسم الله' -> 'بسمالله')
       for (let i = 0; i < Math.min(startIdx, currWords.length); i++) {
@@ -1240,6 +1259,12 @@ export function extractAsrResultDelta(params: {
             tokenId: existing.slots[Math.min(i, acceptedCount - 1)]?.tokenId ?? params.tracker.nextTokenId++,
           });
         }
+      }
+
+      // If a final transcript arrived shorter than the already-accepted prefix,
+      // retain the trailing accepted slots so they can NEVER be re-emitted later.
+      for (let i = nextSlots.length; i < acceptedCount; i++) {
+        nextSlots.push(existing.slots[i]);
       }
 
       // Check whether any unaccepted word exists past the accepted boundary
@@ -1651,6 +1676,81 @@ export function evaluateSilencePromptAttempt(params: {
       promptCountForCurrentWord: currentCount + 1,
       matchedCountAtLastPrompt: currentMatchedCount,
     },
+  };
+}
+
+export type WordHighlightKind =
+  | 'accepted_prompted'
+  | 'accepted'
+  | 'error'
+  | 'prompted'
+  | 'current'
+  | 'upcoming';
+
+export interface WordHighlightState {
+  isMatched: boolean;
+  isCurrent: boolean;
+  isErrorLocked: boolean;
+  wasPrompted: boolean;
+  isPrompted: boolean;
+  kind: WordHighlightKind;
+}
+
+/**
+ * Single pure source of truth for word highlighting in the recitation UI.
+ * Accepted words come from the persistent accepted ledger (`acceptedGlobalIndices` when present)
+ * and never disappear due to interim/final ASR churn or prompt-highlight timers.
+ * If state progress is inconsistent (`matchedCount !== cursorIndex`), `isCurrent` is false
+ * instead of guessing word 0.
+ */
+export function resolveWordHighlightState(params: {
+  token: Pick<QuranWordToken, 'globalIndex' | 'surahNumber' | 'ayahNumber' | 'wordIndexInAyah'>;
+  state: EngineState;
+  phase: 'idle' | 'active' | 'paused' | 'ended';
+}): WordHighlightState {
+  const { token, state, phase } = params;
+  const acceptedLedger = state.acceptedGlobalIndices;
+  const isConsistentCursor =
+    Number.isInteger(state.cursorIndex) &&
+    state.cursorIndex >= 0 &&
+    Number.isInteger(state.matchedCount) &&
+    state.matchedCount === state.cursorIndex;
+
+  const isMatched =
+    Array.isArray(acceptedLedger) && acceptedLedger.length > 0
+      ? acceptedLedger.includes(token.globalIndex) || (isConsistentCursor && token.globalIndex < state.cursorIndex)
+      : isConsistentCursor && token.globalIndex < state.cursorIndex;
+
+  const isCurrent =
+    !isMatched &&
+    isConsistentCursor &&
+    token.globalIndex === state.cursorIndex &&
+    phase !== 'idle' &&
+    phase !== 'ended';
+
+  const isErrorLocked = isCurrent && Boolean(state.activeError);
+  const wasPrompted = state.promptedWords.some(
+    (p) =>
+      p.surahNumber === token.surahNumber &&
+      p.ayahNumber === token.ayahNumber &&
+      p.wordIndex === token.wordIndexInAyah,
+  );
+  const isPrompted = !isMatched && state.promptedGlobalIndices.includes(token.globalIndex);
+
+  let kind: WordHighlightKind = 'upcoming';
+  if (isMatched && wasPrompted) kind = 'accepted_prompted';
+  else if (isMatched) kind = 'accepted';
+  else if (isErrorLocked) kind = 'error';
+  else if (isPrompted) kind = 'prompted';
+  else if (isCurrent) kind = 'current';
+
+  return {
+    isMatched,
+    isCurrent,
+    isErrorLocked,
+    wasPrompted,
+    isPrompted,
+    kind,
   };
 }
 

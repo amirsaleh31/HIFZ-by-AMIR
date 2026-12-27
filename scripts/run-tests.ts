@@ -107,6 +107,7 @@ import {
   resolveErrorCorrectionAction,
   resolveExpectedPromptTarget,
   resolveSilencePromptTarget,
+  resolveWordHighlightState,
   shouldExecuteDeferredPrompt,
   tokenizeVerifiedAyahs,
 } from '../src/lib/smart-recitation-engine';
@@ -4230,7 +4231,278 @@ async function runMushafTests() {
     assert.equal(negPlan.reason, 'word_mismatch', '31.O: negative wordStartIndex rejected as word_mismatch');
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, Section 27 Recitation Settings, Section 28 Final Smart Recitation Live Flow, Section 29 Silence Prompt Exact Position (A–M), Section 30 Progress-vs-Prompt Separation (A–Q), and Section 31 Final Silence Prompt Reliability Matrix (A–O) tests passed.');
+  // ---------------------------------------------------------------------------
+  // Section 32: UI Word Highlighting Single Source of Truth + Shortened Interim Protection (1–13)
+  // ---------------------------------------------------------------------------
+  {
+    const quranRaw = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'public/quran/quran-uthmani.json'), 'utf8'),
+    ) as QuranBundle;
+    const surah1 = quranRaw.surahs.find((s) => s.number === 1)!;
+    const ayah1_7 = surah1.ayahs.find((a) => a.number === 7)!;
+    const toks = tokenizeVerifiedAyahs(1, [ayah1_7]);
+
+    const feedWords = (
+      words: string[],
+      startState = createInitialEngineState(1000),
+    ): EngineState => {
+      let st = startState;
+      let t = st.lastSpeechAtMs;
+      for (const w of words) {
+        t += 200;
+        st = processSpokenWord({
+          state: st,
+          tokens: toks,
+          spokenRaw: w,
+          confidence: 0.95,
+          audioQuality: 'good',
+          mode: 'memorize',
+          maxAutoHelpLevel: 4,
+          nowMs: t,
+        });
+      }
+      return st;
+    };
+
+    const hlOf = (st: EngineState, idx: number, phase: 'idle' | 'active' | 'paused' | 'ended' = 'active') =>
+      resolveWordHighlightState({ token: toks[idx], state: st, phase });
+
+    // 1. Read 1 word + silence -> word 1 stays accepted, prompt targets word 2 (index 1)
+    const s1 = feedWords([toks[0].plainLetters]);
+    assert.equal(hlOf(s1, 0).isMatched, true, '32.1: word 1 accepted highlight stays');
+    assert.equal(hlOf(s1, 0).kind, 'accepted', '32.1');
+    assert.equal(hlOf(s1, 1).isCurrent, true, '32.1: word 2 is current');
+    const d1 = diagnosePromptTargetResolution({ tokens: toks, state: s1, behavior: 'one_word' });
+    assert.equal(d1.target?.wordStartIndex, 1, '32.1: silence prompts word 2');
+
+    // 2. Read 2 words + silence -> words 1 & 2 stay accepted, prompt targets word 3 (index 2)
+    const s2 = feedWords([toks[0].plainLetters, toks[1].plainLetters]);
+    assert.equal(hlOf(s2, 0).isMatched, true, '32.2: word 1 stays accepted');
+    assert.equal(hlOf(s2, 1).isMatched, true, '32.2: word 2 stays accepted');
+    assert.equal(hlOf(s2, 2).isCurrent, true, '32.2: word 3 is current');
+    assert.equal(
+      diagnosePromptTargetResolution({ tokens: toks, state: s2, behavior: 'one_word' }).target?.wordStartIndex,
+      2,
+      '32.2: silence prompts word 3',
+    );
+
+    // 3. Read 3 words + silence -> words 1..3 stay accepted, prompt targets word 4 (index 3)
+    const s3 = feedWords(toks.slice(0, 3).map((t) => t.plainLetters));
+    for (let i = 0; i < 3; i++) {
+      assert.equal(hlOf(s3, i).isMatched, true, `32.3: word ${i + 1} stays accepted`);
+    }
+    assert.equal(
+      diagnosePromptTargetResolution({ tokens: toks, state: s3, behavior: 'one_word' }).target?.wordStartIndex,
+      3,
+      '32.3: silence prompts word 4',
+    );
+
+    // 4. Read 5 words + silence -> words 1..5 stay accepted, prompt targets word 6 (index 5)
+    const s5 = feedWords(toks.slice(0, 5).map((t) => t.plainLetters));
+    for (let i = 0; i < 5; i++) {
+      assert.equal(hlOf(s5, i).isMatched, true, `32.4: word ${i + 1} stays accepted`);
+    }
+    assert.deepEqual(s5.acceptedGlobalIndices, [0, 1, 2, 3, 4], '32.4: immutable ledger holds 0..4');
+    assert.equal(
+      diagnosePromptTargetResolution({ tokens: toks, state: s5, behavior: 'one_word' }).target?.wordStartIndex,
+      5,
+      '32.4: silence prompts word 6',
+    );
+
+    // 5 & 6 & 7. Interim -> Final -> Duplicate Final -> Truncated Interim -> Full Final again
+    const trk = createAsrResultTracker();
+    let liveSt = createInitialEngineState(1000);
+    const runDelta = (transcript: string, isFinal: boolean, conf = 0.92) => {
+      const delta = extractAsrResultDelta({
+        tracker: trk,
+        resultIndex: 0,
+        transcript,
+        isFinal,
+        rawConfidence: conf,
+        minConfidence: 0.55,
+        audioQuality: 'good',
+      });
+      for (const item of delta.itemsToProcess) {
+        const prev = liveSt;
+        liveSt = processSpokenWord({
+          state: liveSt,
+          tokens: toks,
+          spokenRaw: item.word,
+          confidence: delta.effectiveConfidence,
+          audioQuality: 'good',
+          mode: 'memorize',
+          maxAutoHelpLevel: 4,
+          nowMs: 1200,
+          speculative: item.speculative,
+        });
+        recordAsrWordOutcome({
+          tracker: trk,
+          item,
+          disposition: liveSt.cursorIndex > prev.cursorIndex ? 'accepted' : liveSt.errors.length > prev.errors.length ? 'rejected' : 'pending',
+          confidence: delta.effectiveConfidence,
+          audioQuality: 'good',
+          cursorBefore: prev.cursorIndex,
+        });
+      }
+      return delta;
+    };
+
+    // 5: Interim accepts words 1 & 2, then Final confirms same 2 words -> highlights persist
+    runDelta(`${toks[0].plainLetters} ${toks[1].plainLetters}`, false, 0.92);
+    assert.equal(liveSt.cursorIndex, 2, '32.5: interim accepted words 1 & 2');
+    assert.equal(hlOf(liveSt, 0).isMatched, true, '32.5: word 1 highlighted');
+    assert.equal(hlOf(liveSt, 1).isMatched, true, '32.5: word 2 highlighted');
+    const afterFinal5 = runDelta(`${toks[0].plainLetters} ${toks[1].plainLetters}`, true, 0.95);
+    assert.equal(afterFinal5.itemsToProcess.length, 0, '32.5: final does not re-emit accepted words');
+    assert.equal(liveSt.cursorIndex, 2, '32.5: cursor stays at 2');
+    assert.equal(hlOf(liveSt, 0).isMatched, true, '32.5: word 1 highlight never disappears');
+    assert.equal(hlOf(liveSt, 1).isMatched, true, '32.5: word 2 highlight never disappears');
+
+    // 6: Duplicate final -> zero duplicate words, cursor never regresses
+    const dupFinal6 = runDelta(`${toks[0].plainLetters} ${toks[1].plainLetters}`, true, 0.95);
+    assert.equal(dupFinal6.ignoredDuplicateFinal, true, '32.6: duplicate final ignored');
+    assert.equal(liveSt.cursorIndex, 2, '32.6: cursor unchanged');
+    assert.equal(liveSt.errors.length, 0, '32.6: zero false errors');
+
+    // 7: Shortened/truncated interim after accepted words -> accepted slots NOT erased, no false error when full text returns!
+    const trk7 = createAsrResultTracker();
+    let st7 = createInitialEngineState(1000);
+    const run7 = (transcript: string, isFinal: boolean) => {
+      const delta = extractAsrResultDelta({
+        tracker: trk7,
+        resultIndex: 0,
+        transcript,
+        isFinal,
+        rawConfidence: 0.93,
+        minConfidence: 0.55,
+        audioQuality: 'good',
+      });
+      for (const item of delta.itemsToProcess) {
+        const prev = st7;
+        st7 = processSpokenWord({
+          state: st7,
+          tokens: toks,
+          spokenRaw: item.word,
+          confidence: delta.effectiveConfidence,
+          audioQuality: 'good',
+          mode: 'memorize',
+          maxAutoHelpLevel: 4,
+          nowMs: 1200,
+          speculative: item.speculative,
+        });
+        recordAsrWordOutcome({
+          tracker: trk7,
+          item,
+          disposition: st7.cursorIndex > prev.cursorIndex ? 'accepted' : 'pending',
+          confidence: delta.effectiveConfidence,
+          audioQuality: 'good',
+          cursorBefore: prev.cursorIndex,
+        });
+      }
+      return delta;
+    };
+    run7(`${toks[0].plainLetters} ${toks[1].plainLetters}`, false);
+    assert.equal(st7.cursorIndex, 2, '32.7: words 1 & 2 accepted');
+    const shortInterim = run7(toks[0].plainLetters, false);
+    assert.equal(shortInterim.itemsToProcess.length, 0, '32.7: shortened interim safely ignored');
+    assert.equal(st7.cursorIndex, 2, '32.7: accepted words kept');
+    assert.equal(hlOf(st7, 1).isMatched, true, '32.7: word 2 highlight kept');
+    // Full final arrives again -> word 2 MUST NOT be re-emitted as a false repetition error!
+    const restoredFinal = run7(`${toks[0].plainLetters} ${toks[1].plainLetters}`, true);
+    assert.equal(restoredFinal.itemsToProcess.length, 0, '32.7: word 2 NOT re-emitted after shortened interim');
+    assert.equal(st7.errors.length, 0, '32.7: zero false repetition errors');
+    // Also verify UI keeps word 1 & word 2 accepted even after prompt-highlight timer clears promptedGlobalIndices
+    const prompted7 = registerSilencePrompt(st7, toks, [2], 'one_word', 6000, false);
+    assert.equal(hlOf(prompted7, 2).kind, 'prompted', '32.7: only word 3 (index 2) gets prompt highlight');
+    assert.equal(hlOf(prompted7, 0).isMatched, true, '32.7: word 1 remains accepted');
+    assert.equal(hlOf(prompted7, 1).isMatched, true, '32.7: word 2 remains accepted');
+    const cleared7: EngineState = { ...prompted7, promptedGlobalIndices: [] };
+    assert.equal(hlOf(cleared7, 0).isMatched, true, '32.7: word 1 still accepted after timer clears prompt');
+    assert.equal(hlOf(cleared7, 1).isMatched, true, '32.7: word 2 still accepted after timer clears prompt');
+    assert.equal(hlOf(cleared7, 2).isCurrent, true, '32.7: word 3 stays current');
+
+    // 8. Mistake on word 4 -> corrects word 4 ONLY
+    const s8err = processSpokenWord({
+      state: s3,
+      tokens: toks,
+      spokenRaw: 'كلمةخاطئة',
+      confidence: 0.95,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 2500,
+    });
+    assert.equal(hlOf(s8err, 3).kind, 'error', '32.8: word 4 highlighted as error');
+    for (let i = 0; i < 3; i++) {
+      assert.equal(hlOf(s8err, i).isMatched, true, `32.8: word ${i + 1} stays accepted on error at word 4`);
+    }
+    const corr8 = resolveErrorCorrectionAction({
+      enabled: true,
+      attemptNumber: s8err.currentWordAttempts,
+      triggerAfterAttempt: 1,
+      scope: 'single_word',
+      ayahWords: toks,
+      currentWordIndexInAyah: toks[s8err.cursorIndex].wordIndexInAyah,
+    });
+    assert.equal(corr8.wordStartIndex, 3, '32.8: correction targets word 4 only');
+    assert.equal(corr8.isEscalatedFullAyah, false, '32.8: never falls back to word 1');
+
+    // 9. Repeated silence never returns to first word
+    for (let n = 0; n < 3; n++) {
+      assert.equal(
+        diagnosePromptTargetResolution({ tokens: toks, state: s5, behavior: 'one_word' }).target?.wordStartIndex,
+        5,
+        `32.9 attempt ${n + 1}: stays on word 6`,
+      );
+    }
+
+    // 10. Ayah change while timer waits -> old timer cancelled
+    assert.equal(
+      shouldExecuteDeferredPrompt({
+        activeSessionId: 2,
+        requestSessionId: 1,
+        activeRequestId: 4,
+        requestId: 3,
+        phase: 'active',
+        engineStatus: 'listening',
+        currentCursorIndex: 0,
+        expectedCursorIndex: 5,
+        currentAyahNumber: 2,
+        expectedAyahNumber: 1,
+        currentGlobalIndex: 0,
+        expectedGlobalIndex: 5,
+      }),
+      false,
+      '32.10: old timer blocked after ayah change',
+    );
+
+    // 11. Stop session & restart -> fresh session starts cleanly with empty ledger
+    const fresh11 = createInitialEngineState(9000);
+    assert.equal(fresh11.cursorIndex, 0, '32.11');
+    assert.equal(fresh11.matchedCount, 0, '32.11');
+    assert.deepEqual(fresh11.acceptedGlobalIndices, [], '32.11');
+
+    // 12. End of ayah -> no extra prompt
+    const done12 = feedWords(toks.map((t) => t.plainLetters));
+    assert.equal(
+      diagnosePromptTargetResolution({ tokens: toks, state: done12, behavior: 'one_word' }).target,
+      null,
+      '32.12: no extra prompt at end of ayah',
+    );
+    assert.equal(hlOf(done12, toks.length - 1, 'ended').isMatched, true, '32.12: final word stays accepted');
+
+    // 13. Inconsistent cursor vs matchedCount -> no guessing word 0 in prompt OR highlight
+    const bad13: EngineState = { ...s5, matchedCount: 1, acceptedGlobalIndices: [] };
+    assert.equal(
+      diagnosePromptTargetResolution({ tokens: toks, state: bad13, behavior: 'one_word' }).reason,
+      'progress_mismatch',
+      '32.13: blocks prompting on mismatch',
+    );
+    assert.equal(hlOf(bad13, 0).isCurrent, false, '32.13: UI never guesses word 0 as current on mismatch');
+    assert.equal(hlOf(bad13, 5).isCurrent, false, '32.13: UI never highlights uncertain cursor as current');
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, Section 27 Recitation Settings, Section 28 Final Smart Recitation Live Flow, Section 29 Silence Prompt Exact Position (A–M), Section 30 Progress-vs-Prompt Separation (A–Q), Section 31 Final Silence Prompt Reliability Matrix (A–O), and Section 32 UI Highlighting Single Source of Truth + Shortened Interim Protection (1–13) tests passed.');
 }
 
 void runMushafTests().catch((err) => {
