@@ -2651,7 +2651,7 @@ async function runMushafTests() {
     assert.equal(defaults.correctAfterAttempt, 2);
     assert.equal(defaults.preventWordSkip, true);
     assert.equal(defaults.defaultReciterFolder, 'Alafasy_128kbps');
-    assert.equal(defaults.sheikhVolume, 1.0);
+    assert.equal(defaults.sheikhVolume, 0.8);
     assert.equal(defaults.playCorrectionAudio, true);
     assert.equal(defaults.pauseAsrDuringSheikh, true);
     assert.equal(defaults.autoResumeAsrAfterSheikh, true);
@@ -2914,7 +2914,237 @@ async function runMushafTests() {
     testPlayer.stop();
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, and Section 27 Recitation Settings tests passed.');
+  // ---------------------------------------------------------------------------
+  // 28. Final Smart Recitation Live Pipeline & Natural Sheikh Flow (Scenarios 1–13)
+  // ---------------------------------------------------------------------------
+  {
+    const fatihahSurah = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'public/quran/quran-uthmani.json'), 'utf8'),
+    ).surahs.find((s: { number: number }) => s.number === 1) as {
+      number: number;
+      ayahs: Array<{ number: number; text: string }>;
+    };
+    const fatihahTokens = tokenizeVerifiedAyahs(1, fatihahSurah.ayahs);
+    assert.equal(fatihahTokens.length, 29, '28.1: Al-Fatihah must tokenize to 29 verified words');
+
+    // Helper simulating the exact live RecitePage loop (tracker + processSpokenWord + recordAsrWordOutcome + Sheikh trigger)
+    const runLiveSim = (
+      tokens: ReturnType<typeof tokenizeVerifiedAyahs>,
+      events: Array<{
+        idx: number;
+        text: string;
+        isFinal: boolean;
+        conf: number;
+        quality?: 'good' | 'fair' | 'low';
+        suppressed?: boolean;
+        restartBefore?: boolean;
+      }>,
+      minConf = resolveMatchAccuracyConfidence('balanced'),
+    ) => {
+      const tracker = createAsrResultTracker();
+      let state = createInitialEngineState(1000);
+      let sheikhState: string = 'LISTENING';
+      let correctionTriggers = 0;
+      let promptTriggers = 0;
+      let now = 1000;
+      for (const ev of events) {
+        now += 150;
+        if (ev.restartBefore) {
+          tracker.beginNextEpoch();
+        }
+        const delta = extractAsrResultDelta({
+          tracker,
+          resultIndex: ev.idx,
+          transcript: ev.text,
+          isFinal: ev.isFinal,
+          rawConfidence: ev.conf,
+          minConfidence: minConf,
+          audioQuality: ev.quality ?? 'good',
+        });
+        for (const item of delta.itemsToProcess) {
+          const prev = state;
+          const next = processSpokenWord({
+            state: prev,
+            tokens,
+            spokenRaw: item.word,
+            confidence: delta.effectiveConfidence,
+            audioQuality: ev.quality ?? 'good',
+            mode: 'memorize',
+            maxAutoHelpLevel: 4,
+            minConfidence: minConf,
+            nowMs: now,
+            suppressed: Boolean(ev.suppressed),
+            speculative: item.speculative,
+          });
+          const disposition: AsrWordDisposition = ev.suppressed
+            ? 'suppressed'
+            : next.cursorIndex > prev.cursorIndex
+              ? 'accepted'
+              : next.errors.length > prev.errors.length
+                ? 'rejected'
+                : 'pending';
+          recordAsrWordOutcome({
+            tracker,
+            item,
+            disposition,
+            confidence: delta.effectiveConfidence,
+            audioQuality: ev.quality ?? 'good',
+            cursorBefore: prev.cursorIndex,
+          });
+          state = next;
+          if (next.status === 'completed') {
+            sheikhState = 'COMPLETED';
+            break;
+          }
+          if (next.cursorIndex > prev.cursorIndex) {
+            sheikhState = 'LISTENING';
+          } else if (next.errors.length > prev.errors.length) {
+            const cur = tokens[next.cursorIndex];
+            const ayahWords = tokens.filter((t) => t.ayahNumber === cur.ayahNumber);
+            const act = resolveErrorCorrectionAction({
+              enabled: true,
+              attemptNumber: next.currentWordAttempts,
+              triggerAfterAttempt: 1,
+              scope: 'single_word',
+              ayahWords,
+              currentWordIndexInAyah: cur.wordIndexInAyah,
+            });
+            if (act.shouldPlay) {
+              correctionTriggers += 1;
+              sheikhState = 'CORRECTING';
+            } else {
+              sheikhState = 'WAITING_REPEAT';
+            }
+          }
+        }
+      }
+      return { state, sheikhState, correctionTriggers, promptTriggers, tracker };
+    };
+
+    // 28.1 + 28.2 + 28.4 Full Al-Fatihah word-by-word with ZERO Sheikh interruptions -> COMPLETED
+    const plainWords = fatihahTokens.map((t) => t.plainLetters);
+    const fullEvents: Array<{ idx: number; text: string; isFinal: boolean; conf: number }> = [];
+    for (let i = 0; i < plainWords.length; i++) {
+      const partial = plainWords.slice(0, i + 1).join(' ');
+      fullEvents.push({ idx: 0, text: partial, isFinal: false, conf: 0.85 });
+      fullEvents.push({ idx: 0, text: partial, isFinal: false, conf: 0.92 });
+    }
+    fullEvents.push({ idx: 0, text: plainWords.join(' '), isFinal: true, conf: 0.96 });
+    const simFull = runLiveSim(fatihahTokens, fullEvents);
+    assert.equal(simFull.state.cursorIndex, 29, '28.1: must advance through all 29 words');
+    assert.equal(simFull.state.matchedCount, 29, '28.2: every word highlighted once');
+    assert.equal(simFull.state.status, 'completed');
+    assert.equal(simFull.sheikhState, 'COMPLETED', '28.2: transitions cleanly to COMPLETED');
+    assert.equal(simFull.state.errors.length, 0, '28.4: zero errors on valid recitation');
+    assert.equal(simFull.correctionTriggers, 0, '28.4: Sheikh stays 100% silent on valid recitation');
+    assert.equal(SHEIKH_STATE_LABELS_AR.COMPLETED.length > 0, true);
+
+    // 28.3 + 28.9 Partial interim word #3 ("الرحم" -> "الرحمن") MUST NOT trigger false error or abort!
+    const simPartialInterim = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.9 },
+      { idx: 0, text: 'بسم الله الرحم', isFinal: false, conf: 0.88 },
+      { idx: 0, text: 'بسم الله الرحمن', isFinal: false, conf: 0.9 },
+      { idx: 0, text: 'بسم الله الرحمن الرحيم', isFinal: true, conf: 0.95 },
+    ]);
+    assert.equal(simPartialInterim.state.cursorIndex, 4, '28.3: interim refinement MUST NOT lose word #3 or #4');
+    assert.equal(simPartialInterim.state.errors.length, 0, '28.9: interim partial word MUST NOT record false error');
+    assert.equal(simPartialInterim.correctionTriggers, 0, '28.9: Sheikh MUST stay silent during mid-word interim refinement');
+
+    // 28.5 Single-word mistake triggers immediate Sheikh correction (with real segment or fallback)
+    const simMistake = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله الحمد', isFinal: true, conf: 0.94 },
+    ]);
+    assert.equal(simMistake.state.cursorIndex, 2, '28.5: locked at word #3 on mistake');
+    assert.equal(simMistake.state.errors.length, 1);
+    assert.equal(simMistake.correctionTriggers, 1, '28.5: Sheikh corrects immediately on confirmed mistake');
+    assert.equal(simMistake.sheikhState, 'CORRECTING');
+
+    // 28.6 + 28.7 + 28.8 Forgotten word -> silence prompt (default max 2, no infinite repeat) -> resume
+    const afterTwo = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله', isFinal: true, conf: 0.95 },
+    ]).state;
+    const p1 = nextSilencePromptDecision({ lastWordGlobalIndex: -1, lastCount: 0, currentWordGlobalIndex: afterTwo.cursorIndex, maxAutoPrompts: 2 });
+    assert.equal(p1.shouldAutoPrompt, true);
+    const promptedState1 = registerSilencePrompt(afterTwo, fatihahTokens, [2], 'two_words', 6000, false);
+    assert.equal(promptedState1.cursorIndex, 2, '28.6: prompt never advances cursor');
+    assert.equal(promptedState1.errors.length, 0, '28.6: prompt is NOT counted as a recitation error');
+    assert.equal(promptedState1.promptedWords.length, 1, '28.6: prompted word tracked distinctly');
+    const p2 = nextSilencePromptDecision({ lastWordGlobalIndex: p1.nextWordGlobalIndex, lastCount: p1.nextCount, currentWordGlobalIndex: 2, maxAutoPrompts: 2 });
+    assert.equal(p2.shouldAutoPrompt, true);
+    const p3 = nextSilencePromptDecision({ lastWordGlobalIndex: p2.nextWordGlobalIndex, lastCount: p2.nextCount, currentWordGlobalIndex: 2, maxAutoPrompts: 2 });
+    assert.equal(p3.shouldAutoPrompt, false, '28.7: never repeats infinitely');
+    assert.equal(p3.exhausted, true);
+    const resumed = processSpokenWord({
+      state: promptedState1,
+      tokens: fatihahTokens,
+      spokenRaw: 'الرحمن',
+      confidence: 0.92,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 8000,
+    });
+    assert.equal(resumed.cursorIndex, 3, '28.8: student resumes cleanly after prompt');
+    assert.equal(resumed.status, 'listening');
+    assert.equal(resumed.promptedWords.length, 1, '28.8: promptedWords remains preserved for visual distinction');
+    assert.equal(canMarkRangeAsMastered({ ...resumed, cursorIndex: 29 }, 29), false, '28.8: prompted word blocks false mastery badge');
+
+    // 28.9 Final wrong word followed by self-correction recovers cleanly
+    const simSelfCorr = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله الحمد الرحمن الرحيم', isFinal: true, conf: 0.95 },
+    ]);
+    assert.equal(simSelfCorr.state.cursorIndex, 4, '28.9: self-correction recovers and continues highlighting');
+    assert.equal(simSelfCorr.state.errors.length, 1, '28.9: confirmed wrong word still logged');
+    assert.equal(simSelfCorr.sheikhState, 'LISTENING', '28.9: returns to LISTENING silently');
+
+    // 28.10 Sheikh echo prevention while audio active or cooling down
+    const simEcho = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله', isFinal: false, conf: 0.9 },
+      { idx: 0, text: 'بسم الله الرحمن', isFinal: true, conf: 0.95, suppressed: true },
+    ]);
+    assert.equal(simEcho.state.cursorIndex, 2, '28.10: suppressed echo never advances cursor');
+    assert.equal(simEcho.correctionTriggers, 0, '28.10: echo never triggers correction');
+
+    // 28.11 Quiet recitation (fair audio + borderline valid confidence + multi-dagger-alif السموت/السماوات)
+    const simQuiet = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله الرحمان الرحيم', isFinal: true, conf: 0.48, quality: 'fair' },
+    ]);
+    assert.equal(simQuiet.state.cursorIndex, 4, '28.11: quiet fair-quality recitation advances cleanly');
+    assert.equal(simQuiet.state.errors.length, 0);
+    assert.equal(areWordsEquivalentForAsr(normalizeForQuranMatch('ٱلسَّمَٰوَٰتِ'), normalizeForQuranMatch('السماوات')), true, '28.11: multi-dagger-alif السموت/السماوات must match');
+    assert.equal(areWordsEquivalentForAsr(normalizeForQuranMatch('ٱلسَّمَٰوَٰتِ'), normalizeForQuranMatch('الارض')), false, '28.11: different word must reject');
+    assert.equal(areWordsEquivalentForAsr('من', 'مان'), false, '28.11: short different word must stay rejected');
+
+    // 28.12 All 8 verified reciters produce valid playback plan (word_segment or explicit full_ayah_fallback)
+    assert.equal(VERIFIED_RECITERS.length, 8);
+    for (const r of VERIFIED_RECITERS) {
+      if (r.id === 'muaiqly' || r.id === 'ghamdi') {
+        assert.equal(reciterSupportsWordSegments(r.id), false);
+        const p = buildSegmentPlaybackPlan({
+          bundle: null,
+          reciterId: r.id,
+          reciterFolder: r.folder,
+          surahNumber: 1,
+          ayahNumber: 1,
+          wordStartIndex: 0,
+          wordEndIndex: 0,
+          expectedWordCount: 4,
+        });
+        assert.equal(p.mode, 'full_ayah_fallback');
+      } else {
+        assert.equal(reciterSupportsWordSegments(r.id), true);
+      }
+    }
+
+    // 28.13 Strict NO-SKIP — skipping word #3 directly to word #4 stays locked at #3
+    const simSkip = runLiveSim(fatihahTokens, [
+      { idx: 0, text: 'بسم الله الرحيم', isFinal: true, conf: 0.99 },
+    ]);
+    assert.equal(simSkip.state.cursorIndex, 2, '28.13: skipping word #3 stays strictly locked at index 2');
+    assert.equal(simSkip.state.errors[0]?.type, 'omission');
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, Section 27 Recitation Settings, and Section 28 Final Smart Recitation Live Flow tests passed.');
 }
 
 void runMushafTests().catch((err) => {

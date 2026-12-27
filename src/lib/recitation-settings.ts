@@ -57,7 +57,7 @@ export const DEFAULT_RECITATION_SETTINGS: RecitationSettings = {
   preventWordSkip: true,
 
   defaultReciterFolder: DEFAULT_RECITER_FOLDER,
-  sheikhVolume: 1.0,
+  sheikhVolume: 0.8,
   playCorrectionAudio: true,
   pauseAsrDuringSheikh: true,
   autoResumeAsrAfterSheikh: true,

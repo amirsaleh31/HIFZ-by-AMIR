@@ -356,6 +356,8 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   const restartTimerRef = useRef<number | null>(null);
   const cooldownTimerRef = useRef<number | null>(null);
   const promptHighlightTimerRef = useRef<number | null>(null);
+  const speechLangRef = useRef<string>(recSettings.speechLang);
+  const sheikhPlayRequestIdRef = useRef<number>(0);
   const echoCooldownUntilRef = useRef<number>(0);
   const isSheikhAudioActiveRef = useRef<boolean>(false);
   const tokensRef = useRef<ReturnType<typeof tokenizeVerifiedAyahs>>([]);
@@ -433,6 +435,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   useEffect(() => {
     speechSupportedRef.current = speechSupported;
   }, [speechSupported]);
+  useEffect(() => {
+    speechLangRef.current = speechLang;
+  }, [speechLang]);
 
   // Reload & sync per-user recitation settings when user changes or SettingsPage saves
   const applyLoadedSettings = useCallback((loaded: RecitationSettings) => {
@@ -548,6 +553,32 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
       if (phaseRef.current !== 'active') return;
 
+      const scheduleStartRetry = (attempt: number) => {
+        if (
+          !shouldRestartAsrRef.current ||
+          phaseRef.current !== 'active' ||
+          isSheikhAudioActiveRef.current
+        ) {
+          return;
+        }
+        try {
+          if (!recognitionRef.current) {
+            attachSpeechRecognition();
+            return;
+          }
+          recognitionRef.current.start();
+        } catch {
+          if (attempt < 3) {
+            const delayMs = attempt === 0 ? 220 : attempt === 1 ? 420 : 700;
+            if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+            restartTimerRef.current = window.setTimeout(() => {
+              restartTimerRef.current = null;
+              scheduleStartRetry(attempt + 1);
+            }, delayMs);
+          }
+        }
+      };
+
       cooldownTimerRef.current = window.setTimeout(() => {
         cooldownTimerRef.current = null;
         if (phaseRef.current !== 'active' || isSheikhAudioActiveRef.current) return;
@@ -557,25 +588,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         setSheikhStateSync(targetState);
         if (speechSupportedRef.current && isOnlineRef.current) {
           shouldRestartAsrRef.current = true;
-          try {
-            recognitionRef.current?.start();
-          } catch {
-            // If browser hasn't finished tearing down previous session, retry once shortly
-            restartTimerRef.current = window.setTimeout(() => {
-              restartTimerRef.current = null;
-              if (
-                shouldRestartAsrRef.current &&
-                phaseRef.current === 'active' &&
-                !isSheikhAudioActiveRef.current
-              ) {
-                try {
-                  recognitionRef.current?.start();
-                } catch {
-                  // ignore
-                }
-              }
-            }, 220);
-          }
+          scheduleStartRetry(0);
         }
       }, ECHO_COOLDOWN_MS);
     },
@@ -584,6 +597,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
   const stopHelpAudio = useCallback(
     (resumeState?: 'LISTENING' | 'WAITING_REPEAT') => {
+      sheikhPlayRequestIdRef.current += 1;
       segmentPlayerRef.current.stop();
       setPlayingHelpAudio(false);
       if (isSheikhAudioActiveRef.current) {
@@ -598,6 +612,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   );
 
   const teardownStreams = useCallback(() => {
+    sheikhPlayRequestIdRef.current += 1;
     clearTimers();
     shouldRestartAsrRef.current = false;
     isSheikhAudioActiveRef.current = false;
@@ -775,6 +790,13 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       afterState: 'LISTENING' | 'WAITING_REPEAT';
       promptNoteAr?: string;
     }) => {
+      // Prevent overlapping automatic Sheikh audio calls
+      if (params.purpose !== 'manual' && isSheikhAudioActiveRef.current) {
+        return;
+      }
+
+      const requestId = ++sheikhPlayRequestIdRef.current;
+
       // Stop any other active audio player (global reciter bar or MemorizePage) to prevent overlap
       claimActiveAudio('recite');
       if (globalAudioPlaying) stopPlaybackKeepingReciter();
@@ -799,6 +821,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       if (params.promptNoteAr) setBriefPromptNote(params.promptNoteAr);
 
       const finishAndResume = () => {
+        if (requestId !== sheikhPlayRequestIdRef.current) return;
         lastSheikhEndedAtRef.current = Date.now();
         setPlayingHelpAudio(false);
         if (phaseRef.current === 'active') {
@@ -815,6 +838,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         } else if (phaseRef.current === 'paused') {
           isSheikhAudioActiveRef.current = false;
           setSheikhStateSync('PAUSED');
+        } else if (engineRef.current.status === 'completed') {
+          isSheikhAudioActiveRef.current = false;
+          setSheikhStateSync('COMPLETED');
         } else {
           isSheikhAudioActiveRef.current = false;
           setSheikhStateSync('IDLE');
@@ -837,6 +863,11 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
             expectedWordCount: ayahWords.length,
           });
 
+      // Abort silently if cancelled or superseded while resolving segment metadata
+      if (requestId !== sheikhPlayRequestIdRef.current) {
+        return;
+      }
+
       // Guard if user paused/ended/reset while resolving segment metadata
       if (phaseRef.current === 'idle' || phaseRef.current === 'paused' || phaseRef.current === 'ended') {
         if (params.purpose !== 'manual') {
@@ -856,6 +887,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         {
           onEnd: finishAndResume,
           onError: (msgAr) => {
+            if (requestId !== sheikhPlayRequestIdRef.current) return;
             setRecError(msgAr);
             finishAndResume();
           },
@@ -882,7 +914,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       const current = engineRef.current;
       if (current.status === 'completed') {
         setPhase('ended');
-        setSheikhStateSync('IDLE');
+        setSheikhStateSync('COMPLETED');
         return;
       }
       const curToken = tokensRef.current[current.cursorIndex];
@@ -1026,7 +1058,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         shouldRestartAsrRef.current = false;
         setSilencePromptExhausted(false);
         setPhase('ended');
-        setSheikhStateSync('IDLE');
+        setSheikhStateSync('COMPLETED');
         return disposition;
       }
 
@@ -1109,7 +1141,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     }
 
     const rec = new SpeechCtor();
-    rec.lang = speechLang;
+    rec.lang = speechLangRef.current;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -1128,7 +1160,15 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       const transcriptParts: string[] = [];
       let sawActiveInterimSpeech = false;
       const minConfidence = resolveMatchAccuracyConfidence(matchAccuracyRef.current);
+      const canContinueProcessing = () =>
+        instanceId === recognitionInstanceIdRef.current &&
+        phaseRef.current === 'active' &&
+        !isSheikhAudioActiveRef.current &&
+        engineRef.current.status !== 'completed';
       for (let i = 0; i < ev.results.length; i++) {
+        if (!canContinueProcessing()) {
+          break;
+        }
         const res = ev.results[i];
         if (!res || !res[0]) continue;
         const text = res[0].transcript || '';
@@ -1145,6 +1185,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         });
         if (delta.itemsToProcess.length > 0) {
           for (const item of delta.itemsToProcess) {
+            if (!canContinueProcessing()) {
+              break;
+            }
             const disp = applySpokenWord(item.word, delta.effectiveConfidence, item);
             if (disp === 'pending') {
               sawActiveInterimSpeech = true;
@@ -1154,20 +1197,26 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
           sawActiveInterimSpeech = true;
         }
       }
-      if (sawActiveInterimSpeech) {
+      if (sawActiveInterimSpeech && canContinueProcessing()) {
         // Active speech keeps the silence timer alive in BOTH engineRef and React state
         // without advancing cursorIndex or recording speculative errors.
         updateEngine((prev) => ({ ...prev, lastSpeechAtMs: Date.now() }));
         monitorRef.current.resetSilenceTimer();
       }
-      setLiveTranscript(transcriptParts.join(' ').trim());
+      if (transcriptParts.length > 0) {
+        setLiveTranscript(transcriptParts.join(' ').trim());
+      }
     };
 
     rec.onerror = (ev) => {
       if (instanceId !== recognitionInstanceIdRef.current) return;
+      if (ev.error === 'no-speech' || ev.error === 'aborted') {
+        return;
+      }
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         setRecError('تم رفض إذن الميكروفون أو خدمة التعرف الصوتي. تحقق من إعدادات المتصفح.');
         shouldRestartAsrRef.current = false;
+        setSheikhStateSync('PAUSED');
       } else if (ev.error === 'network') {
         setRecError('تعذر الاتصال بخدمة التعرف الصوتي المجانية في المتصفح (يتطلب إنترنت).');
       }
@@ -1181,21 +1230,32 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         phaseRef.current === 'active' &&
         !isSheikhAudioActiveRef.current
       ) {
+        const retryRestart = (attempt: number) => {
+          if (
+            instanceId !== recognitionInstanceIdRef.current ||
+            !shouldRestartAsrRef.current ||
+            phaseRef.current !== 'active' ||
+            isSheikhAudioActiveRef.current
+          ) {
+            return;
+          }
+          try {
+            rec.start();
+          } catch {
+            if (attempt < 3) {
+              const delayMs = attempt === 0 ? 250 : attempt === 1 ? 500 : 850;
+              if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+              restartTimerRef.current = window.setTimeout(() => {
+                restartTimerRef.current = null;
+                retryRestart(attempt + 1);
+              }, delayMs);
+            }
+          }
+        };
         if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
         restartTimerRef.current = window.setTimeout(() => {
           restartTimerRef.current = null;
-          if (
-            instanceId === recognitionInstanceIdRef.current &&
-            shouldRestartAsrRef.current &&
-            phaseRef.current === 'active' &&
-            !isSheikhAudioActiveRef.current
-          ) {
-            try {
-              rec.start();
-            } catch {
-              // ignore rapid restart errors
-            }
-          }
+          retryRestart(0);
         }, 250);
       }
     };
@@ -1354,10 +1414,14 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     }
     if (speechSupported && isOnline) {
       shouldRestartAsrRef.current = true;
-      try {
-        recognitionRef.current?.start();
-      } catch {
+      if (!recognitionRef.current) {
         attachSpeechRecognition();
+      } else {
+        try {
+          recognitionRef.current.start();
+        } catch {
+          attachSpeechRecognition();
+        }
       }
     }
   };
@@ -1580,7 +1644,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   }, [engine.errors]);
 
   const sheikhBadgeClasses =
-    sheikhState === 'LISTENING'
+    sheikhState === 'LISTENING' || sheikhState === 'COMPLETED'
       ? 'bg-[#EEF4F1] text-[#1B5E4A] border-[#1B5E4A]/30 dark:bg-[#192822] dark:text-[#66C2A3] dark:border-[#4DA88A]/30'
       : sheikhState === 'CORRECTING' || sheikhState === 'PROMPTING' || sheikhState === 'WAITING_REPEAT'
         ? 'bg-[#FAF4E8] text-[#7D5E24] border-[#9C7A3C]/40 dark:bg-[#282217] dark:text-[#E5C98A] dark:border-[#C5A059]/40'
@@ -2506,6 +2570,12 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                         const isMatched = token.globalIndex < engine.cursorIndex;
                         const isCurrent = token.globalIndex === engine.cursorIndex && phase !== 'idle' && phase !== 'ended';
                         const isErrorLocked = isCurrent && Boolean(engine.activeError);
+                        const wasPrompted = engine.promptedWords.some(
+                          (p) =>
+                            p.surahNumber === token.surahNumber &&
+                            p.ayahNumber === token.ayahNumber &&
+                            p.wordIndex === token.wordIndexInAyah,
+                        );
                         const isPrompted = engine.promptedGlobalIndices.includes(token.globalIndex);
                         const allowPromptReveal = mode === 'memorize' || revealPromptInTest;
                         // In Test Mode: highlight wrong word clearly WITHOUT exposing other hidden words
@@ -2520,18 +2590,21 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                         return (
                           <span key={token.globalIndex}>
                             <span
+                              title={wasPrompted ? 'تم تلقين هذه الكلمة بصوت الشيخ' : undefined}
                               className={`mx-0.5 inline-block rounded px-1 transition-colors ${
-                                isMatched && recSettings.highlightCorrectWords
-                                  ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
-                                  : isErrorLocked && recSettings.highlightErrors
-                                    ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
-                                    : isPrompted && recSettings.highlightPromptedWords
-                                      ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
-                                      : isCurrent && recSettings.showCurrentWordIndicator
-                                        ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
-                                        : isMatched
-                                          ? 'text-[#1E2421] dark:text-[#EDF1EE]'
-                                          : 'text-[#6B746F] dark:text-[#7F8C85]'
+                                isMatched && wasPrompted && recSettings.highlightPromptedWords
+                                  ? 'bg-[#FAF4E8] text-[#7D5E24] border-b-2 border-[#9C7A3C]/60 dark:bg-[#282217] dark:text-[#E5C98A] dark:border-[#C5A059]/60'
+                                  : isMatched && recSettings.highlightCorrectWords
+                                    ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#66C2A3]'
+                                    : isErrorLocked && recSettings.highlightErrors
+                                      ? 'bg-red-100 text-red-900 ring-2 ring-red-500 dark:bg-red-950/60 dark:text-red-200'
+                                      : isPrompted && recSettings.highlightPromptedWords
+                                        ? 'bg-[#FAF4E8] text-[#7D5E24] ring-2 ring-[#9C7A3C] dark:bg-[#282217] dark:text-[#E5C98A] dark:ring-[#C5A059]'
+                                        : isCurrent && recSettings.showCurrentWordIndicator
+                                          ? 'bg-[#FAF4E8] text-[#1E2421] ring-2 ring-[#9C7A3C]/70 dark:bg-[#282217] dark:text-[#EDF1EE] dark:ring-[#C5A059]/70'
+                                          : isMatched
+                                            ? 'text-[#1E2421] dark:text-[#EDF1EE]'
+                                            : 'text-[#6B746F] dark:text-[#7F8C85]'
                               }`}
                             >
                               {shouldMask ? '••••' : token.originalText}

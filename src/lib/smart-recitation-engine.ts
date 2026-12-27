@@ -11,7 +11,8 @@ export type SheikhSessionState =
   | 'CORRECTING'
   | 'PROMPTING'
   | 'WAITING_REPEAT'
-  | 'PAUSED';
+  | 'PAUSED'
+  | 'COMPLETED';
 
 export const SHEIKH_STATE_LABELS_AR: Record<SheikhSessionState, string> = {
   IDLE: 'جاهز للبدء',
@@ -20,6 +21,7 @@ export const SHEIKH_STATE_LABELS_AR: Record<SheikhSessionState, string> = {
   PROMPTING: 'الشيخ يلقّنك الكلمة...',
   WAITING_REPEAT: 'أعد الكلمة الصحيحة',
   PAUSED: 'متوقف مؤقتًا',
+  COMPLETED: 'اكتمل التسميع بنجاح',
 };
 
 export type CorrectionScope = 'single_word' | 'with_previous';
@@ -221,15 +223,23 @@ export function areWordsEquivalentForAsr(expectedNorm: string, spokenNorm: strin
   if (expectedNorm === spokenNorm) return true;
 
   // Common Uthmani vs standard Imlaei ASR spellings (dagger alif / silent alif)
-  const stripWeakAlif = (s: string) =>
-    s
-      .replace(/ء/g, '')
-      .replace(/وا$/g, 'و')
-      .replace(/(.)ا(.)/g, '$1$2');
+  const stripWeakAlif = (s: string) => {
+    const clean = s.replace(/ء/g, '').replace(/وا$/g, 'و');
+    if (clean.length <= 2) return clean;
+    // Strip interior alifs only (preserves leading ال / verb prefixes and final endings)
+    // and handles adjacent medial dagger-alifs like السماوات vs السموت reliably.
+    return clean[0] + clean.slice(1, -1).replace(/ا/g, '') + clean[clean.length - 1];
+  };
 
   if (stripWeakAlif(expectedNorm) === stripWeakAlif(spokenNorm)) {
-    // Guard against matching totally short different words like "من" vs "مان"
-    if (Math.abs(expectedNorm.length - spokenNorm.length) <= 1 && Math.min(expectedNorm.length, spokenNorm.length) >= 3) {
+    const lenDiff = Math.abs(expectedNorm.length - spokenNorm.length);
+    const minLen = Math.min(expectedNorm.length, spokenNorm.length);
+    // Allow 1 dropped medial dagger-alif on words length >= 3 (e.g., الرحمن/الرحمان, ملك/مالك)
+    // and up to 2 on longer words length >= 5 with matching first letter (e.g., السموت/السماوات).
+    if (
+      (lenDiff <= 1 && minLen >= 3) ||
+      (lenDiff <= 2 && minLen >= 5 && expectedNorm[0] === spokenNorm[0])
+    ) {
       return true;
     }
   }
@@ -1071,7 +1081,9 @@ export function extractAsrResultDelta(params: {
         wordPos: i,
         tokenId,
         isRetry: false,
-        speculative: false,
+        // Interim hypotheses may accept exact verified matches immediately,
+        // but must NEVER record premature false errors before isFinal settles.
+        speculative: !params.isFinal,
       });
     }
   } else {
@@ -1142,9 +1154,9 @@ export function extractAsrResultDelta(params: {
             wordPos: i,
             tokenId,
             isRetry: false,
-            // If an earlier accepted word was rewritten during interim, allow matching cleanly
-            // without recording a false error until final arrives.
-            speculative: !params.isFinal && (prefixRevised || unacceptedPriorDiverged),
+            // Any non-final interim hypothesis can highlight a verified exact match immediately,
+            // while NEVER recording a premature error or aborting the mic mid-word.
+            speculative: !params.isFinal,
           });
         } else if (prevSlot.accepted) {
           nextSlots[i] = prevSlot;
@@ -1178,44 +1190,40 @@ export function extractAsrResultDelta(params: {
               wordPos: i,
               tokenId: prevSlot.tokenId,
               isRetry: true,
-              speculative: !params.isFinal && (prefixRevised || unacceptedPriorDiverged),
+              speculative: !params.isFinal,
             });
           } else {
             nextSlots[i] = prevSlot;
           }
         } else if (prevSlot.normalized !== currNorm) {
-          // Spelling revised at an unaccepted slot
-          if (params.isFinal) {
-            const tokenId = params.tracker.nextTokenId++;
-            nextSlots[i] = {
-              word: currWords[i],
-              normalized: currNorm,
-              accepted: false,
-              errorRecorded: false,
-              pending: false,
-              lastDisposition: 'accepted',
-              lastConfidence: effectiveConfidence,
-              lastQuality: audioQuality,
-              evaluatedAtCursor: -1,
-              generation: existing.generation,
-              tokenId,
-            };
-            itemsToProcess.push({
-              word: currWords[i],
-              normalized: currNorm,
-              entryKey,
-              epoch,
-              resultIndex: params.resultIndex,
-              generation: existing.generation,
-              wordPos: i,
-              tokenId,
-              isRetry: false,
-              speculative: false,
-            });
-          } else {
-            // Keep prior slot until final settles
-            nextSlots[i] = prevSlot;
-          }
+          // Spelling revised at an unaccepted slot (e.g., partial 'الرحم' refined to 'الرحمن'):
+          // evaluate immediately; speculative=true on interim prevents premature false errors.
+          const tokenId = params.tracker.nextTokenId++;
+          nextSlots[i] = {
+            word: currWords[i],
+            normalized: currNorm,
+            accepted: false,
+            errorRecorded: false,
+            pending: false,
+            lastDisposition: 'accepted',
+            lastConfidence: effectiveConfidence,
+            lastQuality: audioQuality,
+            evaluatedAtCursor: -1,
+            generation: existing.generation,
+            tokenId,
+          };
+          itemsToProcess.push({
+            word: currWords[i],
+            normalized: currNorm,
+            entryKey,
+            epoch,
+            resultIndex: params.resultIndex,
+            generation: existing.generation,
+            wordPos: i,
+            tokenId,
+            isRetry: false,
+            speculative: !params.isFinal,
+          });
         } else {
           // Identical already-dispatched unaccepted slot (e.g., error already recorded on same word)
           nextSlots[i] = prevSlot;
@@ -1297,7 +1305,7 @@ export function extractAsrResultDelta(params: {
             wordPos: i,
             tokenId,
             isRetry: false,
-            speculative: false,
+            speculative: !params.isFinal,
           });
         }
       } else if (params.isFinal) {
