@@ -584,7 +584,7 @@ export function resolveSilencePromptTarget(
 } {
   const cur = ayahWords[currentWordIndexInAyah];
   if (!cur) {
-    return { mode: 'visual_hint', wordStartIndex: 0, wordEndIndex: 0, globalIndices: [] };
+    return { mode: 'visual_hint', wordStartIndex: -1, wordEndIndex: -1, globalIndices: [] };
   }
   if (behavior === 'visual_hint') {
     return {
@@ -621,6 +621,92 @@ export function resolveSilencePromptTarget(
     wordEndIndex: endIdx,
     globalIndices,
   };
+}
+
+export interface ExpectedPromptTarget {
+  mode: 'visual_hint' | 'word_segment' | 'full_ayah';
+  surahNumber: number;
+  ayahNumber: number;
+  cursorIndex: number;
+  expectedGlobalIndex: number;
+  expectedWordText: string;
+  wordStartIndex: number;
+  wordEndIndex: number;
+  globalIndices: number[];
+  ayahWordCount: number;
+}
+
+/**
+ * Single source of truth for silence-prompt target resolution.
+ * Always derives the exact expected word/range from the live EngineState cursor.
+ * Returns null if the session/range is completed or cursor is out of bounds,
+ * guaranteeing it NEVER falls back to word 0 (first word of the ayah).
+ */
+export function resolveExpectedPromptTarget(params: {
+  tokens: QuranWordToken[];
+  state: EngineState;
+  behavior: SilenceBehavior;
+}): ExpectedPromptTarget | null {
+  const { tokens, state, behavior } = params;
+  if (!tokens.length || state.status === 'completed') return null;
+  if (state.cursorIndex < 0 || state.cursorIndex >= tokens.length) return null;
+
+  const expected = tokens[state.cursorIndex];
+  if (!expected) return null;
+
+  const ayahWords = tokens.filter(
+    (t) => t.surahNumber === expected.surahNumber && t.ayahNumber === expected.ayahNumber,
+  );
+  if (!ayahWords.length) return null;
+
+  const indexInAyah = ayahWords.findIndex((t) => t.globalIndex === expected.globalIndex);
+  if (indexInAyah < 0) return null;
+
+  const resolved = resolveSilencePromptTarget(ayahWords, indexInAyah, behavior);
+  if (resolved.wordStartIndex < 0 || resolved.wordEndIndex < resolved.wordStartIndex) {
+    return null;
+  }
+
+  return {
+    mode: resolved.mode,
+    surahNumber: expected.surahNumber,
+    ayahNumber: expected.ayahNumber,
+    cursorIndex: state.cursorIndex,
+    expectedGlobalIndex: expected.globalIndex,
+    expectedWordText: expected.originalText,
+    wordStartIndex: resolved.wordStartIndex,
+    wordEndIndex: resolved.wordEndIndex,
+    globalIndices: resolved.globalIndices,
+    ayahWordCount: ayahWords.length,
+  };
+}
+
+/**
+ * Verifies that a deferred prompt callback still belongs to the exact active session,
+ * request generation, ayah, and word cursor before playing or mutating state.
+ */
+export function shouldExecuteDeferredPrompt(params: {
+  activeSessionId: number;
+  requestSessionId: number;
+  activeRequestId: number;
+  requestId: number;
+  phase: 'idle' | 'active' | 'paused' | 'ended';
+  engineStatus: EngineState['status'];
+  currentCursorIndex: number;
+  expectedCursorIndex: number;
+  currentAyahNumber: number | null;
+  expectedAyahNumber: number;
+  currentGlobalIndex: number | null;
+  expectedGlobalIndex: number;
+}): boolean {
+  if (params.activeSessionId !== params.requestSessionId) return false;
+  if (params.activeRequestId !== params.requestId) return false;
+  if (params.phase !== 'active') return false;
+  if (params.engineStatus === 'completed') return false;
+  if (params.currentCursorIndex !== params.expectedCursorIndex) return false;
+  if (params.currentAyahNumber !== params.expectedAyahNumber) return false;
+  if (params.currentGlobalIndex !== params.expectedGlobalIndex) return false;
+  return true;
 }
 
 /**

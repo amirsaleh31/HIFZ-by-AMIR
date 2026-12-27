@@ -422,6 +422,7 @@ export function buildSegmentPlaybackPlan(params: {
     !Number.isFinite(segStart.startMs) ||
     !Number.isFinite(segEnd.endMs) ||
     segStart.startMs < 0 ||
+    (safeStart > 0 && segStart.startMs === 0) ||
     segEnd.endMs <= segStart.startMs
   ) {
     return { mode: 'full_ayah_fallback', audioUrl: fallbackUrl, reason: 'word_mismatch' };
@@ -619,6 +620,52 @@ export function createSliceStopTimerController(params: {
   };
 }
 
+export const SEEK_TOLERANCE_SEC = 0.35;
+const MAX_SEEK_RETRIES = 2;
+
+export type SeekGuardAction =
+  | { action: 'ready' }
+  | { action: 'wait_seek' }
+  | { action: 'retry_seek'; targetSec: number; nextRetryCount: number }
+  | { action: 'fail_seek' };
+
+/**
+ * Pure seek-verification guard preventing a word-segment prompt from ever playing unmuted
+ * from 0:00 (first word of the ayah/surah) when targeting a later word offset.
+ */
+export function evaluateSeekGuard(params: {
+  requiresSeek: boolean;
+  targetSec: number;
+  endSec: number;
+  currentTimeSec: number;
+  seeking: boolean;
+  retryCount: number;
+  maxRetries?: number;
+  toleranceSec?: number;
+}): SeekGuardAction {
+  if (!params.requiresSeek) return { action: 'ready' };
+  if (params.seeking) return { action: 'wait_seek' };
+
+  const tol = params.toleranceSec ?? SEEK_TOLERANCE_SEC;
+  const maxRetries = params.maxRetries ?? MAX_SEEK_RETRIES;
+  if (
+    Number.isFinite(params.currentTimeSec) &&
+    params.currentTimeSec >= Math.max(0, params.targetSec - tol) &&
+    params.currentTimeSec <= params.endSec + tol
+  ) {
+    return { action: 'ready' };
+  }
+
+  if (params.retryCount < maxRetries) {
+    return {
+      action: 'retry_seek',
+      targetSec: params.targetSec,
+      nextRetryCount: params.retryCount + 1,
+    };
+  }
+  return { action: 'fail_seek' };
+}
+
 /**
  * Precision single-channel audio slicer for Sheikh corrections and silence prompts.
  * Uses a single reusable HTMLAudioElement with generation tokens, event cleanup,
@@ -670,6 +717,7 @@ export class AudioSegmentPlayer {
     if (this.audio) {
       try {
         this.audio.pause();
+        this.audio.muted = false;
         this.audio.onended = null;
         this.audio.onerror = null;
         this.audio.volume = 1;
@@ -717,6 +765,7 @@ export class AudioSegmentPlayer {
       this.clearActiveResources();
       try {
         audio.pause();
+        audio.muted = false;
         audio.onended = null;
         audio.onerror = null;
         audio.volume = baseVolume;
@@ -732,6 +781,7 @@ export class AudioSegmentPlayer {
       this.clearActiveResources();
       try {
         audio.pause();
+        audio.muted = false;
         audio.onended = null;
         audio.onerror = null;
         audio.volume = baseVolume;
@@ -745,6 +795,7 @@ export class AudioSegmentPlayer {
     audio.onended = finishOk;
 
     if (plan.mode === 'full_ayah_fallback') {
+      audio.muted = false;
       const sameUrl = this.currentUrl === plan.audioUrl;
       if (!sameUrl) {
         this.currentUrl = plan.audioUrl;
@@ -773,10 +824,19 @@ export class AudioSegmentPlayer {
       Number.isFinite(audio.duration) && audio.duration > 0
         ? Math.min(rawEndSec, audio.duration)
         : rawEndSec;
+    const getClampedStartSec = () =>
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? Math.min(startSec, Math.max(0, audio.duration - 0.1))
+        : startSec;
 
     const requiresSeek = startSec > 0.05;
-    let seekAttempted = false;
     let seekDone = !requiresSeek;
+    let seekRetryCount = 0;
+    let playRequested = false;
+
+    // Keep element muted until seek offset is verified so Chrome/Android NEVER emits word #1 (0:00)
+    // while decoding or waiting for a byte-range seek to settle.
+    audio.muted = requiresSeek;
 
     const controller = createSliceStopTimerController({
       startSec,
@@ -790,8 +850,40 @@ export class AudioSegmentPlayer {
     const monitorSlice = () => {
       if (gen !== this.playGen || settled) return;
       const effectiveEndSec = getEffectiveEndSec();
+      const clampedStart = getClampedStartSec();
       const fadeStartSec = Math.max(startSec, effectiveEndSec - FADE_OUT_MS / 1000);
       const t = audio.currentTime;
+
+      // Defensive guard: if playback ever jumped back near 0:00 for a non-zero target offset,
+      // mute immediately and re-seek or fail — NEVER allow word #1 to play audibly!
+      if (requiresSeek && !audio.seeking && t < Math.max(0, clampedStart - SEEK_TOLERANCE_SEC)) {
+        audio.muted = true;
+        const guard = evaluateSeekGuard({
+          requiresSeek,
+          targetSec: clampedStart,
+          endSec: effectiveEndSec,
+          currentTimeSec: t,
+          seeking: audio.seeking,
+          retryCount: seekRetryCount,
+        });
+        if (guard.action === 'retry_seek') {
+          seekRetryCount = guard.nextRetryCount;
+          seekDone = false;
+          try {
+            audio.pause();
+            audio.currentTime = guard.targetSec;
+          } catch {
+            fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
+            return;
+          }
+          return;
+        }
+        if (guard.action === 'fail_seek') {
+          fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
+          return;
+        }
+      }
+
       if (seekDone && t >= effectiveEndSec) {
         finishOk();
         return;
@@ -805,33 +897,112 @@ export class AudioSegmentPlayer {
       this.rafId = requestAnimationFrame(monitorSlice);
     };
 
-    this.bind(audio, 'seeked', () => {
+    const startVerifiedPlayback = () => {
       if (gen !== this.playGen || settled) return;
-      if (seekAttempted) {
-        seekDone = true;
-        controller.markSeeked();
-        if (!audio.paused && audio.readyState >= 3) {
-          notifyStartOnce();
-          controller.markPlaying(audio.currentTime, audio.duration);
-          if (this.rafId === null) {
-            this.rafId = requestAnimationFrame(monitorSlice);
-          }
-        }
-      }
-    });
+      const clampedStart = getClampedStartSec();
+      const effectiveEndSec = getEffectiveEndSec();
+      const guard = evaluateSeekGuard({
+        requiresSeek,
+        targetSec: clampedStart,
+        endSec: effectiveEndSec,
+        currentTimeSec: audio.currentTime,
+        seeking: audio.seeking,
+        retryCount: seekRetryCount,
+      });
 
-    this.bind(audio, 'playing', () => {
-      if (gen !== this.playGen || settled) return;
-      if (!seekDone && Math.abs(audio.currentTime - startSec) <= 0.2) {
-        seekDone = true;
-        controller.markSeeked();
+      if (guard.action === 'wait_seek') {
+        audio.muted = true;
+        return;
       }
-      if (seekDone) {
+      if (guard.action === 'retry_seek') {
+        audio.muted = true;
+        seekRetryCount = guard.nextRetryCount;
+        seekDone = false;
+        try {
+          audio.pause();
+          audio.currentTime = guard.targetSec;
+        } catch {
+          fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
+        }
+        return;
+      }
+      if (guard.action === 'fail_seek') {
+        fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
+        return;
+      }
+
+      seekDone = true;
+      controller.markSeeked();
+      audio.muted = false;
+      audio.volume = baseVolume;
+
+      if (audio.paused && !playRequested) {
+        playRequested = true;
+        audio
+          .play()
+          .then(() => {
+            if (gen !== this.playGen || settled) {
+              audio.pause();
+              return;
+            }
+            if (audio.readyState >= 3 && !audio.paused) {
+              notifyStartOnce();
+              controller.markPlaying(audio.currentTime, audio.duration);
+              if (this.rafId === null) {
+                this.rafId = requestAnimationFrame(monitorSlice);
+              }
+            }
+          })
+          .catch(() => fail());
+      } else if (!audio.paused && audio.readyState >= 3) {
         notifyStartOnce();
         controller.markPlaying(audio.currentTime, audio.duration);
         if (this.rafId === null) {
           this.rafId = requestAnimationFrame(monitorSlice);
         }
+      }
+    };
+
+    this.bind(audio, 'seeked', () => {
+      if (gen !== this.playGen || settled) return;
+      playRequested = false;
+      startVerifiedPlayback();
+    });
+
+    this.bind(audio, 'playing', () => {
+      if (gen !== this.playGen || settled) return;
+      const clampedStart = getClampedStartSec();
+      const effectiveEndSec = getEffectiveEndSec();
+      const guard = evaluateSeekGuard({
+        requiresSeek,
+        targetSec: clampedStart,
+        endSec: effectiveEndSec,
+        currentTimeSec: audio.currentTime,
+        seeking: audio.seeking,
+        retryCount: seekRetryCount,
+      });
+      if (guard.action === 'ready') {
+        seekDone = true;
+        controller.markSeeked();
+        audio.muted = false;
+        audio.volume = baseVolume;
+        notifyStartOnce();
+        controller.markPlaying(audio.currentTime, audio.duration);
+        if (this.rafId === null) {
+          this.rafId = requestAnimationFrame(monitorSlice);
+        }
+      } else if (guard.action === 'retry_seek') {
+        audio.muted = true;
+        seekRetryCount = guard.nextRetryCount;
+        seekDone = false;
+        try {
+          audio.pause();
+          audio.currentTime = guard.targetSec;
+        } catch {
+          fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
+        }
+      } else if (guard.action === 'fail_seek') {
+        fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
       }
     });
 
@@ -845,24 +1016,23 @@ export class AudioSegmentPlayer {
       controller.markWaitingOrStalled();
     });
 
-    const startPlaybackAtOffset = () => {
+    const initiateSeekOrPlay = () => {
       if (gen !== this.playGen || settled) return;
-      const clampedStart =
-        Number.isFinite(audio.duration) && audio.duration > 0
-          ? Math.min(startSec, Math.max(0, audio.duration - 0.1))
-          : startSec;
+      const clampedStart = getClampedStartSec();
 
       if (requiresSeek) {
-        seekAttempted = true;
+        if (Math.abs(audio.currentTime - clampedStart) <= 0.08 && !audio.seeking) {
+          startVerifiedPlayback();
+          return;
+        }
         try {
-          if (Math.abs(audio.currentTime - clampedStart) <= 0.04) {
-            seekDone = true;
-            controller.markSeeked();
-          } else {
-            audio.currentTime = clampedStart;
+          audio.currentTime = clampedStart;
+          // Wait strictly for `seeked` event before invoking audio.play() so word #1 is never emitted.
+          if (!audio.seeking && Math.abs(audio.currentTime - clampedStart) <= 0.08) {
+            startVerifiedPlayback();
           }
         } catch {
-          // If seek isn't ready yet, leave seekDone=false and let waiting/seeked recover
+          fail('تعذر الانتقال الدقيق إلى موضع الكلمة في ملف الصوت.');
         }
       } else {
         try {
@@ -870,37 +1040,20 @@ export class AudioSegmentPlayer {
         } catch {
           // ignore
         }
+        startVerifiedPlayback();
       }
-
-      audio
-        .play()
-        .then(() => {
-          if (gen !== this.playGen || settled) {
-            audio.pause();
-            return;
-          }
-          // Do NOT start stopTimer here unless seek already settled and playback buffer is actually ready.
-          if (seekDone && audio.readyState >= 3 && !audio.paused) {
-            notifyStartOnce();
-            controller.markPlaying(audio.currentTime, audio.duration);
-            if (this.rafId === null) {
-              this.rafId = requestAnimationFrame(monitorSlice);
-            }
-          }
-        })
-        .catch(() => fail());
     };
 
     const sameUrl = this.currentUrl === plan.audioUrl;
     if (!sameUrl) {
       this.currentUrl = plan.audioUrl;
       audio.src = plan.audioUrl;
-      this.bind(audio, 'loadedmetadata', startPlaybackAtOffset, true);
+      this.bind(audio, 'loadedmetadata', initiateSeekOrPlay, true);
       audio.load();
     } else if (audio.readyState >= 1) {
-      startPlaybackAtOffset();
+      initiateSeekOrPlay();
     } else {
-      this.bind(audio, 'loadedmetadata', startPlaybackAtOffset, true);
+      this.bind(audio, 'loadedmetadata', initiateSeekOrPlay, true);
       // Only trigger audio.load() when browser hasn't started fetching yet (NETWORK_EMPTY / NETWORK_NO_SOURCE)
       if (audio.networkState === 0 || audio.networkState === 3) {
         audio.load();

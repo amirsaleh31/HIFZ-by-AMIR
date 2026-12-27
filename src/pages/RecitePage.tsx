@@ -82,7 +82,8 @@ import {
   registerSilencePrompt,
   resolveCorrectionTriggerConfig,
   resolveErrorCorrectionAction,
-  resolveSilencePromptTarget,
+  resolveExpectedPromptTarget,
+  shouldExecuteDeferredPrompt,
   tokenizeVerifiedAyahs,
   type AsrDeltaWord,
   type AsrResultTracker,
@@ -357,6 +358,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   const cooldownTimerRef = useRef<number | null>(null);
   const promptHighlightTimerRef = useRef<number | null>(null);
   const speechLangRef = useRef<string>(recSettings.speechLang);
+  const sessionIdRef = useRef<number>(0);
   const sheikhPlayRequestIdRef = useRef<number>(0);
   const echoCooldownUntilRef = useRef<number>(0);
   const isSheikhAudioActiveRef = useRef<boolean>(false);
@@ -612,6 +614,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   );
 
   const teardownStreams = useCallback(() => {
+    sessionIdRef.current += 1;
     sheikhPlayRequestIdRef.current += 1;
     clearTimers();
     shouldRestartAsrRef.current = false;
@@ -789,20 +792,38 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       forceFullAyah?: boolean;
       afterState: 'LISTENING' | 'WAITING_REPEAT';
       promptNoteAr?: string;
+      expectedCursorIndex?: number;
+      expectedGlobalIndex?: number;
     }) => {
       // Prevent overlapping automatic Sheikh audio calls
       if (params.purpose !== 'manual' && isSheikhAudioActiveRef.current) {
         return;
       }
 
+      const reciter = getReciterByFolder(reciterFolderRef.current) ?? VERIFIED_RECITERS[3];
+
+      // For silence prompts targeting a specific word (not full_ayah), NEVER interrupt the mic or
+      // silently play the ayah from word #1 when the selected reciter lacks word-level timestamps.
+      if (
+        params.purpose === 'prompt' &&
+        !params.forceFullAyah &&
+        !reciterSupportsWordSegments(reciter.id)
+      ) {
+        setFallbackBadgeReason('هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة بصريًا');
+        setBriefPromptNote('هذا القارئ لا يدعم التلقين بكلمة محددة؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.');
+        return;
+      }
+
+      const requestSessionId = sessionIdRef.current;
       const requestId = ++sheikhPlayRequestIdRef.current;
 
       // Stop any other active audio player (global reciter bar or MemorizePage) to prevent overlap
       claimActiveAudio('recite');
       if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
-      const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === params.ayahNumber);
-      const reciter = getReciterByFolder(reciterFolderRef.current) ?? VERIFIED_RECITERS[3];
+      const ayahWords = tokensRef.current.filter(
+        (t) => t.surahNumber === surahNumberRef.current && t.ayahNumber === params.ayahNumber,
+      );
       const nextSheikhState: SheikhSessionState =
         params.purpose === 'correction' ? 'CORRECTING' : 'PROMPTING';
 
@@ -824,6 +845,13 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         if (requestId !== sheikhPlayRequestIdRef.current) return;
         lastSheikhEndedAtRef.current = Date.now();
         setPlayingHelpAudio(false);
+        if (requestSessionId !== sessionIdRef.current) {
+          isSheikhAudioActiveRef.current = false;
+          if (phaseRef.current === 'idle') setSheikhStateSync('IDLE');
+          else if (phaseRef.current === 'paused') setSheikhStateSync('PAUSED');
+          else if (engineRef.current.status === 'completed') setSheikhStateSync('COMPLETED');
+          return;
+        }
         if (phaseRef.current === 'active') {
           if (autoResumeAsrAfterSheikhRef.current) {
             resumeAsrAfterSheikhAudio(params.afterState);
@@ -868,6 +896,34 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         return;
       }
 
+      // For automatic silence prompts, re-validate exact session, ayah, and word cursor
+      // before playing a single millisecond of audio.
+      if (
+        params.purpose === 'prompt' &&
+        typeof params.expectedCursorIndex === 'number' &&
+        typeof params.expectedGlobalIndex === 'number'
+      ) {
+        const liveTok = tokensRef.current[engineRef.current.cursorIndex] ?? null;
+        const stillValid = shouldExecuteDeferredPrompt({
+          activeSessionId: sessionIdRef.current,
+          requestSessionId,
+          activeRequestId: sheikhPlayRequestIdRef.current,
+          requestId,
+          phase: phaseRef.current,
+          engineStatus: engineRef.current.status,
+          currentCursorIndex: engineRef.current.cursorIndex,
+          expectedCursorIndex: params.expectedCursorIndex,
+          currentAyahNumber: liveTok?.ayahNumber ?? null,
+          expectedAyahNumber: params.ayahNumber,
+          currentGlobalIndex: liveTok?.globalIndex ?? null,
+          expectedGlobalIndex: params.expectedGlobalIndex,
+        });
+        if (!stillValid) {
+          finishAndResume();
+          return;
+        }
+      }
+
       // Guard if user paused/ended/reset while resolving segment metadata
       if (phaseRef.current === 'idle' || phaseRef.current === 'paused' || phaseRef.current === 'ended') {
         if (params.purpose !== 'manual') {
@@ -877,7 +933,21 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       }
 
       if (plan.mode === 'full_ayah_fallback' && !params.forceFullAyah) {
-        setFallbackBadgeReason('يتوفر تصحيح على مستوى الآية فقط لهذا القارئ');
+        const reasonLabelAr =
+          plan.reason === 'unsupported_reciter'
+            ? 'هذا القارئ لا يدعم التلقين بكلمة محددة'
+            : plan.reason === 'word_mismatch'
+              ? 'تعذر مطابقة موضع الكلمة صوتيًا في هذه الآية'
+              : 'تعذر تحميل توقيت الكلمات حاليًا';
+        setFallbackBadgeReason(reasonLabelAr);
+
+        // CRITICAL: Never silently play a full ayah from word #1 during a silence prompt
+        // when the student paused at a specific word position.
+        if (params.purpose === 'prompt') {
+          setBriefPromptNote(`${reasonLabelAr}؛ تم تمييز الكلمة المطلوبة بصريًا حتى لا تُعاد الآية من أولها.`);
+          finishAndResume();
+          return;
+        }
       } else if (plan.mode === 'word_segment') {
         setFallbackBadgeReason(null);
       }
@@ -901,7 +971,11 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   // Silence / Hesitation timer — completely independent from error-count escalation!
   useEffect(() => {
     if (phase !== 'active') return;
+    const timerSessionId = sessionIdRef.current;
     const id = window.setInterval(() => {
+      if (timerSessionId !== sessionIdRef.current || phaseRef.current !== 'active') {
+        return;
+      }
       // Strict echo & state guard: pause silence timer whenever Sheikh audio is active or cooling down
       if (
         isSheikhAudioActiveRef.current ||
@@ -917,8 +991,19 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         setSheikhStateSync('COMPLETED');
         return;
       }
-      const curToken = tokensRef.current[current.cursorIndex];
-      if (!curToken) return;
+
+      const target = resolveExpectedPromptTarget({
+        tokens: tokensRef.current,
+        state: current,
+        behavior: silenceBehaviorRef.current,
+      });
+      if (!target) {
+        if (current.cursorIndex >= tokensRef.current.length && tokensRef.current.length > 0) {
+          setPhase('ended');
+          setSheikhStateSync('COMPLETED');
+        }
+        return;
+      }
 
       const elapsedSec = (Date.now() - current.lastSpeechAtMs) / 1000;
       if (elapsedSec < silenceWaitRef.current) return;
@@ -926,7 +1011,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       const decision = nextSilencePromptDecision({
         lastWordGlobalIndex: autoPromptStateRef.current.globalIndex,
         lastCount: autoPromptStateRef.current.count,
-        currentWordGlobalIndex: curToken.globalIndex,
+        currentWordGlobalIndex: target.expectedGlobalIndex,
         maxAutoPrompts: maxPromptsRef.current,
       });
       autoPromptStateRef.current = {
@@ -945,13 +1030,6 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
       setSilencePromptExhausted(false);
 
-      const ayahWords = tokensRef.current.filter((t) => t.ayahNumber === curToken.ayahNumber);
-      const target = resolveSilencePromptTarget(
-        ayahWords,
-        curToken.wordIndexInAyah,
-        silenceBehaviorRef.current,
-      );
-
       updateEngine((prev) =>
         registerSilencePrompt(
           prev,
@@ -963,12 +1041,17 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         ),
       );
 
-      // Clear brief prompt highlight after 4.5s
+      // Clear brief prompt highlight after 4.5s (guarded by sessionId + expected word)
       if (promptHighlightTimerRef.current !== null) {
         window.clearTimeout(promptHighlightTimerRef.current);
       }
+      const highlightSessionId = sessionIdRef.current;
+      const highlightGlobalIndex = target.expectedGlobalIndex;
       promptHighlightTimerRef.current = window.setTimeout(() => {
         promptHighlightTimerRef.current = null;
+        if (highlightSessionId !== sessionIdRef.current) return;
+        const curTok = tokensRef.current[engineRef.current.cursorIndex];
+        if (!curTok || curTok.globalIndex !== highlightGlobalIndex) return;
         updateEngine((prev) => ({ ...prev, promptedGlobalIndices: [] }));
       }, 4500);
 
@@ -979,11 +1062,13 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
 
       void playSheikhSegment({
         purpose: 'prompt',
-        ayahNumber: curToken.ayahNumber,
+        ayahNumber: target.ayahNumber,
         wordStartIndex: target.wordStartIndex,
         wordEndIndex: target.wordEndIndex,
         forceFullAyah: target.mode === 'full_ayah',
         afterState: 'LISTENING',
+        expectedCursorIndex: target.cursorIndex,
+        expectedGlobalIndex: target.expectedGlobalIndex,
         promptNoteAr:
           target.mode === 'full_ayah'
             ? 'الشيخ يعيد الآية لتنشيط التذكر — واصل بعدها.'
@@ -1288,6 +1373,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     claimActiveAudio('recite');
     if (globalAudioPlaying) stopPlaybackKeepingReciter();
 
+    sessionIdRef.current += 1;
     startedAtRef.current = Date.now();
     setLastSessionDurationSec(0);
     autoPromptStateRef.current = { globalIndex: -1, count: 0 };
@@ -1459,6 +1545,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     if (!activeToken) return;
     const firstIdx = tokens.findIndex((t) => t.ayahNumber === activeToken.ayahNumber);
     if (firstIdx < 0) return;
+    sessionIdRef.current += 1;
+    clearTimers();
+    stopHelpAudio(phaseRef.current === 'active' ? 'LISTENING' : undefined);
     autoPromptStateRef.current = { globalIndex: -1, count: 0 };
     asrTrackerRef.current.clear();
     setSilencePromptExhausted(false);
@@ -2102,6 +2191,15 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                       value={reciterFolder}
                       onChange={(e) => {
                         const nextFolder = e.target.value;
+                        if (isSheikhAudioActiveRef.current) {
+                          stopHelpAudio(
+                            phaseRef.current === 'active'
+                              ? engineRef.current.status === 'locked_error'
+                                ? 'WAITING_REPEAT'
+                                : 'LISTENING'
+                              : undefined,
+                          );
+                        }
                         setReciterFolder(nextFolder);
                         saveRecitationSettings(userId, { defaultReciterFolder: nextFolder });
                       }}
@@ -2465,22 +2563,23 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
                     <button
                       type="button"
                       onClick={() => {
-                        const ayahWords = tokensRef.current.filter(
-                          (t) => t.ayahNumber === activeToken.ayahNumber,
-                        );
-                        const target = resolveSilencePromptTarget(
-                          ayahWords,
-                          activeToken.wordIndexInAyah,
-                          silenceBehaviorRef.current === 'visual_hint'
-                            ? 'one_word'
-                            : silenceBehaviorRef.current,
-                        );
+                        const target = resolveExpectedPromptTarget({
+                          tokens: tokensRef.current,
+                          state: engineRef.current,
+                          behavior:
+                            silenceBehaviorRef.current === 'visual_hint'
+                              ? 'one_word'
+                              : silenceBehaviorRef.current,
+                        });
+                        if (!target) return;
                         void playSheikhSegment({
                           purpose: 'prompt',
-                          ayahNumber: activeToken.ayahNumber,
+                          ayahNumber: target.ayahNumber,
                           wordStartIndex: target.wordStartIndex,
                           wordEndIndex: target.wordEndIndex,
                           forceFullAyah: target.mode === 'full_ayah',
+                          expectedCursorIndex: target.cursorIndex,
+                          expectedGlobalIndex: target.expectedGlobalIndex,
                           afterState:
                             engineRef.current.status === 'locked_error'
                               ? 'WAITING_REPEAT'
