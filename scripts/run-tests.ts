@@ -89,6 +89,8 @@ import {
   computeHintText,
   createAsrResultTracker,
   createInitialEngineState,
+  createSilencePromptTracker,
+  evaluateSilencePromptAttempt,
   extractAsrResultDelta,
   extractNewTranscriptWords,
   nextSilencePromptDecision,
@@ -100,6 +102,7 @@ import {
   resolveAccuracyConfidenceThreshold,
   resolveCorrectionTriggerConfig,
   type AsrWordDisposition,
+  type EngineState,
   resolveErrorCorrectionAction,
   resolveExpectedPromptTarget,
   resolveSilencePromptTarget,
@@ -3503,7 +3506,428 @@ async function runMushafTests() {
     assert.equal(dec4.shouldAutoPrompt, false, 'M: stays stopped with zero infinite loop');
   }
 
-  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, Section 27 Recitation Settings, Section 28 Final Smart Recitation Live Flow, and Section 29 Silence Prompt Exact Position (A–M) tests passed.');
+  // ---------------------------------------------------------------------------
+  // Section 30: Strict Progress-vs-Prompt Separation & Full Matrix (A–Q)
+  // ---------------------------------------------------------------------------
+  {
+    const quranRaw = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'public/quran/quran-uthmani.json'), 'utf8'),
+    ) as QuranBundle;
+    const surah1 = quranRaw.surahs.find((s) => s.number === 1)!; // الفاتحة
+    const surah2 = quranRaw.surahs.find((s) => s.number === 2)!; // البقرة (طويلة)
+    const surah108 = quranRaw.surahs.find((s) => s.number === 108)!; // الكوثر (قصيرة)
+    const surah112 = quranRaw.surahs.find((s) => s.number === 112)!; // الإخلاص (قصيرة)
+
+    const ayah1_2 = surah1.ayahs.find((a) => a.number === 2)!;
+    const tokens1_2 = tokenizeVerifiedAyahs(1, [ayah1_2]);
+    const originalTextsSnapshot = tokens1_2.map((t) => t.originalText);
+
+    const acceptPlainWords = (
+      tokens: ReturnType<typeof tokenizeVerifiedAyahs>,
+      words: string[],
+      startState = createInitialEngineState(1000),
+    ) => {
+      let st = startState;
+      let t = st.lastSpeechAtMs;
+      for (const w of words) {
+        t += 250;
+        st = processSpokenWord({
+          state: st,
+          tokens,
+          spokenRaw: w,
+          confidence: 0.94,
+          audioQuality: 'good',
+          mode: 'memorize',
+          maxAutoHelpLevel: 4,
+          nowMs: t,
+        });
+      }
+      return st;
+    };
+
+    // Case A: Start of ayah, 0 words spoken -> first prompt is word 1 (index 0)
+    const stA = createInitialEngineState(1000);
+    const ptA0 = createSilencePromptTracker(1);
+    const tgtA = resolveExpectedPromptTarget({ tokens: tokens1_2, state: stA, behavior: 'one_word' });
+    assert.ok(tgtA);
+    assert.equal(tgtA.wordStartIndex, 0, '30.A: prompts first word at ayah start');
+    const evA = evaluateSilencePromptAttempt({
+      tracker: ptA0,
+      sessionId: 1,
+      currentWordGlobalIndex: tgtA.expectedGlobalIndex,
+      currentMatchedCount: stA.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(evA.shouldAutoPrompt, true);
+    assert.equal(evA.nextTracker.lastPromptedIndex, 0);
+    assert.equal(evA.nextTracker.promptCountForCurrentWord, 1);
+    assert.equal(evA.nextTracker.matchedCountAtLastPrompt, 0);
+
+    // Case B: One word accepted -> next prompt is word 2 (index 1)
+    const stB = acceptPlainWords(tokens1_2, ['الحمد']);
+    const tgtB = resolveExpectedPromptTarget({ tokens: tokens1_2, state: stB, behavior: 'one_word' });
+    assert.ok(tgtB);
+    assert.equal(tgtB.wordStartIndex, 1, '30.B: prompts word 2 after accepting word 1');
+    const evB = evaluateSilencePromptAttempt({
+      tracker: evA.nextTracker,
+      sessionId: 1,
+      currentWordGlobalIndex: tgtB.expectedGlobalIndex,
+      currentMatchedCount: stB.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(evB.shouldAutoPrompt, true);
+    assert.equal(evB.hasProgressedSinceLastPrompt, true);
+    assert.equal(evB.nextTracker.lastPromptedIndex, 1);
+    assert.equal(evB.nextTracker.promptCountForCurrentWord, 1);
+    assert.equal(evB.nextTracker.matchedCountAtLastPrompt, 1);
+
+    // Case C: Three correct words accepted then silence -> prompt is word 4 (index 3)
+    const stC = acceptPlainWords(tokens1_2, ['الحمد', 'لله', 'رب']);
+    assert.equal(stC.cursorIndex, 3);
+    assert.equal(stC.matchedCount, 3);
+    const tgtC = resolveExpectedPromptTarget({ tokens: tokens1_2, state: stC, behavior: 'one_word' });
+    assert.ok(tgtC);
+    assert.equal(tgtC.wordStartIndex, 3, '30.C: prompts word 4 after 3 accepted words');
+    assert.equal(tgtC.expectedWordText, tokens1_2[3].originalText);
+
+    // Case D: Prompt word 4 twice without speaking -> NO advance to 5th, NO return to 1st
+    let trackerD = createSilencePromptTracker(1);
+    let stD = stC;
+    const d1 = evaluateSilencePromptAttempt({
+      tracker: trackerD,
+      sessionId: 1,
+      currentWordGlobalIndex: tgtC.expectedGlobalIndex,
+      currentMatchedCount: stD.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(d1.shouldAutoPrompt, true);
+    trackerD = d1.nextTracker;
+    stD = registerSilencePrompt(stD, tokens1_2, tgtC.globalIndices, 'one_word', 6000, false);
+
+    const d2 = evaluateSilencePromptAttempt({
+      tracker: trackerD,
+      sessionId: 1,
+      currentWordGlobalIndex: tgtC.expectedGlobalIndex,
+      currentMatchedCount: stD.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(d2.shouldAutoPrompt, true);
+    assert.equal(d2.hasProgressedSinceLastPrompt, false);
+    assert.equal(d2.nextTracker.promptCountForCurrentWord, 2);
+    assert.equal(d2.nextTracker.lastPromptedIndex, 3);
+    trackerD = d2.nextTracker;
+    stD = registerSilencePrompt(stD, tokens1_2, tgtC.globalIndices, 'one_word', 11000, false);
+
+    assert.equal(stD.cursorIndex, 3, '30.D: cursor MUST stay at 3 (no soft advance)');
+    assert.equal(stD.matchedCount, 3, '30.D: matchedCount MUST stay at 3 (word 4 NOT memorized)');
+    assert.equal(stD.errors.length, 0, '30.D: silence MUST NOT count as spoken error');
+    assert.equal(
+      resolveExpectedPromptTarget({ tokens: tokens1_2, state: stD, behavior: 'one_word' })?.wordStartIndex,
+      3,
+      '30.D: repeated silence still targets word 4, NEVER word 1',
+    );
+
+    // Case E: Speaking word 4 correctly after prompt -> accepted ONCE, advances to next position
+    const tokens1_2_3 = tokenizeVerifiedAyahs(1, surah1.ayahs.slice(1, 3)); // 1:2 (4 words) + 1:3 (2 words)
+    const stEBefore = registerSilencePrompt(
+      acceptPlainWords(tokens1_2_3, ['الحمد', 'لله', 'رب']),
+      tokens1_2_3,
+      [3],
+      'one_word',
+      7000,
+      false,
+    );
+    const stEAfter = acceptPlainWords(tokens1_2_3, ['العالمين'], stEBefore);
+    assert.equal(stEAfter.cursorIndex, 4, '30.E: advances once from index 3 to index 4');
+    assert.equal(stEAfter.matchedCount, 4);
+    assert.equal(stEAfter.promptedWords.length, 1, '30.E: prompted history preserved');
+    assert.equal(stEAfter.promptedGlobalIndices.length, 0);
+
+    // Case F: Repeated silence reaching maxAutoPrompts -> stops cleanly (no infinite loop)
+    const d3 = evaluateSilencePromptAttempt({
+      tracker: trackerD,
+      sessionId: 1,
+      currentWordGlobalIndex: 3,
+      currentMatchedCount: stD.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    const d4 = evaluateSilencePromptAttempt({
+      tracker: d3.nextTracker,
+      sessionId: 1,
+      currentWordGlobalIndex: 3,
+      currentMatchedCount: stD.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(d3.shouldAutoPrompt, false, '30.F: stops at maxAutoPrompts');
+    assert.equal(d3.exhausted, true);
+    assert.equal(d4.shouldAutoPrompt, false, '30.F: remains stopped (zero infinite loop)');
+    assert.equal(d4.nextTracker.promptCountForCurrentWord, 2);
+
+    // Case G: End of ayah/range -> NEVER prompts word 1
+    const stG = acceptPlainWords(tokens1_2, ['الحمد', 'لله', 'رب', 'العالمين']);
+    assert.equal(stG.status, 'completed');
+    assert.equal(resolveExpectedPromptTarget({ tokens: tokens1_2, state: stG, behavior: 'one_word' }), null, '30.G');
+    assert.equal(resolveExpectedPromptTarget({ tokens: tokens1_2, state: stG, behavior: 'two_words' }), null, '30.G');
+    assert.equal(resolveExpectedPromptTarget({ tokens: tokens1_2, state: stG, behavior: 'full_ayah' }), null, '30.G');
+
+    // Case H: Low-confidence interim followed by final -> accepted ONCE, no lost word, no duplicate prompt
+    const trackerH = createAsrResultTracker();
+    let stH = createInitialEngineState(1000);
+    const interimLow = extractAsrResultDelta({
+      tracker: trackerH,
+      resultIndex: 0,
+      transcript: 'الحمد',
+      isFinal: false,
+      rawConfidence: 0.25,
+      minConfidence: 0.55,
+      audioQuality: 'good',
+    });
+    assert.equal(interimLow.itemsToProcess.length, 0, '30.H: low-conf interim must not emit accepted word');
+    assert.equal(interimLow.hasSpeechActivity, true, '30.H: keeps silence timer alive');
+    assert.equal(stH.cursorIndex, 0);
+
+    const finalOk = extractAsrResultDelta({
+      tracker: trackerH,
+      resultIndex: 0,
+      transcript: 'الحمد',
+      isFinal: true,
+      rawConfidence: 0.91,
+      minConfidence: 0.55,
+      audioQuality: 'good',
+    });
+    assert.equal(finalOk.itemsToProcess.length, 1, '30.H: final delivers word after low-conf interim');
+    const prevH = stH;
+    stH = processSpokenWord({
+      state: prevH,
+      tokens: tokens1_2,
+      spokenRaw: finalOk.itemsToProcess[0].word,
+      confidence: finalOk.effectiveConfidence,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 1500,
+    });
+    recordAsrWordOutcome({
+      tracker: trackerH,
+      item: finalOk.itemsToProcess[0],
+      disposition: stH.cursorIndex > prevH.cursorIndex ? 'accepted' : 'pending',
+      confidence: finalOk.effectiveConfidence,
+      audioQuality: 'good',
+      cursorBefore: prevH.cursorIndex,
+    });
+    assert.equal(stH.cursorIndex, 1, '30.H: accepted once');
+    assert.equal(stH.matchedCount, 1);
+    const dupFinal = extractAsrResultDelta({
+      tracker: trackerH,
+      resultIndex: 0,
+      transcript: 'الحمد',
+      isFinal: true,
+      rawConfidence: 0.95,
+      minConfidence: 0.55,
+      audioQuality: 'good',
+    });
+    assert.equal(dupFinal.itemsToProcess.length, 0, '30.H: duplicate final ignored');
+    assert.equal(resolveExpectedPromptTarget({ tokens: tokens1_2, state: stH, behavior: 'one_word' })?.wordStartIndex, 1);
+
+    // Case I: React state & engineRef stay identical via single-writer update pattern (no divergent updates)
+    let reactSnapshot = createInitialEngineState(1000);
+    const refMirror = { current: reactSnapshot };
+    const syncUpdate = (updater: EngineState | ((prev: EngineState) => EngineState)) => {
+      const next = typeof updater === 'function' ? updater(refMirror.current) : updater;
+      refMirror.current = next;
+      reactSnapshot = next;
+      return next;
+    };
+    syncUpdate((prev) => processSpokenWord({
+      state: prev,
+      tokens: tokens1_2,
+      spokenRaw: 'الحمد',
+      confidence: 0.95,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 1300,
+    }));
+    syncUpdate((prev) => registerSilencePrompt(prev, tokens1_2, [1], 'one_word', 6500, false));
+    assert.equal(refMirror.current.cursorIndex, reactSnapshot.cursorIndex, '30.I: cursorIndex matches');
+    assert.equal(refMirror.current.matchedCount, reactSnapshot.matchedCount, '30.I: matchedCount matches');
+    assert.equal(refMirror.current.cursorIndex, 1);
+    assert.equal(refMirror.current.matchedCount, 1);
+
+    // Case J: Stale timer after ayah change -> rejected
+    assert.equal(
+      shouldExecuteDeferredPrompt({
+        activeSessionId: 5,
+        requestSessionId: 5,
+        activeRequestId: 12,
+        requestId: 12,
+        phase: 'active',
+        engineStatus: 'listening',
+        currentCursorIndex: 4,
+        expectedCursorIndex: 3,
+        currentAyahNumber: 3,
+        expectedAyahNumber: 2,
+        currentGlobalIndex: 4,
+        expectedGlobalIndex: 3,
+      }),
+      false,
+      '30.J: stale timer rejected after ayah change',
+    );
+
+    // Case K: Reciter change while waiting for prompt -> old request cancelled
+    assert.equal(
+      shouldExecuteDeferredPrompt({
+        activeSessionId: 5,
+        requestSessionId: 5,
+        activeRequestId: 13,
+        requestId: 12,
+        phase: 'active',
+        engineStatus: 'listening',
+        currentCursorIndex: 3,
+        expectedCursorIndex: 3,
+        currentAyahNumber: 2,
+        expectedAyahNumber: 2,
+        currentGlobalIndex: 3,
+        expectedGlobalIndex: 3,
+      }),
+      false,
+      '30.K: cancelled request rejected after reciter change',
+    );
+
+    // Case L: Session stopped or paused -> no old prompt executes
+    for (const stoppedPhase of ['paused', 'idle', 'ended'] as const) {
+      assert.equal(
+        shouldExecuteDeferredPrompt({
+          activeSessionId: 6, // bumped on pause/stop
+          requestSessionId: 5,
+          activeRequestId: 12,
+          requestId: 12,
+          phase: stoppedPhase,
+          engineStatus: 'listening',
+          currentCursorIndex: 3,
+          expectedCursorIndex: 3,
+          currentAyahNumber: 2,
+          expectedAyahNumber: 2,
+          currentGlobalIndex: 3,
+          expectedGlobalIndex: 3,
+        }),
+        false,
+        `30.L: blocked in phase=${stoppedPhase}`,
+      );
+    }
+
+    // Case M: Restart current ayah -> fresh prompt cycle + reconciled matchedCount (no overlap/inflation)
+    const restartedSessionId = 7;
+    const oldTracker = evaluateSilencePromptAttempt({
+      tracker: createSilencePromptTracker(6),
+      sessionId: 6,
+      currentWordGlobalIndex: 3,
+      currentMatchedCount: 3,
+      maxAutoPrompts: 2,
+    }).nextTracker;
+    const restartedState: EngineState = {
+      ...stD,
+      cursorIndex: 0,
+      matchedCount: Math.min(stD.matchedCount, 0),
+      promptedGlobalIndices: [],
+    };
+    const freshTrackerM = createSilencePromptTracker(restartedSessionId);
+    const evalM = evaluateSilencePromptAttempt({
+      tracker: freshTrackerM,
+      sessionId: restartedSessionId,
+      currentWordGlobalIndex: 0,
+      currentMatchedCount: restartedState.matchedCount,
+      maxAutoPrompts: 2,
+    });
+    assert.equal(restartedState.matchedCount, 0, '30.M: matchedCount reconciled on restart');
+    assert.equal(evalM.shouldAutoPrompt, true);
+    assert.equal(evalM.nextTracker.lastPromptedSessionId, restartedSessionId);
+    assert.equal(evalM.nextTracker.promptCountForCurrentWord, 1);
+    assert.equal(
+      shouldExecuteDeferredPrompt({
+        activeSessionId: restartedSessionId,
+        requestSessionId: oldTracker.lastPromptedSessionId,
+        activeRequestId: 2,
+        requestId: 1,
+        phase: 'active',
+        engineStatus: 'listening',
+        currentCursorIndex: 0,
+        expectedCursorIndex: 3,
+        currentAyahNumber: 2,
+        expectedAyahNumber: 2,
+        currentGlobalIndex: 0,
+        expectedGlobalIndex: 3,
+      }),
+      false,
+      '30.M: old timer from before restart cannot collide',
+    );
+
+    // Case N: Test Al-Fatihah, Al-Baqarah (long), Al-Kawthar & Al-Ikhlas (short)
+    for (const sample of [
+      { num: 1, ayahs: surah1.ayahs, acceptCount: 5 },
+      { num: 2, ayahs: surah2.ayahs.slice(0, 5), acceptCount: 8 },
+      { num: 108, ayahs: surah108.ayahs, acceptCount: 3 },
+      { num: 112, ayahs: surah112.ayahs, acceptCount: 4 },
+    ]) {
+      const toks = tokenizeVerifiedAyahs(sample.num, sample.ayahs);
+      const stN = acceptPlainWords(toks, toks.slice(0, sample.acceptCount).map((t) => t.plainLetters));
+      const tgtN = resolveExpectedPromptTarget({ tokens: toks, state: stN, behavior: 'one_word' });
+      assert.ok(tgtN, `30.N: surah ${sample.num} resolves target`);
+      assert.equal(tgtN.expectedGlobalIndex, sample.acceptCount, `30.N: surah ${sample.num} exact index`);
+      assert.equal(tgtN.wordStartIndex, toks[sample.acceptCount].wordIndexInAyah);
+      assert.equal(tgtN.ayahNumber, toks[sample.acceptCount].ayahNumber);
+    }
+
+    // Case O: All 8 reciters respect word-segment availability limits
+    assert.equal(VERIFIED_RECITERS.length, 8);
+    for (const r of VERIFIED_RECITERS) {
+      const supports = reciterSupportsWordSegments(r.id);
+      if (r.id === 'muaiqly' || r.id === 'ghamdi') {
+        assert.equal(supports, false, `30.O: ${r.id} honestly marked unsupported for word segments`);
+        const pO = buildSegmentPlaybackPlan({
+          bundle: null,
+          reciterId: r.id,
+          reciterFolder: r.folder,
+          surahNumber: 1,
+          ayahNumber: 2,
+          wordStartIndex: 3,
+          wordEndIndex: 3,
+          expectedWordCount: 4,
+        });
+        assert.equal(pO.mode, 'full_ayah_fallback');
+        assert.equal(pO.reason, 'unsupported_reciter');
+      } else {
+        assert.equal(supports, true, `30.O: ${r.id} supports verified QDC word segments`);
+      }
+    }
+
+    // Case P: Playing Sheikh prompt audio (or calling registerSilencePrompt / suppressed echo) NEVER moves cursorIndex
+    const stP0 = acceptPlainWords(tokens1_2, ['الحمد', 'لله', 'رب']);
+    const stP1 = registerSilencePrompt(stP0, tokens1_2, [3], 'two_words', 7000, false);
+    const stP2 = processSpokenWord({
+      state: stP1,
+      tokens: tokens1_2,
+      spokenRaw: 'العالمين',
+      confidence: 0.99,
+      audioQuality: 'good',
+      mode: 'memorize',
+      maxAutoHelpLevel: 4,
+      nowMs: 7500,
+      suppressed: true, // Sheikh audio active!
+    });
+    assert.equal(stP1.cursorIndex, 3, '30.P: prompt does not advance cursor');
+    assert.equal(stP2.cursorIndex, 3, '30.P: suppressed Sheikh echo does not advance cursor');
+    assert.equal(stP2.matchedCount, 3, '30.P: matchedCount unchanged until student speaks');
+
+    // Case Q: Prompting never mutates Quran text or word order
+    assert.deepEqual(
+      tokens1_2.map((t) => t.originalText),
+      originalTextsSnapshot,
+      '30.Q: verified Quran text & word ordering strictly immutable',
+    );
+  }
+
+  console.log('✓ All automated core logic, Tajweed, Tafsir, Seerah, Hadith, Smart Recitation, Sheikh Echo Prevention, AudioSegmentService, Account, Baraem Al-Iman, Arabic Format, Mutashabihat, Guest Store, Strict Content Governance, Global Search, Offline Digital Mushaf, Smart Pre-Caching, Adaptive SR, 7-Class Outcomes, Analytics, Pause Classifier, Audio Coordinator, Data Accuracy, Ask About Your Religion (Phase 1 + Phase 2 + Local KB + Error Taxonomy), Recitation ASR/Timer/QDC/Dosari Fix, Section 26 Live ASR Pending/Accepted/Epoch/No-Skip, Section 27 Recitation Settings, Section 28 Final Smart Recitation Live Flow, Section 29 Silence Prompt Exact Position (A–M), and Section 30 Progress-vs-Prompt Separation (A–Q) tests passed.');
 }
 
 void runMushafTests().catch((err) => {

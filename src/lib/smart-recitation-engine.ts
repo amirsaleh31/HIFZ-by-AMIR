@@ -1531,6 +1531,88 @@ export function nextSilencePromptDecision(params: {
 }
 
 /**
+ * Dedicated silence-prompt tracker kept STRICTLY SEPARATE from memorization progress (`EngineState`).
+ * Governs ONLY whether automatic prompting may repeat — NEVER advances `cursorIndex`
+ * or marks any word as accepted/memorized.
+ */
+export interface SilencePromptTracker {
+  lastPromptedIndex: number;
+  lastPromptedSessionId: number;
+  promptCountForCurrentWord: number;
+  matchedCountAtLastPrompt: number;
+}
+
+export function createSilencePromptTracker(sessionId = 0): SilencePromptTracker {
+  return {
+    lastPromptedIndex: -1,
+    lastPromptedSessionId: sessionId,
+    promptCountForCurrentWord: 0,
+    matchedCountAtLastPrompt: -1,
+  };
+}
+
+/**
+ * Evaluates whether an automatic silence prompt is permitted for the live cursor position.
+ * Guarantees:
+ * - Same session + same word + zero progress (`matchedCount` unchanged) increments only prompt count.
+ * - Stops cleanly once `promptCountForCurrentWord >= maxAutoPrompts` (no infinite loop).
+ * - Never modifies `cursorIndex`, never uses `lastPromptedIndex + 1`, and never falls back to 0.
+ */
+export function evaluateSilencePromptAttempt(params: {
+  tracker: SilencePromptTracker;
+  sessionId: number;
+  currentWordGlobalIndex: number;
+  currentMatchedCount: number;
+  maxAutoPrompts?: number;
+}): {
+  shouldAutoPrompt: boolean;
+  exhausted: boolean;
+  hasProgressedSinceLastPrompt: boolean;
+  nextTracker: SilencePromptTracker;
+} {
+  const limit = Math.max(1, params.maxAutoPrompts ?? MAX_AUTO_SILENCE_PROMPTS_PER_WORD);
+  const { tracker, sessionId, currentWordGlobalIndex, currentMatchedCount } = params;
+
+  const isSamePromptContext =
+    tracker.lastPromptedSessionId === sessionId &&
+    tracker.lastPromptedIndex === currentWordGlobalIndex &&
+    tracker.matchedCountAtLastPrompt === currentMatchedCount;
+
+  const hasProgressedSinceLastPrompt =
+    tracker.lastPromptedIndex >= 0 &&
+    tracker.lastPromptedSessionId === sessionId &&
+    currentMatchedCount > tracker.matchedCountAtLastPrompt;
+
+  const currentCount = isSamePromptContext ? tracker.promptCountForCurrentWord : 0;
+
+  if (currentCount >= limit) {
+    return {
+      shouldAutoPrompt: false,
+      exhausted: true,
+      hasProgressedSinceLastPrompt: false,
+      nextTracker: {
+        lastPromptedIndex: currentWordGlobalIndex,
+        lastPromptedSessionId: sessionId,
+        promptCountForCurrentWord: currentCount,
+        matchedCountAtLastPrompt: currentMatchedCount,
+      },
+    };
+  }
+
+  return {
+    shouldAutoPrompt: true,
+    exhausted: false,
+    hasProgressedSinceLastPrompt,
+    nextTracker: {
+      lastPromptedIndex: currentWordGlobalIndex,
+      lastPromptedSessionId: sessionId,
+      promptCountForCurrentWord: currentCount + 1,
+      matchedCountAtLastPrompt: currentMatchedCount,
+    },
+  };
+}
+
+/**
  * Determines whether an ayah range is allowed to be marked as mastered based on real session data.
  * Requires completion with zero confirmed errors AND zero Sheikh prompts.
  */

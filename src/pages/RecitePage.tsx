@@ -74,9 +74,10 @@ import {
   computeHintText,
   createAsrResultTracker,
   createInitialEngineState,
+  createSilencePromptTracker,
   errorTypeLabelAr,
+  evaluateSilencePromptAttempt,
   extractAsrResultDelta,
-  nextSilencePromptDecision,
   processSpokenWord,
   recordAsrWordOutcome,
   registerSilencePrompt,
@@ -96,6 +97,7 @@ import {
   type RecitationMode,
   type SheikhSessionState,
   type SilenceBehavior,
+  type SilencePromptTracker,
 } from '../lib/smart-recitation-engine';
 import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
 import { ReciteTutorialModal } from '../components/recite/ReciteTutorialModal';
@@ -349,10 +351,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   const startedAtRef = useRef<number>(0);
   const asrTrackerRef = useRef<AsrResultTracker>(createAsrResultTracker());
   const recognitionInstanceIdRef = useRef<number>(0);
-  const autoPromptStateRef = useRef<{ globalIndex: number; count: number }>({
-    globalIndex: -1,
-    count: 0,
-  });
+  const autoPromptStateRef = useRef<SilencePromptTracker>(createSilencePromptTracker(0));
   const shouldRestartAsrRef = useRef<boolean>(false);
   const restartTimerRef = useRef<number | null>(null);
   const cooldownTimerRef = useRef<number | null>(null);
@@ -419,9 +418,6 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   useEffect(() => {
     escalationRef.current = escalation;
   }, [escalation]);
-  useEffect(() => {
-    engineRef.current = engine;
-  }, [engine]);
   useEffect(() => {
     qualityRef.current = audioSnap.quality;
   }, [audioSnap.quality]);
@@ -1008,16 +1004,14 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
       const elapsedSec = (Date.now() - current.lastSpeechAtMs) / 1000;
       if (elapsedSec < silenceWaitRef.current) return;
 
-      const decision = nextSilencePromptDecision({
-        lastWordGlobalIndex: autoPromptStateRef.current.globalIndex,
-        lastCount: autoPromptStateRef.current.count,
+      const decision = evaluateSilencePromptAttempt({
+        tracker: autoPromptStateRef.current,
+        sessionId: sessionIdRef.current,
         currentWordGlobalIndex: target.expectedGlobalIndex,
+        currentMatchedCount: current.matchedCount,
         maxAutoPrompts: maxPromptsRef.current,
       });
-      autoPromptStateRef.current = {
-        globalIndex: decision.nextWordGlobalIndex,
-        count: decision.nextCount,
-      };
+      autoPromptStateRef.current = decision.nextTracker;
 
       if (!decision.shouldAutoPrompt) {
         setSilencePromptExhausted(true);
@@ -1147,9 +1141,9 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
         return disposition;
       }
 
-      // If student recovered and matched the word -> reset auto-prompt counter & return cleanly to LISTENING
+      // If student recovered and matched the word -> reset auto-prompt tracker & return cleanly to LISTENING
       if (next.cursorIndex > prev.cursorIndex) {
-        autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+        autoPromptStateRef.current = createSilencePromptTracker(sessionIdRef.current);
         setSilencePromptExhausted(false);
         setBriefPromptNote(null);
         setSheikhStateSync('LISTENING');
@@ -1376,7 +1370,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     sessionIdRef.current += 1;
     startedAtRef.current = Date.now();
     setLastSessionDurationSec(0);
-    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    autoPromptStateRef.current = createSilencePromptTracker(sessionIdRef.current);
     setSilencePromptExhausted(false);
     asrTrackerRef.current.clear();
     const fresh = createInitialEngineState(Date.now());
@@ -1453,6 +1447,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   };
 
   const pauseSession = () => {
+    sessionIdRef.current += 1;
     clearTimers();
     stopHelpAudio();
     phaseRef.current = 'paused';
@@ -1526,7 +1521,7 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
   const resetSession = () => {
     stopHelpAudio();
     teardownStreams();
-    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    autoPromptStateRef.current = createSilencePromptTracker(sessionIdRef.current);
     setSilencePromptExhausted(false);
     asrTrackerRef.current.clear();
     const fresh = createInitialEngineState(Date.now());
@@ -1548,13 +1543,14 @@ export function RecitePage({ initialTarget = null, onOpenSettings }: RecitePageP
     sessionIdRef.current += 1;
     clearTimers();
     stopHelpAudio(phaseRef.current === 'active' ? 'LISTENING' : undefined);
-    autoPromptStateRef.current = { globalIndex: -1, count: 0 };
+    autoPromptStateRef.current = createSilencePromptTracker(sessionIdRef.current);
     asrTrackerRef.current.clear();
     setSilencePromptExhausted(false);
     setBriefPromptNote(null);
     updateEngine((prev) => ({
       ...prev,
       cursorIndex: firstIdx,
+      matchedCount: Math.min(prev.matchedCount, firstIdx),
       status: 'listening',
       activeError: null,
       lastUncertainMessage: null,
