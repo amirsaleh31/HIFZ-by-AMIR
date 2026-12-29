@@ -108,7 +108,13 @@ export const TRUSTED_OFFICIAL_DOMAINS: string[] = TRUSTED_OFFICIAL_SITES.map((s)
 /**
  * Additional trusted academic / reference domains allowed when verified via URL citation.
  */
-const EXTRA_ALLOWED_DOMAINS = ['binothaimeen.net', 'alukah.net', 'quranenc.com', 'qurancomplex.gov.sa'];
+const EXTRA_ALLOWED_DOMAINS = [
+  'binothaimeen.net',
+  'alukah.net',
+  'quranenc.com',
+  'qurancomplex.gov.sa',
+  'islamhouse.com',
+];
 
 /**
  * Official YouTube channel tokens verified against the real `author_name` returned by YouTube oEmbed.

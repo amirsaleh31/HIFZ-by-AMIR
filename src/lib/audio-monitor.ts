@@ -1,6 +1,6 @@
 import type { AudioQualityLevel } from './smart-recitation-engine';
 
-export type PauseKind = 'none' | 'breathing' | 'long';
+export type PauseKind = 'none' | 'breathing' | 'hesitation' | 'long';
 
 export interface AudioMonitorOptions {
   /** Multiplier applied to speech threshold (0.5 = more sensitive, 2.0 = less sensitive). Default 1.0 */
@@ -44,10 +44,10 @@ export function classifyPauseDuration(
   breathingPauseMaxSec = 2.2,
   longPauseSec = 4.0,
 ): PauseKind {
-  if (silenceSeconds < 0.65) return 'none';
+  if (!Number.isFinite(silenceSeconds) || silenceSeconds < 0.65) return 'none';
   if (silenceSeconds >= longPauseSec) return 'long';
   if (silenceSeconds <= breathingPauseMaxSec) return 'breathing';
-  return 'breathing';
+  return 'hesitation';
 }
 
 /**
@@ -276,7 +276,7 @@ export class LiveAudioMonitor {
     }
     if (this.ctx) {
       try {
-        void this.ctx.close();
+        void this.ctx.close().catch(() => {});
       } catch {
         // ignore
       }

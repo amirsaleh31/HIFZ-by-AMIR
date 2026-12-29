@@ -35,6 +35,7 @@ import {
   REVIEW_STATUS_LABELS_AR,
   type ContentReviewDecision,
 } from '../lib/content-governance';
+import { getVisibleKidsAdhkarItems } from '../lib/dhikr-journey';
 import {
   getLevelInfo,
   getTotalAdhkarCompletions,
@@ -92,9 +93,9 @@ function InlineQuiz({ topicId, topicTitle, category, questions, onRecord }: Inli
 
   if (done) {
     return (
-      <div className="rounded-xl border border-[#1B5E4A]/30 bg-[#EEF4F1] p-5 text-center dark:border-[#4DA88A]/30 dark:bg-[#16241F]">
-        <Sparkles className="mx-auto h-7 w-7 text-[#9C7A3C] dark:text-[#DEC388]" aria-hidden="true" />
-        <p className="mt-2 text-sm font-semibold text-[#144838] dark:text-[#A8DFCA]">
+      <div className="rounded-xl border border-[#12694D]/30 bg-[#EAF1F8] p-5 text-center dark:border-[#5CC4A0]/30 dark:bg-[#16241F]">
+        <Sparkles className="mx-auto h-7 w-7 text-[#9A6E1B] dark:text-[#E9CD8C]" aria-hidden="true" />
+        <p className="mt-2 text-sm font-semibold text-[#0D523C] dark:text-[#A8DFCA]">
           أحسنت! نتيجتك في الاختبار: {score} من {questions.length}
         </p>
         <button
@@ -105,7 +106,7 @@ function InlineQuiz({ topicId, topicTitle, category, questions, onRecord }: Inli
             setScore(0);
             setDone(false);
           }}
-          className="mt-3 min-h-[36px] rounded-lg border border-[#1B5E4A] px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:text-[#4DA88A]"
+          className="mt-3 min-h-[36px] rounded-lg border border-[#12694D] px-4 text-xs font-medium text-[#12694D] cursor-pointer dark:border-[#5CC4A0] dark:text-[#5CC4A0]"
         >
           إعادة الاختبار
         </button>
@@ -115,21 +116,21 @@ function InlineQuiz({ topicId, topicTitle, category, questions, onRecord }: Inli
 
   return (
     <div className="rounded-xl border border-[#DFD9CB] bg-[#FAF8F3] p-5 dark:border-[#2C3A34] dark:bg-[#141D19]">
-      <div className="flex items-center justify-between text-xs text-[#6B5A34] dark:text-[#DEC388]">
+      <div className="flex items-center justify-between text-xs text-[#6B5A34] dark:text-[#E9CD8C]">
         <span className="font-semibold">اختبار فهم سريع</span>
         <span className="tabular-nums">
           {idx + 1} / {questions.length}
         </span>
       </div>
-      <h4 className="mt-2.5 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{current.question}</h4>
+      <h4 className="mt-2.5 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{current.question}</h4>
       <div className="mt-3 grid gap-2">
         {current.options.map((opt, i) => {
           const isCorrect = i === current.correctIndex;
           let cls =
-            'border-[#E5E2DA] bg-white text-[#1E2421] hover:border-[#1B5E4A] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#EDF1EE]';
+            'border-[#DCE3EE] bg-white text-[#0D1B2E] hover:border-[#12694D] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#F1F5FA]';
           if (picked !== null) {
-            if (isCorrect) cls = 'border-[#1B5E4A] bg-[#EAF4EF] text-[#144838] dark:border-[#4DA88A] dark:bg-[#172B24] dark:text-[#A7DEC9]';
-            else if (picked === i) cls = 'border-[#9C7A3C] bg-[#FAF3E6] text-[#705320] dark:border-[#C7A667] dark:bg-[#282013] dark:text-[#E7CE98]';
+            if (isCorrect) cls = 'border-[#12694D] bg-[#EAF4EF] text-[#0D523C] dark:border-[#5CC4A0] dark:bg-[#172B24] dark:text-[#A7DEC9]';
+            else if (picked === i) cls = 'border-[#9A6E1B] bg-[#FAF3E6] text-[#705320] dark:border-[#C7A667] dark:bg-[#282013] dark:text-[#E7CE98]';
           }
           return (
             <button
@@ -148,11 +149,11 @@ function InlineQuiz({ topicId, topicTitle, category, questions, onRecord }: Inli
         })}
       </div>
       {picked !== null && (
-        <div className="mt-3 rounded-lg bg-white p-3 dark:bg-[#18201D]">
-          <p className="text-xs font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">
+        <div className="mt-3 rounded-lg bg-white p-3 dark:bg-[#0E1C31]">
+          <p className="text-xs font-semibold text-[#12694D] dark:text-[#5CC4A0]">
             {picked === current.correctIndex ? 'إجابة رائعة!' : 'محاولة طيبة! إليك التوضيح:'}
           </p>
-          <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">{current.explanation}</p>
+          <p className="mt-1 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">{current.explanation}</p>
           <button
             type="button"
             onClick={() => {
@@ -165,7 +166,7 @@ function InlineQuiz({ topicId, topicTitle, category, questions, onRecord }: Inli
                 onRecord({ topicId, topicTitle, category, score, total: questions.length }, earned);
               }
             }}
-            className="mt-2.5 min-h-[34px] rounded-lg bg-[#1B5E4A] px-3.5 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+            className="mt-2.5 min-h-[34px] rounded-lg bg-[#12694D] px-3.5 text-xs font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
           >
             {idx + 1 < questions.length ? 'السؤال التالي' : 'إنهاء الاختبار'}
           </button>
@@ -306,18 +307,18 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
   const visibleManners = showAllForAdmin ? MANNERS_LESSONS : filterApprovedContent(MANNERS_LESSONS, reviewDecisions);
   const visibleProphets = showAllForAdmin ? PROPHETS_STORIES : filterApprovedContent(PROPHETS_STORIES, reviewDecisions);
   const visibleSeerahBase = showAllForAdmin ? KIDS_SEERAH_STAGES : filterApprovedContent(KIDS_SEERAH_STAGES, reviewDecisions);
-  const visibleAdhkar = showAllForAdmin ? ADHKAR_ITEMS : filterApprovedContent(ADHKAR_ITEMS, reviewDecisions);
+  const visibleAdhkar = getVisibleKidsAdhkarItems(reviewDecisions, showAllForAdmin);
 
   const filteredSeerah =
     seerahFilter === 'all' ? visibleSeerahBase : visibleSeerahBase.filter((s) => s.period === seerahFilter);
 
   const renderPendingGate = (sectionLabel: string, totalCount: number) => (
     <div className="rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] p-6 sm:p-8 text-center dark:border-[#3D3628] dark:bg-[#1E1C17]">
-      <Shield className="mx-auto h-8 w-8 text-[#9C7A3C] dark:text-[#DEC388]" aria-hidden="true" />
-      <h2 className="mt-3 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+      <Shield className="mx-auto h-8 w-8 text-[#9A6E1B] dark:text-[#E9CD8C]" aria-hidden="true" />
+      <h2 className="mt-3 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
         {sectionLabel}: قيد المراجعة البشرية المتخصصة
       </h2>
-      <p className="mx-auto mt-2 max-w-2xl text-sm leading-7 text-[#4C5550] dark:text-[#C2B9A7]">
+      <p className="mx-auto mt-2 max-w-2xl text-sm leading-7 text-[#3E5168] dark:text-[#B3C2D6]">
         {reviewsLoaded
           ? `التزامًا بسياسة الأمانة العلمية في HIFZ by AMIR، لا يُنشر أي محتوى ديني للأطفال قبل مراجعته واعتماده بشريًا. يضم هذا القسم حاليًا ${totalCount} عنصرًا محفوظًا بحالة «قيد المراجعة».`
           : 'جاري التحقق من حالات الاعتماد البشري...'}
@@ -326,7 +327,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         <button
           type="button"
           onClick={() => onNavigate('memorize')}
-          className="min-h-[38px] rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+          className="min-h-[38px] rounded-lg bg-[#12694D] px-4 text-xs font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
         >
           الانتقال لحفظ القرآن الموثق
         </button>
@@ -334,7 +335,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
           <button
             type="button"
             onClick={() => setAdminPreview(true)}
-            className="min-h-[38px] rounded-lg border border-[#9C7A3C] px-4 text-xs font-medium text-[#705320] cursor-pointer dark:text-[#E7CE98]"
+            className="min-h-[38px] rounded-lg border border-[#9A6E1B] px-4 text-xs font-medium text-[#705320] cursor-pointer dark:text-[#E7CE98]"
           >
             معاينة العناصر قيد المراجعة (للمسؤول فقط)
           </button>
@@ -353,32 +354,32 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
       {/* Header Banner */}
-      <section className="rounded-2xl border border-[#E5E2DA] bg-white p-6 sm:p-8 print:hidden dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="rounded-2xl border border-[#DCE3EE] bg-white p-6 sm:p-8 print:hidden dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9C7A3C] dark:text-[#DEC388]">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A6E1B] dark:text-[#E9CD8C]">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>HIFZ by AMIR · مجاني بالكامل بدون إعلانات</span>
             </p>
-            <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+            <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
               براعم الإيمان 🌙
             </h1>
-            <p className="mt-3 text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">
+            <p className="mt-3 text-sm leading-8 text-[#3E5168] dark:text-[#B8C7DB]">
               رحلة تربوية هادئة وآمنة لتعليم الأطفال والناشئة العقيدة، الوضوء والصلاة، قصص الأنبياء الـ ٢٥، السيرة
               النبوية، الآداب الإسلامية، الأذكار المأثورة، والألعاب التعليمية التفاعلية دون أي صور تجسيدية أو بيانات شخصية
               حساسة.
             </p>
 
             {/* Quick Stats Row */}
-            <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-[#3E4742] dark:text-[#C5CFC9]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">
+            <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-[#2B3F56] dark:text-[#C5D3E4]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#12694D] dark:text-[#5CC4A0]">
                 <Award className="h-4 w-4" aria-hidden="true" />
                 <span>
                   المستوى {levelInfo.level}: {levelInfo.title}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1 tabular-nums">
-                <Star className="h-4 w-4 text-[#9C7A3C] dark:text-[#DEC388]" aria-hidden="true" />
+                <Star className="h-4 w-4 text-[#9A6E1B] dark:text-[#E9CD8C]" aria-hidden="true" />
                 <span>{progress.stars} نجمة</span>
               </span>
               <span className="tabular-nums">{progress.points} نقطة</span>
@@ -387,13 +388,13 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
 
             {/* Level Progress Bar */}
             <div className="mt-3 max-w-md">
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[#ECEAE3] dark:bg-[#25302C]">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#ECEAE3] dark:bg-[#182942]">
                 <div
-                  className="h-full rounded-full bg-[#1B5E4A] transition-all duration-300 dark:bg-[#4DA88A]"
+                  className="h-full rounded-full bg-[#12694D] transition-all duration-300 dark:bg-[#5CC4A0]"
                   style={{ width: `${levelInfo.progressPercent}%` }}
                 />
               </div>
-              <p className="mt-1 text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+              <p className="mt-1 text-[11px] text-[#52667D] dark:text-[#94A9C4]">
                 {levelInfo.nextMin
                   ? `متبقي ${Math.max(0, levelInfo.nextMin - progress.points)} نقطة للمستوى التالي`
                   : 'وصلت إلى أعلى مستوى! بارك الله في همتك.'}
@@ -402,7 +403,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
           </div>
 
           <div className="lg:col-span-5">
-            <div className="overflow-hidden rounded-xl border border-[#E5E2DA] aspect-[16/10] dark:border-[#28332F]">
+            <div className="overflow-hidden rounded-xl border border-[#DCE3EE] aspect-[16/10] dark:border-[#1F3350]">
               <img
                 src={PLATFORM_IMAGES.kids}
                 alt="ركن قراءة هادئ للأطفال"
@@ -414,8 +415,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         </div>
 
         {/* Age Group Selector */}
-        <div className="mt-6 border-t border-[#EAE7DF] pt-5 dark:border-[#25302C]">
-          <p className="text-xs font-semibold text-[#5A635E] dark:text-[#9BA8A1]">
+        <div className="mt-6 border-t border-[#E4EAF3] pt-5 dark:border-[#182942]">
+          <p className="text-xs font-semibold text-[#52667D] dark:text-[#94A9C4]">
             اختر الفئة العمرية لتكييف الشرح وعدد أسئلة الاختبارات:
           </p>
           <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -428,8 +429,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                   onClick={() => handleSetAge(g.id)}
                   className={`rounded-xl border px-3.5 py-2.5 text-right cursor-pointer transition-colors ${
                     active
-                      ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#1D2D27] dark:text-[#A8DFCA]'
-                      : 'border-[#E5E2DA] bg-[#F7F6F2] text-[#3E4742] hover:bg-[#EFECE5] dark:border-[#28332F] dark:bg-[#131917] dark:text-[#C5CFC9]'
+                      ? 'border-[#12694D] bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0] dark:bg-[#1D2D27] dark:text-[#A8DFCA]'
+                      : 'border-[#DCE3EE] bg-[#F5F7FB] text-[#2B3F56] hover:bg-[#EFECE5] dark:border-[#1F3350] dark:bg-[#0B1728] dark:text-[#C5D3E4]'
                   }`}
                 >
                   <p className="text-xs font-bold">{g.label}</p>
@@ -443,12 +444,12 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
 
       {/* Admin Preview Warning Banner */}
       {isAdmin && adminPreview && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#9C7A3C]/50 bg-[#FAF3E6] px-4 py-3 text-xs font-medium text-[#705320] print:hidden dark:border-[#C7A667]/40 dark:bg-[#282013] dark:text-[#E7CE98]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#9A6E1B]/50 bg-[#FAF3E6] px-4 py-3 text-xs font-medium text-[#705320] print:hidden dark:border-[#C7A667]/40 dark:bg-[#282013] dark:text-[#E7CE98]">
           <span>وضع معاينة المسؤول: يتم عرض المحتوى قيد المراجعة / المرفوض للفحص فقط ولا يظهر للمستخدمين العاديين.</span>
           <button
             type="button"
             onClick={() => setAdminPreview(false)}
-            className="rounded-lg border border-[#9C7A3C] px-3 py-1 text-xs cursor-pointer"
+            className="rounded-lg border border-[#9A6E1B] px-3 py-1 text-xs cursor-pointer"
           >
             إيقاف المعاينة
           </button>
@@ -457,7 +458,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
 
       {/* Praise toast */}
       {toast && (
-        <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#1B5E4A]/30 bg-[#EEF4F1] px-4 py-3 text-sm font-medium text-[#144838] print:hidden dark:border-[#4DA88A]/30 dark:bg-[#172822] dark:text-[#A8DFCA]">
+        <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#12694D]/30 bg-[#EAF1F8] px-4 py-3 text-sm font-medium text-[#0D523C] print:hidden dark:border-[#5CC4A0]/30 dark:bg-[#172822] dark:text-[#A8DFCA]">
           <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{toast}</span>
         </div>
@@ -477,8 +478,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               onClick={() => openTab(t.id)}
               className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                  : 'border border-[#E5E2DA] bg-white text-[#3E4742] hover:bg-[#EFECE5] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#C5CFC9]'
+                  ? 'bg-[#12694D] text-white dark:bg-[#1B7D5D]'
+                  : 'border border-[#DCE3EE] bg-white text-[#2B3F56] hover:bg-[#EFECE5] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#C5D3E4]'
               }`}
             >
               {t.label}
@@ -509,7 +510,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                   tab: 'worship' as KidsTab,
                   icon: Droplets,
                   title: 'الوضوء والصلاة خطوة بخطوة',
-                  desc: 'تعلم الطهارة والصلاة بوضوح مع الفروض والسنن والتنبيهات الفقهية واختبار عملي.',
+                  desc: 'تعلم الطهارة والصلاة بوضوح مع الفروض والسنن والاختبار العملي (تُعرض بعد الاعتماد البشري).',
                 },
                 {
                   tab: 'prophets' as KidsTab,
@@ -539,7 +540,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                   tab: 'games' as KidsTab,
                   icon: Gamepad2,
                   title: 'الألعاب والاختبارات التفاعلية',
-                  desc: '١٠ ألعاب تعليمية حقيقية تشمل «أكمل الآية» من النص القرآني الموثق وترتيب الوضوء والصلاة.',
+                  desc: 'لعبة «أكمل الآية» من القرآن الموثق (Tanzil v1.1)، و٩ ألعاب دينية محفوظة خلف بوابة الاعتماد البشري.',
                 },
                 {
                   tab: 'rewards' as KidsTab,
@@ -560,19 +561,19 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     key={card.tab}
                     type="button"
                     onClick={() => openTab(card.tab)}
-                    className="flex flex-col items-start rounded-xl border border-[#E5E2DA] bg-white p-5 text-right cursor-pointer transition-colors hover:border-[#1B5E4A] dark:border-[#28332F] dark:bg-[#18201D] dark:hover:border-[#4DA88A]"
+                    className="flex flex-col items-start rounded-xl border border-[#DCE3EE] bg-white p-5 text-right cursor-pointer transition-colors hover:border-[#12694D] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:hover:border-[#5CC4A0]"
                   >
-                    <Icon className="h-5 w-5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-                    <h2 className="mt-3 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{card.title}</h2>
-                    <p className="mt-1.5 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">{card.desc}</p>
+                    <Icon className="h-5 w-5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+                    <h2 className="mt-3 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{card.title}</h2>
+                    <p className="mt-1.5 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">{card.desc}</p>
                   </button>
                 );
               })}
             </div>
 
             {/* Seamless integration with core HIFZ sections */}
-            <section className="rounded-xl border border-[#E5E2DA] bg-[#FAF8F3] p-5 dark:border-[#2C3A34] dark:bg-[#141D19]">
-              <div className="flex items-center gap-2 text-[#1B5E4A] dark:text-[#4DA88A]">
+            <section className="rounded-xl border border-[#DCE3EE] bg-[#FAF8F3] p-5 dark:border-[#2C3A34] dark:bg-[#141D19]">
+              <div className="flex items-center gap-2 text-[#12694D] dark:text-[#5CC4A0]">
                 <Home className="h-4 w-4" aria-hidden="true" />
                 <h2 className="text-sm font-semibold">انتقال سريع إلى بقية أقسام HIFZ by AMIR</h2>
               </div>
@@ -591,7 +592,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     key={route}
                     type="button"
                     onClick={() => onNavigate(route)}
-                    className="min-h-[36px] rounded-lg border border-[#D4CFC3] bg-white px-3.5 text-xs font-medium text-[#3E4742] cursor-pointer hover:border-[#1B5E4A] hover:text-[#1B5E4A] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#C5CFC9]"
+                    className="min-h-[36px] rounded-lg border border-[#C5D0E0] bg-white px-3.5 text-xs font-medium text-[#2B3F56] cursor-pointer hover:border-[#12694D] hover:text-[#12694D] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#C5D3E4]"
                   >
                     {label}
                   </button>
@@ -616,18 +617,18 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
           if (selectedLesson) {
             const isDone = completedIds.includes(selectedLesson.id);
             return (
-              <article className="space-y-5 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-7 dark:border-[#28332F] dark:bg-[#18201D]">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE7DF] pb-4 dark:border-[#25302C]">
+              <article className="space-y-5 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-7 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EAF3] pb-4 dark:border-[#182942]">
                   <div>
-                    <p className="text-xs text-[#7D602B] dark:text-[#DEC388]">{selectedLesson.shortTag}</p>
-                    <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                    <p className="text-xs text-[#7A5411] dark:text-[#E9CD8C]">{selectedLesson.shortTag}</p>
+                    <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                       {selectedLesson.title}
                     </h2>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedLesson(null)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3 text-xs font-medium cursor-pointer dark:border-[#2E3B36]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3 text-xs font-medium cursor-pointer dark:border-[#2B4469]"
                   >
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>العودة للقائمة</span>
@@ -640,26 +641,26 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
 
                 {selectedLesson.scenario && (
                   <div className="rounded-xl border border-[#E7DCC4] bg-[#FAF6EC] p-4 dark:border-[#3A3222] dark:bg-[#221E15]">
-                    <p className="text-xs font-semibold text-[#7D602B] dark:text-[#DEC388]">موقف عملي من حياتنا اليومية</p>
+                    <p className="text-xs font-semibold text-[#7A5411] dark:text-[#E9CD8C]">موقف عملي من حياتنا اليومية</p>
                     <p className="mt-1 text-sm leading-7 text-[#4C4128] dark:text-[#DECFA9]">{selectedLesson.scenario}</p>
                   </div>
                 )}
 
                 <div>
-                  <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">أمثلة ونقاط تطبيقية:</h3>
-                  <ul className="mt-2 space-y-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+                  <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">أمثلة ونقاط تطبيقية:</h3>
+                  <ul className="mt-2 space-y-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
                     {selectedLesson.examples.map((ex) => (
                       <li key={ex} className="flex items-start gap-2">
-                        <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1B5E4A] dark:bg-[#4DA88A]" aria-hidden="true" />
+                        <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#12694D] dark:bg-[#5CC4A0]" aria-hidden="true" />
                         <span>{ex}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="rounded-xl bg-[#EEF4F1] p-4 dark:bg-[#172822]">
-                  <p className="text-xs font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">الخلاصة الجميلة</p>
-                  <p className="mt-1 text-sm font-medium text-[#144838] dark:text-[#B4E4D1]">{selectedLesson.keyTakeaway}</p>
+                <div className="rounded-xl bg-[#EAF1F8] p-4 dark:bg-[#172822]">
+                  <p className="text-xs font-semibold text-[#12694D] dark:text-[#5CC4A0]">الخلاصة الجميلة</p>
+                  <p className="mt-1 text-sm font-medium text-[#0D523C] dark:text-[#B4E4D1]">{selectedLesson.keyTakeaway}</p>
                 </div>
 
                 {selectedLesson.quranRefs?.map((ref) => (
@@ -668,8 +669,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
 
                 {selectedLesson.questions.length > 0 && (
                   <div>
-                    <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">أسئلة للحوار مع الوالدين:</h3>
-                    <ul className="mt-2 space-y-1.5 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+                    <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">أسئلة للحوار مع الوالدين:</h3>
+                    <ul className="mt-2 space-y-1.5 text-sm text-[#3E5168] dark:text-[#B8C7DB]">
                       {selectedLesson.questions.map((q) => (
                         <li key={q}>• {q}</li>
                       ))}
@@ -677,8 +678,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7DF] pt-4 text-xs dark:border-[#25302C]">
-                  <p className="text-[#6B746F] dark:text-[#8A9890]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF3] pt-4 text-xs dark:border-[#182942]">
+                  <p className="text-[#5A6E85] dark:text-[#8398B5]">
                     المصدر: {selectedLesson.sourceRef} · الحالة:{' '}
                     {REVIEW_STATUS_LABELS_AR[getEffectiveContentStatus(selectedLesson.id, selectedLesson.reviewStatus, reviewDecisions)]}
                   </p>
@@ -688,8 +689,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     onClick={() => markComplete(bucket, selectedLesson.id, 10)}
                     className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-4 text-xs font-medium ${
                       isDone
-                        ? 'bg-[#1B5E4A]/10 text-[#1B5E4A] dark:bg-[#4DA88A]/15 dark:text-[#4DA88A]'
-                        : 'bg-[#1B5E4A] text-white cursor-pointer dark:bg-[#2F7D63]'
+                        ? 'bg-[#12694D]/10 text-[#12694D] dark:bg-[#5CC4A0]/15 dark:text-[#5CC4A0]'
+                        : 'bg-[#12694D] text-white cursor-pointer dark:bg-[#1B7D5D]'
                     }`}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -719,16 +720,16 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     onClick={() => setSelectedLesson(lesson)}
                     className={`flex flex-col items-start rounded-xl border p-5 text-right cursor-pointer transition-colors ${
                       isDone
-                        ? 'border-[#1B5E4A]/40 bg-[#F2F7F4] dark:border-[#4DA88A]/40 dark:bg-[#16221D]'
-                        : 'border-[#E5E2DA] bg-white hover:border-[#1B5E4A] dark:border-[#28332F] dark:bg-[#18201D]'
+                        ? 'border-[#12694D]/40 bg-[#F2F7F4] dark:border-[#5CC4A0]/40 dark:bg-[#16221D]'
+                        : 'border-[#DCE3EE] bg-white hover:border-[#12694D] dark:border-[#1F3350] dark:bg-[#0E1C31]'
                     }`}
                   >
-                    <div className="flex w-full items-center justify-between text-xs text-[#7D602B] dark:text-[#DEC388]">
+                    <div className="flex w-full items-center justify-between text-xs text-[#7A5411] dark:text-[#E9CD8C]">
                       <span>{lesson.shortTag}</span>
-                      {isDone && <CheckCircle2 className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />}
+                      {isDone && <CheckCircle2 className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />}
                     </div>
-                    <h3 className="mt-2 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{lesson.title}</h3>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
+                    <h3 className="mt-2 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{lesson.title}</h3>
+                    <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
                       {lesson.summary[ageGroup]}
                     </p>
                   </button>
@@ -743,6 +744,11 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
           <KidsWorshipView
             ageGroup={ageGroup}
             completedWorship={progress.completedWorship}
+            reviewDecisions={reviewDecisions}
+            reviewsLoaded={reviewsLoaded}
+            adminPreview={showAllForAdmin}
+            onRequestAdminPreview={isAdmin ? () => setAdminPreview(true) : undefined}
+            onNavigate={onNavigate}
             onCompleteItem={(id, pts) => markComplete('completedWorship', id, pts ?? 6)}
             onRecordQuiz={handleRecordQuiz}
           />
@@ -751,25 +757,25 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         {/* PROPHETS (25) */}
         {activeTab === 'prophets' &&
           (selectedProphet ? (
-            <article className="space-y-5 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-7 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE7DF] pb-4 dark:border-[#25302C]">
+            <article className="space-y-5 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-7 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EAF3] pb-4 dark:border-[#182942]">
                 <div>
-                  <p className="text-xs text-[#7D602B] dark:text-[#DEC388]">النبي رقم {selectedProphet.order} من ٢٥</p>
-                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                  <p className="text-xs text-[#7A5411] dark:text-[#E9CD8C]">النبي رقم {selectedProphet.order} من ٢٥</p>
+                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     {selectedProphet.nameAr} — {selectedProphet.titleAr}
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedProphet(null)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3 text-xs font-medium cursor-pointer dark:border-[#2E3B36]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3 text-xs font-medium cursor-pointer dark:border-[#2B4469]"
                 >
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>كل الأنبياء</span>
                 </button>
               </div>
 
-              <p className="text-xs leading-6 text-[#6B5A34] dark:text-[#DEC388]">
+              <p className="text-xs leading-6 text-[#6B5A34] dark:text-[#E9CD8C]">
                 التزامًا بالأدب الشرعي والأمانة العلمية: لا نستخدم أي صور أو رسوم تجسد الأنبياء عليهم السلام، ولا نضيف
                 حوارات مخترعة، ونفصل بين الحقائق الثابتة في القرآن والسنة الصحيحة وبين الروايات غير الثابتة أو الإسرائيليات.
               </p>
@@ -779,11 +785,11 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               </p>
 
               <div>
-                <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">أبرز أحداث القصة:</h3>
-                <ol className="mt-2 space-y-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+                <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">أبرز أحداث القصة:</h3>
+                <ol className="mt-2 space-y-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
                   {selectedProphet.events.map((ev, i) => (
                     <li key={ev} className="flex items-start gap-2.5">
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EEF4F1] text-[11px] font-bold text-[#1B5E4A] tabular-nums dark:bg-[#1F2E28] dark:text-[#4DA88A]">
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EAF1F8] text-[11px] font-bold text-[#12694D] tabular-nums dark:bg-[#1F2E28] dark:text-[#5CC4A0]">
                         {i + 1}
                       </span>
                       <span>{ev}</span>
@@ -792,9 +798,9 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                 </ol>
               </div>
 
-              <div className="rounded-xl bg-[#EEF4F1] p-4 dark:bg-[#172822]">
-                <h3 className="text-xs font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">الدروس المستفادة:</h3>
-                <ul className="mt-1.5 space-y-1 text-sm text-[#144838] dark:text-[#B4E4D1]">
+              <div className="rounded-xl bg-[#EAF1F8] p-4 dark:bg-[#172822]">
+                <h3 className="text-xs font-semibold text-[#12694D] dark:text-[#5CC4A0]">الدروس المستفادة:</h3>
+                <ul className="mt-1.5 space-y-1 text-sm text-[#0D523C] dark:text-[#B4E4D1]">
                   {selectedProphet.lessons.map((l) => (
                     <li key={l}>• {l}</li>
                   ))}
@@ -805,16 +811,16 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                 <QuranAyahReference key={`${ref.surah}-${ref.startAyah}`} quranRef={ref} onNavigate={onNavigate} />
               ))}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7DF] pt-4 text-xs dark:border-[#25302C]">
-                <p className="text-[#6B746F] dark:text-[#8A9890]">المصدر: {selectedProphet.sourceRef}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF3] pt-4 text-xs dark:border-[#182942]">
+                <p className="text-[#5A6E85] dark:text-[#8398B5]">المصدر: {selectedProphet.sourceRef}</p>
                 <button
                   type="button"
                   disabled={progress.completedProphets.includes(selectedProphet.id)}
                   onClick={() => markComplete('completedProphets', selectedProphet.id, 12)}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-4 text-xs font-medium ${
                     progress.completedProphets.includes(selectedProphet.id)
-                      ? 'bg-[#1B5E4A]/10 text-[#1B5E4A] dark:bg-[#4DA88A]/15 dark:text-[#4DA88A]'
-                      : 'bg-[#1B5E4A] text-white cursor-pointer dark:bg-[#2F7D63]'
+                      ? 'bg-[#12694D]/10 text-[#12694D] dark:bg-[#5CC4A0]/15 dark:text-[#5CC4A0]'
+                      : 'bg-[#12694D] text-white cursor-pointer dark:bg-[#1B7D5D]'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -847,17 +853,17 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     onClick={() => setSelectedProphet(p)}
                     className={`flex flex-col items-start rounded-xl border p-5 text-right cursor-pointer transition-colors ${
                       isDone
-                        ? 'border-[#1B5E4A]/40 bg-[#F2F7F4] dark:border-[#4DA88A]/40 dark:bg-[#16221D]'
-                        : 'border-[#E5E2DA] bg-white hover:border-[#1B5E4A] dark:border-[#28332F] dark:bg-[#18201D]'
+                        ? 'border-[#12694D]/40 bg-[#F2F7F4] dark:border-[#5CC4A0]/40 dark:bg-[#16221D]'
+                        : 'border-[#DCE3EE] bg-white hover:border-[#12694D] dark:border-[#1F3350] dark:bg-[#0E1C31]'
                     }`}
                   >
-                    <div className="flex w-full items-center justify-between text-xs text-[#7D602B] dark:text-[#DEC388]">
+                    <div className="flex w-full items-center justify-between text-xs text-[#7A5411] dark:text-[#E9CD8C]">
                       <span className="tabular-nums">#{p.order}</span>
-                      {isDone && <CheckCircle2 className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />}
+                      {isDone && <CheckCircle2 className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />}
                     </div>
-                    <h3 className="mt-2 font-editorial text-lg font-bold text-[#1E2421] dark:text-[#EDF1EE]">{p.nameAr}</h3>
-                    <p className="mt-0.5 text-xs font-medium text-[#1B5E4A] dark:text-[#4DA88A]">{p.titleAr}</p>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
+                    <h3 className="mt-2 font-editorial text-lg font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">{p.nameAr}</h3>
+                    <p className="mt-0.5 text-xs font-medium text-[#12694D] dark:text-[#5CC4A0]">{p.titleAr}</p>
+                    <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
                       {p.intro[ageGroup]}
                     </p>
                   </button>
@@ -869,20 +875,20 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         {/* SEERAH (20 STAGES) */}
         {activeTab === 'seerah' &&
           (selectedSeerah ? (
-            <article className="space-y-5 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-7 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE7DF] pb-4 dark:border-[#25302C]">
+            <article className="space-y-5 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-7 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EAF3] pb-4 dark:border-[#182942]">
                 <div>
-                  <p className="text-xs text-[#7D602B] dark:text-[#DEC388]">
+                  <p className="text-xs text-[#7A5411] dark:text-[#E9CD8C]">
                     المرحلة {selectedSeerah.order} من ٢٠ · {selectedSeerah.periodLabel}
                   </p>
-                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     {selectedSeerah.titleAr}
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedSeerah(null)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3 text-xs font-medium cursor-pointer dark:border-[#2E3B36]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3 text-xs font-medium cursor-pointer dark:border-[#2B4469]"
                 >
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>العودة للمراحل</span>
@@ -894,44 +900,44 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
               </p>
 
               <div className="rounded-xl border border-[#E7DCC4] bg-[#FAF6EC] p-4 dark:border-[#3A3222] dark:bg-[#221E15]">
-                <p className="text-xs font-semibold text-[#7D602B] dark:text-[#DEC388]">معلومة تاريخية وملاحظة التوثيق</p>
+                <p className="text-xs font-semibold text-[#7A5411] dark:text-[#E9CD8C]">معلومة تاريخية وملاحظة التوثيق</p>
                 <p className="mt-1 text-sm text-[#4C4128] dark:text-[#DECFA9]">{selectedSeerah.historicalFact}</p>
                 <p className="mt-1.5 text-[11px] text-[#6B5A34] dark:text-[#C5B084]">{selectedSeerah.narrationNote}</p>
               </div>
 
               {selectedSeerah.glossary.length > 0 && (
                 <div>
-                  <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">قاموس الكلمات الجديدة:</h3>
+                  <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">قاموس الكلمات الجديدة:</h3>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     {selectedSeerah.glossary.map((g) => (
-                      <div key={g.word} className="rounded-lg bg-[#F7F6F2] px-3.5 py-2.5 text-xs dark:bg-[#131917]">
-                        <strong className="text-[#1B5E4A] dark:text-[#4DA88A]">{g.word}:</strong>{' '}
-                        <span className="text-[#4C5550] dark:text-[#A3B0A9]">{g.meaning}</span>
+                      <div key={g.word} className="rounded-lg bg-[#F5F7FB] px-3.5 py-2.5 text-xs dark:bg-[#0B1728]">
+                        <strong className="text-[#12694D] dark:text-[#5CC4A0]">{g.word}:</strong>{' '}
+                        <span className="text-[#3E5168] dark:text-[#B8C7DB]">{g.meaning}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              <div className="rounded-xl bg-[#EEF4F1] p-4 dark:bg-[#172822]">
-                <h3 className="text-xs font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">الدروس التربوية:</h3>
-                <ul className="mt-1.5 space-y-1 text-sm text-[#144838] dark:text-[#B4E4D1]">
+              <div className="rounded-xl bg-[#EAF1F8] p-4 dark:bg-[#172822]">
+                <h3 className="text-xs font-semibold text-[#12694D] dark:text-[#5CC4A0]">الدروس التربوية:</h3>
+                <ul className="mt-1.5 space-y-1 text-sm text-[#0D523C] dark:text-[#B4E4D1]">
                   {selectedSeerah.moralLessons.map((m) => (
                     <li key={m}>• {m}</li>
                   ))}
                 </ul>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7DF] pt-4 text-xs dark:border-[#25302C]">
-                <p className="text-[#6B746F] dark:text-[#8A9890]">المصادر: {selectedSeerah.sources.join(' · ')}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF3] pt-4 text-xs dark:border-[#182942]">
+                <p className="text-[#5A6E85] dark:text-[#8398B5]">المصادر: {selectedSeerah.sources.join(' · ')}</p>
                 <button
                   type="button"
                   disabled={progress.completedSeerah.includes(selectedSeerah.id)}
                   onClick={() => markComplete('completedSeerah', selectedSeerah.id, 12)}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-4 text-xs font-medium ${
                     progress.completedSeerah.includes(selectedSeerah.id)
-                      ? 'bg-[#1B5E4A]/10 text-[#1B5E4A] dark:bg-[#4DA88A]/15 dark:text-[#4DA88A]'
-                      : 'bg-[#1B5E4A] text-white cursor-pointer dark:bg-[#2F7D63]'
+                      ? 'bg-[#12694D]/10 text-[#12694D] dark:bg-[#5CC4A0]/15 dark:text-[#5CC4A0]'
+                      : 'bg-[#12694D] text-white cursor-pointer dark:bg-[#1B7D5D]'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -970,8 +976,8 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                     onClick={() => setSeerahFilter(val)}
                     className={`min-h-[36px] rounded-lg px-3.5 text-xs font-medium cursor-pointer ${
                       seerahFilter === val
-                        ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                        : 'border border-[#D4CFC3] bg-white text-[#3E4742] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#C5CFC9]'
+                        ? 'bg-[#12694D] text-white dark:bg-[#1B7D5D]'
+                        : 'border border-[#C5D0E0] bg-white text-[#2B3F56] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#C5D3E4]'
                     }`}
                   >
                     {label}
@@ -988,18 +994,18 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                       onClick={() => setSelectedSeerah(s)}
                       className={`flex flex-col items-start rounded-xl border p-5 text-right cursor-pointer transition-colors ${
                         isDone
-                          ? 'border-[#1B5E4A]/40 bg-[#F2F7F4] dark:border-[#4DA88A]/40 dark:bg-[#16221D]'
-                          : 'border-[#E5E2DA] bg-white hover:border-[#1B5E4A] dark:border-[#28332F] dark:bg-[#18201D]'
+                          ? 'border-[#12694D]/40 bg-[#F2F7F4] dark:border-[#5CC4A0]/40 dark:bg-[#16221D]'
+                          : 'border-[#DCE3EE] bg-white hover:border-[#12694D] dark:border-[#1F3350] dark:bg-[#0E1C31]'
                       }`}
                     >
-                      <div className="flex w-full items-center justify-between text-xs text-[#7D602B] dark:text-[#DEC388]">
+                      <div className="flex w-full items-center justify-between text-xs text-[#7A5411] dark:text-[#E9CD8C]">
                         <span>
                           #{s.order} · {s.periodLabel}
                         </span>
-                        {isDone && <CheckCircle2 className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />}
+                        {isDone && <CheckCircle2 className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />}
                       </div>
-                      <h3 className="mt-2 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{s.titleAr}</h3>
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
+                      <h3 className="mt-2 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{s.titleAr}</h3>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
                         {s.story[ageGroup]}
                       </p>
                     </button>
@@ -1044,40 +1050,49 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         )}
 
         {/* GAMES */}
-        {activeTab === 'games' && <KidsGamesView ageGroup={ageGroup} onRecordQuiz={handleRecordQuiz} />}
+        {activeTab === 'games' && (
+          <KidsGamesView
+            ageGroup={ageGroup}
+            reviewDecisions={reviewDecisions}
+            reviewsLoaded={reviewsLoaded}
+            adminPreview={showAllForAdmin}
+            onRequestAdminPreview={isAdmin ? () => setAdminPreview(true) : undefined}
+            onRecordQuiz={handleRecordQuiz}
+          />
+        )}
 
         {/* REWARDS & PRINTABLE CERTIFICATE */}
         {activeTab === 'rewards' && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
-              <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-                <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">إجمالي النقاط</p>
-                <p className="mt-1 font-editorial text-2xl font-bold text-[#1B5E4A] tabular-nums dark:text-[#4DA88A]">
+              <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                <p className="text-xs text-[#52667D] dark:text-[#94A9C4]">إجمالي النقاط</p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#12694D] tabular-nums dark:text-[#5CC4A0]">
                   {progress.points}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-                <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">النجوم المكتسبة</p>
-                <p className="mt-1 font-editorial text-2xl font-bold text-[#9C7A3C] tabular-nums dark:text-[#DEC388]">
+              <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                <p className="text-xs text-[#52667D] dark:text-[#94A9C4]">النجوم المكتسبة</p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#9A6E1B] tabular-nums dark:text-[#E9CD8C]">
                   {progress.stars}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-                <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">الأذكار المتمَّمة</p>
-                <p className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] tabular-nums dark:text-[#EDF1EE]">
+              <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                <p className="text-xs text-[#52667D] dark:text-[#94A9C4]">الأذكار المتمَّمة</p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] tabular-nums dark:text-[#F1F5FA]">
                   {totalAdhkarDone}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-                <p className="text-xs text-[#5A635E] dark:text-[#9BA8A1]">المواظبة المتتابعة</p>
-                <p className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] tabular-nums dark:text-[#EDF1EE]">
+              <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                <p className="text-xs text-[#52667D] dark:text-[#94A9C4]">المواظبة المتتابعة</p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] tabular-nums dark:text-[#F1F5FA]">
                   {progress.streakDays} يوم
                 </p>
               </div>
             </div>
 
-            <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 print:hidden dark:border-[#28332F] dark:bg-[#18201D]">
-              <h2 className="text-lg font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+            <section className="rounded-xl border border-[#DCE3EE] bg-white p-6 print:hidden dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <h2 className="text-lg font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 الشارات والأوسمة ({unlockedBadges.length}/{KIDS_BADGES.length})
               </h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1088,23 +1103,23 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                       key={badge.id}
                       className={`rounded-xl border p-4 ${
                         isUnlocked
-                          ? 'border-[#9C7A3C]/50 bg-[#FAF6EC] dark:border-[#C7A667]/40 dark:bg-[#221E15]'
-                          : 'border-[#EAE7DF] bg-[#F7F6F2]/70 opacity-75 dark:border-[#25302C] dark:bg-[#131917]'
+                          ? 'border-[#9A6E1B]/50 bg-[#FAF6EC] dark:border-[#C7A667]/40 dark:bg-[#221E15]'
+                          : 'border-[#E4EAF3] bg-[#F5F7FB]/70 opacity-75 dark:border-[#182942] dark:bg-[#0B1728]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <Award
                           className={`h-5 w-5 ${
-                            isUnlocked ? 'text-[#9C7A3C] dark:text-[#DEC388]' : 'text-[#8C9590]'
+                            isUnlocked ? 'text-[#9A6E1B] dark:text-[#E9CD8C]' : 'text-[#8C9590]'
                           }`}
                           aria-hidden="true"
                         />
-                        <span className="text-[11px] font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+                        <span className="text-[11px] font-medium text-[#52667D] dark:text-[#94A9C4]">
                           {isUnlocked ? 'مفتوحة' : badge.requirementText}
                         </span>
                       </div>
-                      <h3 className="mt-2 text-sm font-bold text-[#1E2421] dark:text-[#EDF1EE]">{badge.title}</h3>
-                      <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">{badge.description}</p>
+                      <h3 className="mt-2 text-sm font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">{badge.title}</h3>
+                      <p className="mt-1 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">{badge.description}</p>
                     </div>
                   );
                 })}
@@ -1112,14 +1127,14 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
             </section>
 
             {/* Printable Completion Certificate */}
-            <section className="rounded-2xl border-2 border-[#9C7A3C]/60 bg-[#FAF8F3] p-6 sm:p-10 text-center dark:border-[#C7A667]/50 dark:bg-[#1A1812]">
-              <p className="text-xs font-semibold tracking-wide text-[#9C7A3C] dark:text-[#DEC388]">
+            <section className="rounded-2xl border-2 border-[#9A6E1B]/60 bg-[#FAF8F3] p-6 sm:p-10 text-center dark:border-[#C7A667]/50 dark:bg-[#1A1812]">
+              <p className="text-xs font-semibold tracking-wide text-[#9A6E1B] dark:text-[#E9CD8C]">
                 HIFZ by AMIR · براعم الإيمان 🌙
               </p>
-              <h2 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1B5E4A] dark:text-[#4DA88A]">
+              <h2 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#12694D] dark:text-[#5CC4A0]">
                 شهادة تقدير وتشجيع
               </h2>
-              <p className="mt-3 text-sm text-[#4C5550] dark:text-[#B4C0B9]">
+              <p className="mt-3 text-sm text-[#3E5168] dark:text-[#B4C0B9]">
                 تشهد منصة حِفْظ بواسطة أمير بأن البطل / البطلة:
               </p>
               <div className="mx-auto mt-3 max-w-sm print:hidden">
@@ -1129,24 +1144,24 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
                   value={certificateName}
                   onChange={(e) => setCertificateName(e.target.value)}
                   placeholder="اكتب اسمًا رمزيًا أو لقب الطفل للطباعة"
-                  className="h-10 w-full rounded-lg border border-[#C8BDA4] bg-white px-3 text-center text-sm dark:border-[#4C422E] dark:bg-[#131917]"
+                  className="h-10 w-full rounded-lg border border-[#C8BDA4] bg-white px-3 text-center text-sm dark:border-[#4C422E] dark:bg-[#0B1728]"
                 />
               </div>
-              <p className="mt-4 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              <p className="mt-4 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 {certificateName.trim() || 'برعم الإيمان المتميز'}
               </p>
-              <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-[#4C5550] dark:text-[#B4C0B9]">
+              <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-[#3E5168] dark:text-[#B4C0B9]">
                 قد اجتهد بقلب محبّ للعلم والقرآن وأتمّ <strong className="tabular-nums">{totalCompleted}</strong> درسًا
                 وقصة، وجمع <strong className="tabular-nums">{progress.points}</strong> نقطة و
                 <strong className="tabular-nums">{progress.stars}</strong> نجمة في رحلة براعم الإيمان.
               </p>
-              <p className="mt-4 text-xs text-[#7D602B] dark:text-[#DEC388]">
+              <p className="mt-4 text-xs text-[#7A5411] dark:text-[#E9CD8C]">
                 المستوى الحالي: {levelInfo.title} · {new Date().toLocaleDateString('ar-EG')}
               </p>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="mt-6 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer print:hidden dark:bg-[#2F7D63]"
+                className="mt-6 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer print:hidden dark:bg-[#1B7D5D]"
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 <span>طباعة الشهادة</span>

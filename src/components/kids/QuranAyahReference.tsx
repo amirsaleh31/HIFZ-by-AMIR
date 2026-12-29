@@ -67,13 +67,13 @@ export function QuranAyahReference({ quranRef, onNavigate, compact = false }: Qu
           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{quranRef.label}</span>
         </span>
-        <span className="text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+        <span className="text-[11px] text-[#52667D] dark:text-[#94A9C4]">
           نص موثق (Tanzil v1.1 · SHA-256)
         </span>
       </div>
 
       {loading ? (
-        <div className="mt-3 flex items-center gap-2 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+        <div className="mt-3 flex items-center gap-2 text-xs text-[#52667D] dark:text-[#94A9C4]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           <span>جارٍ تحميل الآية من النسخة الموثقة...</span>
         </div>
@@ -84,34 +84,34 @@ export function QuranAyahReference({ quranRef, onNavigate, compact = false }: Qu
           <div className="mt-3">
             <p
               dir="rtl"
-              className={`font-quran leading-[2.2] text-[#1E2421] dark:text-[#EDF1EE] ${
+              className={`font-quran leading-[2.2] text-[#0D1B2E] dark:text-[#F1F5FA] ${
                 compact ? 'text-xl' : 'text-2xl sm:text-[26px]'
               }`}
             >
               {slice.ayahs.map((ayah) => (
                 <span key={ayah.number} className="inline">
                   {ayah.text}{' '}
-                  <span className="mx-1 inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-[#9C7A3C]/40 px-1.5 text-[11px] font-sans font-medium text-[#7D602B] tabular-nums dark:border-[#C7A667]/40 dark:text-[#DEC388]">
+                  <span className="mx-1 inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-[#9A6E1B]/40 px-1.5 text-[11px] font-sans font-medium text-[#7A5411] tabular-nums dark:border-[#C7A667]/40 dark:text-[#E9CD8C]">
                     {ayah.number}
                   </span>{' '}
                 </span>
               ))}
             </p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#52667D] dark:text-[#94A9C4]">
               <span>سورة {slice.surahName}</span>
               {onNavigate && (
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => onNavigate('memorize')}
-                    className="font-medium text-[#1B5E4A] underline-offset-4 hover:underline cursor-pointer dark:text-[#4DA88A]"
+                    className="font-medium text-[#12694D] underline-offset-4 hover:underline cursor-pointer dark:text-[#5CC4A0]"
                   >
                     افتح في الحفظ
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('tafsir')}
-                    className="font-medium text-[#7D602B] underline-offset-4 hover:underline cursor-pointer dark:text-[#DEC388]"
+                    className="font-medium text-[#7A5411] underline-offset-4 hover:underline cursor-pointer dark:text-[#E9CD8C]"
                   >
                     عرض التفسير
                   </button>

@@ -91,11 +91,11 @@ function saveLocalMetaEntry(id: string, meta: LocalRevisionMeta): void {
 const STRENGTH_BADGE_CLASS: Record<MemoryStrength, string> = {
   weak: 'border-red-300 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300',
   building:
-    'border-[#DFD5C3] bg-[#FAF6EE] text-[#7D602B] dark:border-[#4A3F2B] dark:bg-[#231E15] dark:text-[#E5C98A]',
+    'border-[#DFD5C3] bg-[#FAF6EE] text-[#7A5411] dark:border-[#4A3F2B] dark:bg-[#231E15] dark:text-[#F0D89C]',
   strong:
-    'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#7ED3B6]',
+    'border-[#12694D]/30 bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#7FD6B8]',
   mastered:
-    'border-[#1B5E4A] bg-[#1B5E4A] text-white dark:border-[#4DA88A] dark:bg-[#2F7D63]',
+    'border-[#12694D] bg-[#12694D] text-white dark:border-[#5CC4A0] dark:bg-[#1B7D5D]',
 };
 
 export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => void }) {
@@ -342,12 +342,12 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
     return (
       <article
         key={item.id}
-        className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]"
+        className="rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-editorial text-xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              <h3 className="font-editorial text-xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 {surah ? surah.name : `سورة رقم ${item.surahNumber}`} · الآيات {item.startAyah}–{item.endAyah}
               </h3>
               <span
@@ -356,7 +356,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
                 {strengthInfo.labelAr}
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+            <p className="mt-1.5 text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
               الفاصل الحالي: {formatDayCount(item.intervalDays)} · الموعد:{' '}
               {new Date(item.dueDateIso).toLocaleDateString('ar-EG')} · نجاح: {item.successCount} · أخطاء:{' '}
               {item.mistakeCount}
@@ -371,8 +371,8 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
               aria-pressed={item.flaggedForExtraReview}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors ${
                 item.flaggedForExtraReview
-                  ? 'border-[#9C7A3C] bg-[#FAF6EC] text-[#7D602B] dark:border-[#C7A667] dark:bg-[#282217] dark:text-[#DEC388]'
-                  : 'border-[#D4CFC3] text-[#5A635E] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#A3B0A9]'
+                  ? 'border-[#9A6E1B] bg-[#FAF6EC] text-[#7A5411] dark:border-[#C7A667] dark:bg-[#282217] dark:text-[#E9CD8C]'
+                  : 'border-[#C5D0E0] text-[#52667D] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#B8C7DB]'
               }`}
             >
               <Flag className="h-3.5 w-3.5" aria-hidden="true" />
@@ -382,7 +382,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
               <button
                 type="button"
                 onClick={() => setHinted((p) => ({ ...p, [item.id]: !p[item.id] }))}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#9C7A3C] px-3 text-xs font-medium text-[#7D602B] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C7A667] dark:text-[#DEC388]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#9A6E1B] px-3 text-xs font-medium text-[#7A5411] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C7A667] dark:text-[#E9CD8C]"
               >
                 <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{isHinted ? 'إخفاء التلميح' : 'تلميح'}</span>
@@ -391,7 +391,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
             <button
               type="button"
               onClick={() => setRevealed((p) => ({ ...p, [item.id]: !p[item.id] }))}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469]"
             >
               {isShown ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
               <span>{isShown ? 'إخفاء الآيات' : 'إظهار للتحقق'}</span>
@@ -400,16 +400,16 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
         </div>
 
         {!isShown && isHinted && hintText && (
-          <p className="mt-3 rounded-lg border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2 font-quran text-xl text-[#1B5E4A] dark:border-[#2C3A34] dark:bg-[#141D19] dark:text-[#7ED3B6]">
+          <p className="mt-3 rounded-lg border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2 font-quran text-xl text-[#12694D] dark:border-[#2C3A34] dark:bg-[#141D19] dark:text-[#7FD6B8]">
             بداية الآية: {hintText} …
           </p>
         )}
 
         {isShown && verses.length > 0 && (
-          <div className="mt-4 rounded-lg bg-[#F7F6F2] p-5 dark:bg-[#111614]">
+          <div className="mt-4 rounded-lg bg-[#F5F7FB] p-5 dark:bg-[#07111F]">
             {verses.map((v) => (
-              <p key={v.number} className="font-quran text-xl leading-[2.3] dark:text-[#EDF1EE]">
-                {v.text} <span className="font-sans text-sm text-[#9C7A3C] tabular-nums">﴿{v.number}﴾</span>
+              <p key={v.number} className="font-quran text-xl leading-[2.3] dark:text-[#F1F5FA]">
+                {v.text} <span className="font-sans text-sm text-[#9A6E1B] tabular-nums">﴿{v.number}﴾</span>
               </p>
             ))}
           </div>
@@ -427,7 +427,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
               type="button"
               disabled={busyId === item.id}
               onClick={() => void handleGrade(item, btn.q)}
-              className="min-h-[36px] rounded-lg border border-[#D4CFC3] px-3 text-xs font-medium cursor-pointer hover:border-[#1B5E4A] hover:text-[#1B5E4A] disabled:opacity-60 dark:border-[#2E3B36] dark:hover:border-[#4DA88A] dark:hover:text-[#7ED3B6]"
+              className="min-h-[36px] rounded-lg border border-[#C5D0E0] px-3 text-xs font-medium cursor-pointer hover:border-[#12694D] hover:text-[#12694D] disabled:opacity-60 dark:border-[#2B4469] dark:hover:border-[#5CC4A0] dark:hover:text-[#7FD6B8]"
             >
               {btn.label}
             </button>
@@ -444,7 +444,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
           <h1 className="font-editorial text-3xl font-bold leading-[1.45] sm:text-4xl">
             المراجعة المتباعدة وتثبيت المحفوظ
           </h1>
-          <p className="mt-2 text-sm text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="mt-2 text-sm text-[#52667D] dark:text-[#94A9C4]">
             جدولة ذكية متدرجة (١ ← ٢ ← ٧ ← ١٤ ← ٣٠ يومًا) ولا يُصنَّف أي نطاق «متقنًا» إلا بعد ٣ مراجعات متتالية صحيحة.
           </p>
         </div>
@@ -452,7 +452,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
           <button
             type="button"
             onClick={() => onNavigate('auth')}
-            className="min-h-[40px] rounded-lg border border-[#1B5E4A] px-4 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] dark:border-[#4DA88A] dark:text-[#7ED3B6]"
+            className="min-h-[40px] rounded-lg border border-[#12694D] px-4 text-xs font-medium text-[#12694D] cursor-pointer hover:bg-[#EAF1F8] dark:border-[#5CC4A0] dark:text-[#7FD6B8]"
           >
             تسجيل الدخول للمزامنة
           </button>
@@ -460,22 +460,22 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
       </div>
 
       {notice && (
-        <p className="mt-4 rounded-lg border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2.5 text-xs text-[#6B5A34] dark:border-[#3A3222] dark:bg-[#221E15] dark:text-[#DEC388]">
+        <p className="mt-4 rounded-lg border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2.5 text-xs text-[#6B5A34] dark:border-[#3A3222] dark:bg-[#221E15] dark:text-[#E9CD8C]">
           {notice}
         </p>
       )}
 
       {loading ? (
-        <p className="mt-8 text-sm text-[#5A635E]">جاري تحميل جدول المراجعات...</p>
+        <p className="mt-8 text-sm text-[#52667D]">جاري تحميل جدول المراجعات...</p>
       ) : items.length === 0 ? (
-        <div className="mt-8 rounded-xl border border-[#E5E2DA] bg-white p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-          <p className="text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+        <div className="mt-8 rounded-xl border border-[#DCE3EE] bg-white p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+          <p className="text-sm text-[#3E5168] dark:text-[#B8C7DB]">
             لا توجد مراجعات مسجلة بعد. ابدأ بتسجيل جلسة من قسم الحفظ لتظهر هنا تلقائيًا وتُجدول بذكاء.
           </p>
           <button
             type="button"
             onClick={() => onNavigate('memorize')}
-            className="mt-5 inline-flex min-h-[40px] items-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+            className="mt-5 inline-flex min-h-[40px] items-center rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
           >
             الانتقال إلى قسم الحفظ
           </button>
@@ -483,10 +483,10 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
       ) : (
         <div className="mt-8 space-y-10">
           {/* 7-Day Weekly Revision Plan */}
-          <section className="rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+          <section className="rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
             <div className="flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">خطة المراجعة الأسبوعية</h2>
+              <CalendarDays className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">خطة المراجعة الأسبوعية</h2>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
               {weeklyPlan.map((day) => (
@@ -494,15 +494,15 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
                   key={day.isoDate}
                   className={`rounded-lg border p-3 text-center ${
                     day.dayIndex === 0 && day.items.length > 0
-                      ? 'border-[#1B5E4A]/40 bg-[#EEF4F1] dark:border-[#4DA88A]/40 dark:bg-[#192822]'
-                      : 'border-[#EAE7DF] bg-[#FAF9F6] dark:border-[#25302C] dark:bg-[#111614]'
+                      ? 'border-[#12694D]/40 bg-[#EAF1F8] dark:border-[#5CC4A0]/40 dark:bg-[#132540]'
+                      : 'border-[#E4EAF3] bg-[#F0F4FA] dark:border-[#182942] dark:bg-[#07111F]'
                   }`}
                 >
-                  <p className="text-[11px] font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{day.labelAr}</p>
-                  <p className="mt-1 font-editorial text-xl font-bold tabular-nums text-[#1B5E4A] dark:text-[#7ED3B6]">
+                  <p className="text-[11px] font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{day.labelAr}</p>
+                  <p className="mt-1 font-editorial text-xl font-bold tabular-nums text-[#12694D] dark:text-[#7FD6B8]">
                     {day.items.length}
                   </p>
-                  <p className="text-[10px] text-[#6B746F] dark:text-[#8A9890]">
+                  <p className="text-[10px] text-[#5A6E85] dark:text-[#8398B5]">
                     {day.items.length === 1 ? 'موضع' : 'مواضع'}
                   </p>
                 </div>
@@ -521,20 +521,20 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
           )}
 
           <section>
-            <h2 className="text-base font-semibold text-[#1E2421] tabular-nums dark:text-[#EDF1EE]">
+            <h2 className="text-base font-semibold text-[#0D1B2E] tabular-nums dark:text-[#F1F5FA]">
               مستحقة اليوم ({dueItems.length})
             </h2>
             <div className="mt-4 space-y-4">
-              {dueItems.length ? dueItems.map(renderCard) : <p className="text-sm text-[#5A635E]">لا توجد مراجعات عاجلة الآن.</p>}
+              {dueItems.length ? dueItems.map(renderCard) : <p className="text-sm text-[#52667D]">لا توجد مراجعات عاجلة الآن.</p>}
             </div>
           </section>
 
           <section>
-            <h2 className="text-base font-semibold text-[#1E2421] tabular-nums dark:text-[#EDF1EE]">
+            <h2 className="text-base font-semibold text-[#0D1B2E] tabular-nums dark:text-[#F1F5FA]">
               مجدولة لاحقًا ({upcomingItems.length})
             </h2>
             <div className="mt-4 space-y-4">
-              {upcomingItems.length ? upcomingItems.map(renderCard) : <p className="text-sm text-[#5A635E]">لا توجد مراجعات مجدولة لاحقًا.</p>}
+              {upcomingItems.length ? upcomingItems.map(renderCard) : <p className="text-sm text-[#52667D]">لا توجد مراجعات مجدولة لاحقًا.</p>}
             </div>
           </section>
         </div>
@@ -542,7 +542,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (route: AppRoute) => vo
 
       {errorLogs.length > 0 && (
         <section className="mt-10 rounded-xl border border-[#E7DCC4] bg-[#FAF6EC] p-6 dark:border-[#3A3222] dark:bg-[#221E15]">
-          <h2 className="text-sm font-semibold text-[#7D602B] dark:text-[#DEC388]">
+          <h2 className="text-sm font-semibold text-[#7A5411] dark:text-[#E9CD8C]">
             سجل المواضع التي تكررت فيها الأخطاء (للمراجعة المركزة)
           </h2>
           <ul className="mt-3 space-y-2 text-xs text-[#4C4128] dark:text-[#DECFA9]">

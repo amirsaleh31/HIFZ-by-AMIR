@@ -19,6 +19,15 @@ import {
   handleFirestoreError,
   isOfflineOrUnavailableError,
 } from '../lib/firestore-errors';
+import {
+  DEFAULT_RECITER_FOLDER,
+  findValidReciter,
+  loadPreferredReciter,
+  loadPreferredReciterRecord,
+  reconcileCloudAndLocalPreferredReciter,
+  savePreferredReciter,
+} from '../lib/preferred-reciter';
+import type { StaffRole } from '../lib/rbac';
 
 export type AuthProviderKind = 'password' | 'google.com' | 'other';
 
@@ -69,12 +78,15 @@ export interface UserSettingsDoc {
   weeklyPlanDays: number;
   monthlyTargetAyahs: number;
   kidsMinimalMode: boolean;
+  /** Client-only timestamp extracted from Firestore `updatedAt` (never written back directly). */
+  updatedAtMs?: number;
 }
 
 interface AuthContextValue {
   user: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  staffRole: StaffRole | null;
   profile: UserProfileDoc | null;
   settings: UserSettingsDoc | null;
   dbOffline: boolean;
@@ -89,7 +101,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const DEFAULT_SETTINGS: Omit<UserSettingsDoc, 'uid'> = {
   theme: 'light',
-  preferredReciter: 'Alafasy_128kbps',
+  preferredReciter: DEFAULT_RECITER_FOLDER,
   playbackRate: 1,
   weeklyPlanDays: 5,
   monthlyTargetAyahs: 100,
@@ -101,8 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfileDoc | null>(null);
   const [settings, setSettings] = useState<UserSettingsDoc | null>(null);
+  const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
   const [dbOffline, setDbOffline] = useState(false);
   const lastLoginSyncedUidRef = useRef<string | null>(null);
+  const authSeqRef = useRef<number>(0);
 
   const isAdmin = Boolean(user && user.email === ADMIN_EMAIL && user.emailVerified);
 
@@ -112,7 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const loadUserDocs = useCallback(async (u: User) => {
+  const loadUserDocs = useCallback(async (u: User, seq?: number) => {
+    const isStale = () => seq !== undefined && authSeqRef.current !== seq;
     const providerKind = resolveAuthProvider(u);
     const cleanEmail = (u.email || '').trim().slice(0, 160);
     const cleanPhoto = (u.photoURL || '').trim().slice(0, 600);
@@ -150,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        if (isStale()) return;
         setProfile({
           uid: u.uid,
           displayName: String(d.displayName || u.displayName || 'متعلم'),
@@ -196,9 +212,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        if (isStale()) return;
         lastLoginSyncedUidRef.current = u.uid;
         setProfile(initial);
       } else {
+        if (isStale()) return;
         setProfile({
           uid: u.uid,
           displayName: (u.displayName || u.email?.split('@')[0] || 'متعلم').slice(0, 80),
@@ -219,24 +237,88 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const settingsSnap = await getDoc(settingsRef);
       if (settingsSnap.exists()) {
         const s = settingsSnap.data();
+        const cloudUpdatedIso = toIsoDateString(s.updatedAt);
+        const cloudUpdatedAtMs = cloudUpdatedIso ? Date.parse(cloudUpdatedIso) || 0 : 0;
+        const localRec = loadPreferredReciterRecord(u.uid);
+        const reconciled = reconcileCloudAndLocalPreferredReciter({
+          localRecord: localRec,
+          cloudFolder: typeof s.preferredReciter === 'string' ? s.preferredReciter : null,
+          cloudUpdatedAtMs,
+        });
+
+        if (reconciled.shouldPersistLocal) {
+          savePreferredReciter(u.uid, reconciled.record.folder, {
+            source: reconciled.record.source,
+            updatedAtMs: reconciled.record.updatedAtMs,
+          });
+        }
+        if (reconciled.shouldPushCloud && u.emailVerified) {
+          void updateDoc(settingsRef, {
+            preferredReciter: reconciled.record.folder.slice(0, 80),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {
+            // Best-effort cloud sync when offline; local remains authoritative
+          });
+        }
+
+        if (isStale()) return;
         setSettings({
           uid: u.uid,
           theme: s.theme === 'dark' ? 'dark' : 'light',
-          preferredReciter: String(s.preferredReciter || DEFAULT_SETTINGS.preferredReciter),
+          preferredReciter: reconciled.record.folder,
           playbackRate: Number(s.playbackRate || 1),
           weeklyPlanDays: Number(s.weeklyPlanDays || 5),
           monthlyTargetAyahs: Number(s.monthlyTargetAyahs || 100),
           kidsMinimalMode: Boolean(s.kidsMinimalMode),
+          updatedAtMs: Math.max(cloudUpdatedAtMs, reconciled.record.updatedAtMs),
         });
       } else if (u.emailVerified) {
-        const initialSettings: UserSettingsDoc = { uid: u.uid, ...DEFAULT_SETTINGS };
+        const seededReciter = loadPreferredReciter(u.uid).folder;
+        const initialSettings: UserSettingsDoc = {
+          uid: u.uid,
+          ...DEFAULT_SETTINGS,
+          preferredReciter: seededReciter,
+        };
         await setDoc(settingsRef, {
-          ...initialSettings,
+          theme: initialSettings.theme,
+          preferredReciter: initialSettings.preferredReciter,
+          playbackRate: initialSettings.playbackRate,
+          weeklyPlanDays: initialSettings.weeklyPlanDays,
+          monthlyTargetAyahs: initialSettings.monthlyTargetAyahs,
+          kidsMinimalMode: initialSettings.kidsMinimalMode,
           updatedAt: serverTimestamp(),
         });
+        if (isStale()) return;
         setSettings(initialSettings);
       }
-      setDbOffline(false);
+
+      // Resolve elevated staff role fail-closed from staff_roles/{uid} (never from user-writable profile)
+      if (isStale()) return;
+      if (u.email === ADMIN_EMAIL && u.emailVerified) {
+        setStaffRole('super_admin');
+      } else if (u.emailVerified) {
+        try {
+          const staffSnap = await getDoc(doc(db, 'staff_roles', u.uid));
+          if (isStale()) return;
+          if (staffSnap.exists()) {
+            const sd = staffSnap.data();
+            const r = sd.role;
+            if (sd.active === true && (r === 'scholar_reviewer' || r === 'researcher' || r === 'teacher')) {
+              setStaffRole(r);
+            } else {
+              setStaffRole(null);
+            }
+          } else {
+            setStaffRole(null);
+          }
+        } catch {
+          if (!isStale()) setStaffRole(null);
+        }
+      } else {
+        setStaffRole(null);
+      }
+
+      if (!isStale()) setDbOffline(false);
     } catch (error) {
       if (isOfflineOrUnavailableError(error)) {
         setDbOffline(true);
@@ -269,10 +351,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++authSeqRef.current;
       setUser(nextUser);
       if (nextUser) {
         try {
-          await loadUserDocs(nextUser);
+          await loadUserDocs(nextUser, seq);
         } catch {
           // Keep user authenticated so verification/error banner can display gracefully
         }
@@ -280,8 +363,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         lastLoginSyncedUidRef.current = null;
         setProfile(null);
         setSettings(null);
+        setStaffRole(null);
       }
-      setAuthReady(true);
+      if (authSeqRef.current === seq) {
+        setAuthReady(true);
+      }
     });
     return unsub;
   }, [loadUserDocs]);
@@ -381,31 +467,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const saveSettings = useCallback(
     async (partial: Partial<Omit<UserSettingsDoc, 'uid'>>) => {
-      if (!user || !user.emailVerified) return;
+      if (!user) return;
+      const validPreferred =
+        partial.preferredReciter !== undefined
+          ? findValidReciter(partial.preferredReciter)?.folder ?? null
+          : null;
+      if (validPreferred) {
+        savePreferredReciter(user.uid, validPreferred, { source: 'local' });
+      }
+      if (!user.emailVerified) return;
+
       const ref = doc(db, 'user_settings', user.uid);
-      const next: UserSettingsDoc = {
+      const nextPreferred = (
+        validPreferred ??
+        settings?.preferredReciter ??
+        loadPreferredReciter(user.uid).folder ??
+        DEFAULT_SETTINGS.preferredReciter
+      ).slice(0, 80);
+
+      const firestorePayload = {
         uid: user.uid,
         theme: partial.theme ?? settings?.theme ?? 'light',
-        preferredReciter: (partial.preferredReciter ?? settings?.preferredReciter ?? DEFAULT_SETTINGS.preferredReciter).slice(0, 80),
+        preferredReciter: nextPreferred,
         playbackRate: Math.max(0.5, Math.min(2.0, Number(partial.playbackRate ?? settings?.playbackRate ?? 1))),
         weeklyPlanDays: Math.max(1, Math.min(7, Math.round(partial.weeklyPlanDays ?? settings?.weeklyPlanDays ?? 5))),
         monthlyTargetAyahs: Math.max(1, Math.min(6236, Math.round(partial.monthlyTargetAyahs ?? settings?.monthlyTargetAyahs ?? 100))),
         kidsMinimalMode: Boolean(partial.kidsMinimalMode ?? settings?.kidsMinimalMode ?? false),
       };
+      const nowMs = Date.now();
+      const next: UserSettingsDoc = { ...firestorePayload, updatedAtMs: nowMs };
       try {
         const snap = await getDoc(ref);
         if (snap.exists()) {
           await updateDoc(ref, {
-            theme: next.theme,
-            preferredReciter: next.preferredReciter,
-            playbackRate: next.playbackRate,
-            weeklyPlanDays: next.weeklyPlanDays,
-            monthlyTargetAyahs: next.monthlyTargetAyahs,
-            kidsMinimalMode: next.kidsMinimalMode,
+            theme: firestorePayload.theme,
+            preferredReciter: firestorePayload.preferredReciter,
+            playbackRate: firestorePayload.playbackRate,
+            weeklyPlanDays: firestorePayload.weeklyPlanDays,
+            monthlyTargetAyahs: firestorePayload.monthlyTargetAyahs,
+            kidsMinimalMode: firestorePayload.kidsMinimalMode,
             updatedAt: serverTimestamp(),
           });
         } else {
-          await setDoc(ref, { ...next, updatedAt: serverTimestamp() });
+          await setDoc(ref, { ...firestorePayload, updatedAt: serverTimestamp() });
+        }
+        if (validPreferred) {
+          savePreferredReciter(user.uid, validPreferred, {
+            source: 'cloud',
+            updatedAtMs: nowMs,
+          });
         }
         setSettings(next);
         setDbOffline(false);
@@ -437,6 +547,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ['hadith_progress', 'ownerId'],
       ['difficult_words', 'ownerId'],
       ['mushaf_bookmarks', 'ownerId'],
+      ['dhikr_progress', 'ownerId'],
+      ['library_bookmarks', 'ownerId'],
+      ['challenge_participations', 'ownerId'],
     ];
     for (const [colName, ownerField] of ownedCollections) {
       try {
@@ -453,8 +566,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await deleteDoc(doc(db, 'mushaf_progress', user.uid)).catch(() => {});
       await deleteDoc(doc(db, 'user_settings', user.uid));
       await deleteDoc(doc(db, 'users', user.uid));
+      lastLoginSyncedUidRef.current = null;
       setProfile(null);
       setSettings(null);
+      setStaffRole(null);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}`);
     }
@@ -466,6 +581,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         authReady,
         isAdmin,
+        staffRole,
         profile,
         settings,
         dbOffline,

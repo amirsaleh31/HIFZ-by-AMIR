@@ -1,8 +1,8 @@
-import { ChevronDown, Menu, Moon, Search, Sun, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { HifzLogo } from '../common/HifzLogo';
-import { PWAInstallButton } from '../common/PWAStatusWidgets';
+import { Menu, Moon, Search, Sun, User } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { ROUTE_META } from '../../lib/navigation-config';
 import type { AppRoute } from '../../types/navigation';
+import { HifzLogo } from '../common/HifzLogo';
 
 interface HeaderProps {
   currentRoute: AppRoute;
@@ -10,246 +10,110 @@ interface HeaderProps {
   isDark: boolean;
   onToggleTheme: () => void;
   onOpenSearch: () => void;
+  onOpenMobileMenu: () => void;
 }
 
-const PRIMARY_LINKS: Array<{ route: AppRoute; label: string }> = [
-  { route: 'mushaf', label: 'المصحف الشريف' },
-  { route: 'memorize', label: 'الحفظ' },
-  { route: 'review', label: 'المراجعة' },
-  { route: 'recite', label: 'التسميع' },
-  { route: 'reciters', label: 'القراء' },
-  { route: 'hadith', label: 'الأحاديث' },
-  { route: 'tafsir', label: 'التفسير' },
-  { route: 'seerah', label: 'السيرة' },
-  { route: 'tajweed', label: 'التجويد' },
-];
-
-const MORE_LINKS: Array<{ route: AppRoute; label: string }> = [
-  { route: 'kids', label: 'براعم الإيمان (الأطفال)' },
-  { route: 'listen', label: 'الاستماع للتلاوة' },
-  { route: 'dashboard', label: 'لوحة التقدم' },
-  { route: 'settings', label: 'الإعدادات' },
-  { route: 'ask-religion', label: 'اسأل عن دينك' },
-  { route: 'assistant', label: 'المساعد التعليمي' },
-  { route: 'sources', label: 'المصادر والتحقق' },
-  { route: 'privacy', label: 'سياسة الخصوصية' },
-  { route: 'about', label: 'من نحن' },
-  { route: 'install', label: 'تثبيت ومشاركة التطبيق' },
-];
-
-export function Header({ currentRoute, onNavigate, isDark, onToggleTheme, onOpenSearch }: HeaderProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onDocClick = (event: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
-        setMoreOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMoreOpen(false);
-        setMobileOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
-  const handleNav = (route: AppRoute) => {
-    onNavigate(route);
-    setMobileOpen(false);
-    setMoreOpen(false);
-  };
-
-  const isMoreActive = MORE_LINKS.some((l) => l.route === currentRoute);
+/**
+ * Clean, single-row top utility bar designed to pair with the desktop collapsible sidebar
+ * and the mobile bottom navigation bar.
+ * Mobile height: 56px (+ 58px bottom nav = 114px total sticky, under 15% of typical viewport).
+ */
+export function Header({
+  currentRoute,
+  onNavigate,
+  isDark,
+  onToggleTheme,
+  onOpenSearch,
+  onOpenMobileMenu,
+}: HeaderProps) {
+  const { user, profile } = useAuth();
+  const meta = ROUTE_META[currentRoute];
+  const displayName = user
+    ? profile?.displayName || user.displayName || user.email?.split('@')[0] || 'الحساب'
+    : 'الحساب';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E5E2DA] bg-[#F7F6F2]/95 backdrop-blur-sm dark:border-[#28332F] dark:bg-[#111614]/95">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-1.5 sm:gap-4 lg:gap-6 px-2.5 sm:px-6 lg:px-8">
-        {/* Zone 1: Single-line brand mark */}
-        <button
-          type="button"
-          onClick={() => handleNav('home')}
-          className="inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-85"
-          aria-label="العودة إلى الصفحة الرئيسية لمنصة HIFZ by AMIR – حِفْظ بواسطة أمير"
-        >
-          <HifzLogo variant="compact" />
-        </button>
+    <header className="sticky top-0 z-30 border-b border-[#DCE3EE] bg-white/95 backdrop-blur-md dark:border-[#1F3350] dark:bg-[#0B1728]/95">
+      <div className="mx-auto flex h-14 lg:h-16 max-w-6xl items-center justify-between gap-3 px-3 sm:px-6 lg:px-8">
+        {/* Zone 1: Brand mark on mobile/tablet; crisp current section title on desktop */}
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            aria-label="فتح قائمة أقسام المنصة"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE3EE] text-[#102A43] cursor-pointer hover:bg-[#EEF2F7] lg:hidden dark:border-[#1F3350] dark:text-[#F1F5FA] dark:hover:bg-[#142640]"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
 
-        {/* Zone 2: Unified desktop navigation + "المزيد" dropdown */}
-        <nav className="hidden md:flex items-center gap-1.5 lg:gap-3" aria-label="التنقل الرئيسي">
-          {PRIMARY_LINKS.map((link) => {
-            const active = currentRoute === link.route;
-            return (
-              <button
-                key={link.route}
-                type="button"
-                onClick={() => handleNav(link.route)}
-                className={`relative py-1 text-[12px] lg:text-[13.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
-                  active
-                    ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
-                    : 'text-[#4C5550] hover:text-[#1E2421] dark:text-[#A3B0A9] dark:hover:text-[#EDF1EE]'
-                }`}
-              >
-                {link.label}
-                {active && (
-                  <span
-                    className="absolute inset-x-0 -bottom-[21px] h-[2px] bg-[#1B5E4A] dark:bg-[#4DA88A]"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-85 lg:hidden"
+            aria-label="العودة إلى الرئيسية — HIFZ by AMIR"
+          >
+            <HifzLogo variant="compact" />
+          </button>
 
-          <div ref={moreRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              aria-expanded={moreOpen}
-              aria-haspopup="menu"
-              className={`inline-flex items-center gap-1 py-1 text-[13px] lg:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
-                isMoreActive || moreOpen
-                  ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
-                  : 'text-[#4C5550] hover:text-[#1E2421] dark:text-[#A3B0A9] dark:hover:text-[#EDF1EE]'
-              }`}
-            >
-              <span>المزيد</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-
-            {moreOpen && (
-              <div
-                role="menu"
-                aria-label="أقسام إضافية"
-                className="absolute left-0 top-full mt-3 w-56 rounded-xl border border-[#E5E2DA] bg-white p-1.5 shadow-lg dark:border-[#28332F] dark:bg-[#18201D]"
-              >
-                {MORE_LINKS.map((item) => {
-                  const active = currentRoute === item.route;
-                  return (
-                    <button
-                      key={item.route}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => handleNav(item.route)}
-                      className={`flex min-h-[38px] w-full items-center rounded-lg px-3 text-right text-xs font-medium cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#1F2E28] dark:text-[#7ED3B6]'
-                          : 'text-[#333B37] hover:bg-[#F3F2ED] dark:text-[#CBD4CE] dark:hover:bg-[#222D28]'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="hidden min-w-0 lg:flex lg:items-center lg:gap-2">
+            <span className="truncate font-editorial text-lg font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
+              {meta?.titleAr ?? 'HIFZ by AMIR'}
+            </span>
+            {meta?.groupLabelAr && meta.route !== 'home' && (
+              <span className="text-xs text-[#5A6E85] whitespace-nowrap shrink-0 dark:text-[#8DA3BF]">
+                · {meta.groupLabelAr}
+              </span>
             )}
           </div>
-        </nav>
+        </div>
 
-        {/* Zone 3: Search, theme toggle & primary account action */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Zone 2: Clean global search trigger */}
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          aria-label="فتح البحث الشامل في المنصة"
+          className="hidden md:inline-flex h-10 w-full max-w-sm items-center justify-between gap-2 rounded-xl border border-[#DCE3EE] bg-[#F5F7FB] px-3.5 text-xs text-[#5A6E85] cursor-pointer transition-colors hover:border-[#B4842A]/60 hover:text-[#102A43] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#8DA3BF] dark:hover:border-[#D8AD54]/60 dark:hover:text-[#F1F5FA]"
+        >
+          <span className="inline-flex items-center gap-2 truncate">
+            <Search className="h-4 w-4 shrink-0 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
+            <span className="truncate">ابحث عن آية، سورة، درس، أو كتاب...</span>
+          </span>
+          <kbd className="font-mono text-[10px] text-[#7A8EA6] shrink-0 dark:text-[#6F86A4]" dir="ltr">
+            Ctrl K
+          </kbd>
+        </button>
+
+        {/* Zone 3: Primary actions (Mobile search + Theme + Account) */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onOpenSearch}
-            aria-label="بحث شامل في الموقع"
-            title="بحث شامل (Ctrl+K)"
-            className="inline-flex h-9 min-w-9 sm:h-10 md:w-10 items-center justify-center gap-1 rounded-lg border border-[#1B5E4A]/35 bg-[#EEF4F1] px-2 min-[360px]:px-2.5 md:px-0 text-[#1B5E4A] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#DFEBE5] dark:border-[#4DA88A]/45 dark:bg-[#192822] dark:text-[#7ED3B6] dark:hover:bg-[#21352D]"
+            aria-label="بحث شامل"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE3EE] bg-[#F5F7FB] text-[#102A43] cursor-pointer hover:bg-[#E7EDF6] md:hidden dark:border-[#1F3350] dark:bg-[#11223B] dark:text-[#E0BC6D]"
           >
-            <Search className="h-4 w-4 shrink-0 stroke-[2.2]" aria-hidden="true" />
-            <span className="hidden min-[360px]:inline md:hidden text-xs font-semibold">بحث</span>
+            <Search className="h-4 w-4" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={isDark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
-            title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#3E4742] cursor-pointer transition-colors duration-150 hover:bg-[#ECEAE3] dark:border-[#28332F] dark:text-[#C5CFC9] dark:hover:bg-[#1E2724]"
+            aria-label={isDark ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن'}
+            title={isDark ? 'الوضع الفاتح' : 'الوضع الداكن'}
+            className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-[#DCE3EE] bg-white text-[#3E5168] cursor-pointer transition-colors hover:bg-[#EEF2F7] hover:text-[#102A43] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#E0BC6D] dark:hover:bg-[#162B4A]"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
           </button>
 
           <button
             type="button"
-            onClick={() => handleNav('auth')}
-            className="inline-flex h-9 sm:h-10 items-center justify-center rounded-lg bg-[#1B5E4A] px-2.5 sm:px-4 text-xs sm:text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            onClick={() => onNavigate('auth')}
+            className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-xl bg-[#102A43] px-3 sm:px-4 text-xs sm:text-[13px] font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:bg-[#0A1D30] dark:bg-[#D8AD54] dark:text-[#07111F] dark:hover:bg-[#E7C87E]"
           >
-            الحساب
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label={mobileOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
-            aria-expanded={mobileOpen}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-[#E5E2DA] text-[#1E2421] cursor-pointer md:hidden dark:border-[#28332F] dark:text-[#EDF1EE]"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="max-w-[90px] truncate">{user ? displayName : 'دخول'}</span>
           </button>
         </div>
       </div>
-
-      {/* Unified mobile navigation drawer */}
-      {mobileOpen && (
-        <div className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-[#E5E2DA] bg-[#FFFFFF] px-4 py-4 md:hidden dark:border-[#28332F] dark:bg-[#161D1A]">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              onOpenSearch();
-            }}
-            className="mb-3 flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-[#D4CFC3] bg-[#FAF9F6] px-3 text-right text-sm text-[#4C5550] cursor-pointer dark:border-[#2E3B36] dark:bg-[#131917] dark:text-[#A3B0A9]"
-          >
-            <Search className="h-4 w-4 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-            <span>ابحث عن أي شيء في الموقع...</span>
-          </button>
-          <nav className="flex flex-col gap-1" aria-label="قائمة الجوال">
-            {[...PRIMARY_LINKS, ...MORE_LINKS].map((link) => {
-              const active = currentRoute === link.route;
-              return (
-                <button
-                  key={link.route}
-                  type="button"
-                  onClick={() => handleNav(link.route)}
-                  className={`flex min-h-[42px] items-center justify-between rounded-lg px-3 text-right text-sm font-medium cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#1F2E28] dark:text-[#7ED3B6]'
-                      : 'text-[#333B37] hover:bg-[#F3F2ED] dark:text-[#CBD4CE] dark:hover:bg-[#1E2724]'
-                  }`}
-                >
-                  {link.label}
-                </button>
-              );
-            })}
-            <div className="mt-2 space-y-2 pt-3 border-t border-[#E5E2DA] dark:border-[#28332F]">
-              <PWAInstallButton
-                label="تثبيت HIFZ"
-                variant="primary"
-                onOpenInstallPage={() => handleNav('install')}
-                className="w-full"
-              />
-              <button
-                type="button"
-                onClick={() => handleNav('auth')}
-                className="flex min-h-[42px] w-full items-center justify-center rounded-lg border border-[#1B5E4A] bg-white px-4 text-sm font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6] dark:hover:bg-[#192822]"
-              >
-                الدخول وإنشاء الحساب
-              </button>
-            </div>
-          </nav>
-        </div>
-      )}
     </header>
   );
 }

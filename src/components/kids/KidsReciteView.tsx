@@ -1,7 +1,8 @@
 import { CheckCircle2, Heart, Mic, Pause, Play, Sparkles, Star } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { claimActiveAudio, registerAudioStopHandler } from '../../lib/audio-coordinator';
-import { buildEveryAyahUrl, VERIFIED_RECITERS } from '../../lib/audio-recitation';
+import { buildEveryAyahUrl } from '../../lib/audio-recitation';
 import { loadVerifiedQuran, type VerifiedQuranState } from '../../lib/quran-loader';
 import type { KidsAgeGroup } from '../../types/kids';
 import type { AppRoute } from '../../types/navigation';
@@ -41,8 +42,9 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
   const [encouragement, setEncouragement] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  const { preferredReciter } = useAudioPlayer();
   const allowedSurahNums = AGE_CURATED_SURAHS[ageGroup];
-  const defaultReciter = VERIFIED_RECITERS[0]; // Alafasy
+  const defaultReciter = preferredReciter;
 
   useEffect(() => {
     let active = true;
@@ -80,6 +82,10 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
       stopAudio();
     };
   }, []);
+
+  useEffect(() => {
+    stopAudio();
+  }, [defaultReciter.folder]);
 
   const surah = useMemo(
     () => quran?.bundle.surahs.find((s) => s.number === selectedSurah) ?? null,
@@ -127,7 +133,7 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
 
   if (!quran || !surah) {
     return (
-      <div className="rounded-xl border border-[#E5E2DA] bg-white p-8 text-center text-sm text-[#5A635E] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#9BA8A1]">
+      <div className="rounded-xl border border-[#DCE3EE] bg-white p-8 text-center text-sm text-[#52667D] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#94A9C4]">
         جاري تجهيز السور القصيرة الموثقة لبراعمنا...
       </div>
     );
@@ -140,19 +146,19 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
       <section className="rounded-2xl border border-[#DFD9CB] bg-[#FAF8F3] p-6 dark:border-[#2C3A34] dark:bg-[#141D19]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9C7A3C] dark:text-[#DEC388]">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A6E1B] dark:text-[#E9CD8C]">
               <Heart className="h-3.5 w-3.5" aria-hidden="true" />
               <span>جلسة تسميع لطيفة ومناسبة للعمر ({ageGroup})</span>
             </p>
-            <h2 className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+            <h2 className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
               استمع، ردّد، وتعلّم بهدوء
             </h2>
-            <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
+            <p className="mt-1 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
               بدون أي عقاب أو استعجال — كل محاولة صادقة تكسبك نجمة تشجيعية ونقاطًا جميلة.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#9C7A3C]/40 bg-white px-3 py-1.5 font-semibold text-[#7D602B] dark:border-[#C7A667]/40 dark:bg-[#18201D] dark:text-[#DEC388]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#9A6E1B]/40 bg-white px-3 py-1.5 font-semibold text-[#7A5411] dark:border-[#C7A667]/40 dark:bg-[#0E1C31] dark:text-[#E9CD8C]">
               <Star className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{sessionDoneCount} محطة مكتملة اليوم</span>
             </span>
@@ -178,8 +184,8 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
                 }}
                 className={`min-h-[38px] rounded-lg px-3.5 text-xs font-medium cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                    : 'border border-[#D4CFC3] bg-white text-[#3E4742] hover:border-[#1B5E4A] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#C5CFC9]'
+                    ? 'bg-[#12694D] text-white dark:bg-[#1B7D5D]'
+                    : 'border border-[#C5D0E0] bg-white text-[#2B3F56] hover:border-[#12694D] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#C5D3E4]'
                 }`}
               >
                 {s.name}
@@ -192,19 +198,19 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
       {encouragement && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-[#1B5E4A]/30 bg-[#EEF4F1] px-5 py-3.5 text-sm font-medium text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#172822] dark:text-[#A8DFCA]"
+          className="flex items-center gap-2.5 rounded-xl border border-[#12694D]/30 bg-[#EAF1F8] px-5 py-3.5 text-sm font-medium text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#172822] dark:text-[#A8DFCA]"
         >
-          <Sparkles className="h-5 w-5 shrink-0 text-[#9C7A3C] dark:text-[#DEC388]" aria-hidden="true" />
+          <Sparkles className="h-5 w-5 shrink-0 text-[#9A6E1B] dark:text-[#E9CD8C]" aria-hidden="true" />
           <span>{encouragement}</span>
         </div>
       )}
 
       {/* Large Gentle Reading & Practice Card */}
-      <section className="rounded-2xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE7DF] pb-4 dark:border-[#25302C]">
+      <section className="rounded-2xl border border-[#DCE3EE] bg-white p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EAF3] pb-4 dark:border-[#182942]">
           <div>
-            <h3 className="font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">{surah.name}</h3>
-            <p className="text-xs text-[#6B746F] tabular-nums dark:text-[#8A9890]">
+            <h3 className="font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">{surah.name}</h3>
+            <p className="text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
               الآيات {safeIdx + 1}–{Math.min(surah.ayahs.length, safeIdx + chunkSize)} من {surah.ayahs.length}
             </p>
           </div>
@@ -212,16 +218,16 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
             <button
               type="button"
               onClick={() => setHideText((v) => !v)}
-              className="min-h-[38px] rounded-lg border border-[#9C7A3C] px-3.5 text-xs font-medium text-[#7D602B] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C5A059] dark:text-[#DEC388]"
+              className="min-h-[38px] rounded-lg border border-[#9A6E1B] px-3.5 text-xs font-medium text-[#7A5411] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#E0BC6D] dark:text-[#E9CD8C]"
             >
               {hideText ? 'أظهر الآيات للتعلّم' : 'أخفِ الآيات لأحاول بنفسي'}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('recite')}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
             >
-              <Mic className="h-3.5 w-3.5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+              <Mic className="h-3.5 w-3.5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
               <span>تجربة الميكروفون</span>
             </button>
           </div>
@@ -233,14 +239,14 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
             return (
               <div
                 key={ayah.number}
-                className="rounded-xl border border-[#EAE7DF] bg-[#FAF9F6] p-5 dark:border-[#28332F] dark:bg-[#131917]"
+                className="rounded-xl border border-[#E4EAF3] bg-[#F0F4FA] p-5 dark:border-[#1F3350] dark:bg-[#0B1728]"
               >
-                <div className="flex items-center justify-between gap-2 pb-3 text-xs text-[#6B746F] dark:text-[#8A9890]">
+                <div className="flex items-center justify-between gap-2 pb-3 text-xs text-[#5A6E85] dark:text-[#8398B5]">
                   <span className="tabular-nums">آية {ayah.number}</span>
                   <button
                     type="button"
                     onClick={() => handlePlayAyah(ayah.number)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-3 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#12694D] px-3 text-xs font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
                   >
                     {isPlaying ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
                     <span>{isPlaying ? 'إيقاف الصوت' : `استمع بصوت ${defaultReciter.nameAr}`}</span>
@@ -251,17 +257,17 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
                   <button
                     type="button"
                     onClick={() => setHideText(false)}
-                    className="w-full rounded-lg border border-dashed border-[#C8BDA4] py-8 text-center text-sm text-[#6B5A34] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#4A3F2B] dark:text-[#DEC388]"
+                    className="w-full rounded-lg border border-dashed border-[#C8BDA4] py-8 text-center text-sm text-[#6B5A34] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#4A3F2B] dark:text-[#E9CD8C]"
                   >
                     حاول قراءة الآية من قلبك، أو اضغط هنا لإظهارها بكل هدوء ✨
                   </button>
                 ) : (
                   <p
                     dir="rtl"
-                    className="text-center font-quran text-3xl leading-[2.4] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]"
+                    className="text-center font-quran text-3xl leading-[2.4] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]"
                   >
                     {ayah.text}{' '}
-                    <span className="font-sans text-lg text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
+                    <span className="font-sans text-lg text-[#9A6E1B] tabular-nums dark:text-[#E0BC6D]">
                       ﴿{ayah.number}﴾
                     </span>
                   </p>
@@ -277,14 +283,14 @@ export function KidsReciteView({ ageGroup, onReward, onNavigate }: KidsReciteVie
           </p>
         )}
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#EAE7DF] dark:border-[#25302C]">
-          <p className="text-[11px] text-[#6B746F] dark:text-[#8A9890]">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#E4EAF3] dark:border-[#182942]">
+          <p className="text-[11px] text-[#5A6E85] dark:text-[#8398B5]">
             النص من Tanzil Uthmani v1.1 الموثق بدون أي تعديل.
           </p>
           <button
             type="button"
             onClick={handleFinishPracticeStep}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#1B5E4A] px-5 text-sm font-semibold text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#12694D] px-5 text-sm font-semibold text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             <span>رددتها وحاولت — احصل على نجمة (+٨ نقاط)</span>

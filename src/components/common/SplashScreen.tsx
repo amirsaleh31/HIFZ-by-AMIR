@@ -24,8 +24,8 @@ export function SplashScreen() {
     } catch {
       // ignore storage errors
     }
-    const fadeTimer = window.setTimeout(() => setFading(true), 650);
-    const hideTimer = window.setTimeout(() => setVisible(false), 1050);
+    const fadeTimer = window.setTimeout(() => setFading(true), 600);
+    const hideTimer = window.setTimeout(() => setVisible(false), 980);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
@@ -42,12 +42,12 @@ export function SplashScreen() {
         setFading(true);
         window.setTimeout(() => setVisible(false), 180);
       }}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#F7F6F2] transition-opacity duration-400 cursor-pointer dark:bg-[#111614] ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#F5F7FB] hifz-geometric-subtle transition-opacity duration-300 cursor-pointer dark:bg-[#07111F] ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       <HifzLogo variant="stacked" showArabic />
-      <p className="mt-5 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+      <p className="mt-5 text-xs text-[#5A6E85] dark:text-[#8DA3BF]">
         منصة مجانية لحفظ القرآن الكريم ومراجعته · رواية حفص عن عاصم
       </p>
     </div>

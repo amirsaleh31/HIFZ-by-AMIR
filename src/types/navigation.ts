@@ -21,6 +21,17 @@ export type AppRoute =
   | 'auth'
   | 'roadmap'
   | 'ask-religion'
-  | 'settings';
+  | 'settings'
+  | 'courses'
+  | 'dhikr'
+  | 'library'
+  | 'challenges'
+  | 'teacher'
+  | 'planner'
+  | 'verify-certificate'
+  | 'quran-hub'
+  | 'learning-hub'
+  | 'worship-hub'
+  | 'more';
 
 export type AudienceMode = 'adults' | 'kids';

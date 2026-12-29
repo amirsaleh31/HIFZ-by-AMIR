@@ -1,37 +1,56 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 import { OfflineBanner, PWAUpdateNotice } from './components/common/PWAStatusWidgets';
 import { SplashScreen } from './components/common/SplashScreen';
+import { PageHeaderBar } from './components/common/PageHeader';
 import { Footer } from './components/layout/Footer';
 import { Header } from './components/layout/Header';
 import { MiniAudioPlayer, shouldShowMiniPlayer } from './components/layout/MiniAudioPlayer';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { SidebarNav } from './components/layout/SidebarNav';
 import { AudioPlayerProvider, useAudioPlayer } from './context/AudioPlayerContext';
 import { AuthProvider } from './context/AuthContext';
 import { mushafCacheManager } from './lib/mushaf-cache-manager';
 import { loadVerifiedMushafMeta } from './lib/mushaf-meta';
 import { loadLocalMushafProgress } from './lib/mushaf-storage';
-import { AboutPage } from './pages/AboutPage';
-import { AdminPage } from './pages/AdminPage';
-import { AskReligionPage } from './pages/AskReligionPage';
-import { AssistantPage } from './pages/AssistantPage';
-import { AuthPage } from './pages/AuthPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { HadithPage } from './pages/HadithPage';
 import { HomePage } from './pages/HomePage';
-import { InstallPage } from './pages/InstallPage';
-import { KidsPage } from './pages/KidsPage';
-import { MemorizePage } from './pages/MemorizePage';
-import { MushafPage } from './pages/MushafPage';
-import { RecitePage } from './pages/RecitePage';
-import { RecitersPage } from './pages/RecitersPage';
-import { ReviewPage } from './pages/ReviewPage';
-import { SeerahPage } from './pages/SeerahPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { TafsirPage } from './pages/TafsirPage';
-import { TajweedPage } from './pages/TajweedPage';
-import { PrivacyPage, RoadmapPage, SourcesPage } from './pages/TransparencyPages';
 import type { AppRoute } from './types/navigation';
+
+const GlobalSearchModal = lazy(() =>
+  import('./components/common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
+);
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const AskReligionPage = lazy(() => import('./pages/AskReligionPage').then((m) => ({ default: m.AskReligionPage })));
+const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const ChallengesPage = lazy(() => import('./pages/ChallengesPage').then((m) => ({ default: m.ChallengesPage })));
+const CoursesHubPage = lazy(() => import('./pages/CoursesHubPage').then((m) => ({ default: m.CoursesHubPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const DhikrPage = lazy(() => import('./pages/DhikrPage').then((m) => ({ default: m.DhikrPage })));
+const HadithPage = lazy(() => import('./pages/HadithPage').then((m) => ({ default: m.HadithPage })));
+const InstallPage = lazy(() => import('./pages/InstallPage').then((m) => ({ default: m.InstallPage })));
+const KidsPage = lazy(() => import('./pages/KidsPage').then((m) => ({ default: m.KidsPage })));
+const LibraryPage = lazy(() => import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage })));
+const MemorizePage = lazy(() => import('./pages/MemorizePage').then((m) => ({ default: m.MemorizePage })));
+const MemorizePlannerPage = lazy(() => import('./pages/MemorizePlannerPage').then((m) => ({ default: m.MemorizePlannerPage })));
+const MushafPage = lazy(() => import('./pages/MushafPage').then((m) => ({ default: m.MushafPage })));
+const RecitePage = lazy(() => import('./pages/RecitePage').then((m) => ({ default: m.RecitePage })));
+const RecitersPage = lazy(() => import('./pages/RecitersPage').then((m) => ({ default: m.RecitersPage })));
+const ReviewPage = lazy(() => import('./pages/ReviewPage').then((m) => ({ default: m.ReviewPage })));
+const SeerahPage = lazy(() => import('./pages/SeerahPage').then((m) => ({ default: m.SeerahPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const TafsirPage = lazy(() => import('./pages/TafsirPage').then((m) => ({ default: m.TafsirPage })));
+const TajweedPage = lazy(() => import('./pages/TajweedPage').then((m) => ({ default: m.TajweedPage })));
+const TeacherPortalPage = lazy(() => import('./pages/TeacherPortalPage').then((m) => ({ default: m.TeacherPortalPage })));
+const VerifyCertificatePage = lazy(() => import('./pages/VerifyCertificatePage').then((m) => ({ default: m.VerifyCertificatePage })));
+const PrivacyPage = lazy(() => import('./pages/TransparencyPages').then((m) => ({ default: m.PrivacyPage })));
+const RoadmapPage = lazy(() => import('./pages/TransparencyPages').then((m) => ({ default: m.RoadmapPage })));
+const SourcesPage = lazy(() => import('./pages/TransparencyPages').then((m) => ({ default: m.SourcesPage })));
+const QuranHubPage = lazy(() => import('./pages/QuranHubPage').then((m) => ({ default: m.QuranHubPage })));
+const LearningHubPage = lazy(() => import('./pages/LearningHubPage').then((m) => ({ default: m.LearningHubPage })));
+const WorshipHubPage = lazy(() => import('./pages/WorshipHubPage').then((m) => ({ default: m.WorshipHubPage })));
+const MoreDirectoryPage = lazy(() => import('./pages/MoreDirectoryPage').then((m) => ({ default: m.MoreDirectoryPage })));
 
 const VALID_ROUTES: AppRoute[] = [
   'home',
@@ -57,15 +76,27 @@ const VALID_ROUTES: AppRoute[] = [
   'roadmap',
   'ask-religion',
   'settings',
+  'courses',
+  'dhikr',
+  'library',
+  'challenges',
+  'teacher',
+  'planner',
+  'verify-certificate',
+  'quran-hub',
+  'learning-hub',
+  'worship-hub',
+  'more',
 ];
 
 function parseHashLocation(): { route: AppRoute; reciterId: string | null } {
   const cleaned = window.location.hash.replace(/^#\/?/, '').trim();
-  if (cleaned.startsWith('reciters/')) {
-    const id = cleaned.slice('reciters/'.length).trim();
+  const pathOnly = cleaned.split('?')[0].trim();
+  if (pathOnly.startsWith('reciters/')) {
+    const id = pathOnly.slice('reciters/'.length).trim();
     return { route: 'reciters', reciterId: id || null };
   }
-  const route = cleaned as AppRoute;
+  const route = pathOnly as AppRoute;
   return { route: VALID_ROUTES.includes(route) ? route : 'home', reciterId: null };
 }
 
@@ -80,6 +111,14 @@ function getInitialTheme(): boolean {
   return document.documentElement.classList.contains('dark');
 }
 
+function getInitialSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem('hifz-sidebar-collapsed') === '1';
+  } catch {
+    return false;
+  }
+}
+
 function HifzShell() {
   const initialLoc = parseHashLocation();
   const [route, setRoute] = useState<AppRoute>(initialLoc.route);
@@ -87,6 +126,8 @@ function HifzShell() {
   const [isDark, setIsDark] = useState<boolean>(getInitialTheme);
   const [quranTarget, setQuranTarget] = useState<{ surah: number; ayah: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(getInitialSidebarCollapsed);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const { hasActiveTrack, activeReciter } = useAudioPlayer();
   const showMiniPlayer = shouldShowMiniPlayer(
     hasActiveTrack,
@@ -94,6 +135,14 @@ function HifzShell() {
     route,
     reciterRouteId,
   );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('hifz-sidebar-collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -184,6 +233,11 @@ function HifzShell() {
     navigate('memorize');
   };
 
+  const openMushafAt = (surah: number, ayah: number) => {
+    setQuranTarget({ surah, ayah });
+    navigate('mushaf');
+  };
+
   const renderPage = () => {
     switch (route) {
       case 'mushaf':
@@ -269,40 +323,113 @@ function HifzShell() {
         return <RoadmapPage />;
       case 'settings':
         return <SettingsPage onNavigate={navigate} />;
+      case 'courses':
+        return <CoursesHubPage onNavigate={navigate} />;
+      case 'dhikr':
+        return <DhikrPage />;
+      case 'library':
+        return <LibraryPage onNavigate={navigate} />;
+      case 'challenges':
+        return <ChallengesPage onNavigate={navigate} />;
+      case 'teacher':
+        return <TeacherPortalPage onNavigate={navigate} />;
+      case 'planner':
+        return <MemorizePlannerPage onNavigate={navigate} />;
+      case 'verify-certificate':
+        return <VerifyCertificatePage onNavigate={navigate} />;
+      case 'quran-hub':
+        return (
+          <QuranHubPage
+            onNavigate={navigate}
+            onOpenMushafAt={openMushafAt}
+            onOpenMemorizeAt={openMemorizeAt}
+          />
+        );
+      case 'learning-hub':
+        return <LearningHubPage onNavigate={navigate} />;
+      case 'worship-hub':
+        return <WorshipHubPage onNavigate={navigate} />;
+      case 'more':
+        return (
+          <MoreDirectoryPage
+            onNavigate={navigate}
+            onOpenGlobalSearch={() => setSearchOpen(true)}
+          />
+        );
       case 'home':
       default:
-        return <HomePage onNavigate={navigate} />;
+        return (
+          <HomePage
+            onNavigate={navigate}
+            onOpenMushafAt={openMushafAt}
+            onOpenMemorizeAt={openMemorizeAt}
+            onOpenSearch={() => setSearchOpen(true)}
+          />
+        );
     }
   };
 
+  const bottomClearanceClass = showMiniPlayer ? 'pb-[132px] lg:pb-24' : 'pb-[72px] lg:pb-0';
+
   return (
-    <div
-      className={`flex min-h-screen flex-col bg-[#F7F6F2] text-[#1E2421] transition-colors duration-200 dark:bg-[#111614] dark:text-[#EDF1EE] ${
-        showMiniPlayer ? 'pb-24' : ''
-      }`}
-    >
+    <div className="flex min-h-screen bg-[#F5F7FB] text-[#0D1B2E] transition-colors duration-200 dark:bg-[#07111F] dark:text-[#F1F5FA]">
       <SplashScreen />
-      <Header
+      <SidebarNav
         currentRoute={route}
-        onNavigate={navigate}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileDrawerOpen={mobileDrawerOpen}
+        onCloseMobileDrawer={() => setMobileDrawerOpen(false)}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
+        onNavigate={navigate}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <main className="flex-1">{renderPage()}</main>
-      <Footer onNavigate={navigate} />
-      <GlobalSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onNavigate={navigate}
-        onOpenMemorize={openMemorizeAt}
-        onOpenTafsir={openTafsirAt}
-        onSelectReciter={selectReciterRoute}
-      />
+
+      <div className={`flex min-w-0 flex-1 flex-col ${bottomClearanceClass}`}>
+        <Header
+          currentRoute={route}
+          onNavigate={navigate}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onOpenSearch={() => setSearchOpen(true)}
+          onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+        />
+        <PageHeaderBar route={route} onNavigate={navigate} />
+        <main className="min-w-0 flex-1">
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-4xl px-4 py-16 text-center text-sm text-[#5A6E85] dark:text-[#8DA3BF]" role="status">
+                جارٍ تحميل الصفحة...
+              </div>
+            }
+          >
+            {renderPage()}
+          </Suspense>
+        </main>
+        <Footer onNavigate={navigate} />
+      </div>
+
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal
+            open={searchOpen}
+            onClose={() => setSearchOpen(false)}
+            onNavigate={navigate}
+            onOpenMemorize={openMemorizeAt}
+            onOpenTafsir={openTafsirAt}
+            onSelectReciter={selectReciterRoute}
+          />
+        </Suspense>
+      )}
       <MiniAudioPlayer
         currentRoute={route}
         currentReciterId={reciterRouteId}
         onOpenReciter={(id) => selectReciterRoute(id)}
+      />
+      <MobileBottomNav
+        currentRoute={route}
+        onNavigate={navigate}
       />
       <OfflineBanner hasBottomPlayer={showMiniPlayer} />
       <PWAUpdateNotice hasBottomPlayer={showMiniPlayer} />

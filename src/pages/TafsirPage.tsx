@@ -457,7 +457,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   setQuranError(null);
                   setQuranRetryNonce((n) => n + 1);
                 }}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#12694D] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>إعادة المحاولة</span>
@@ -471,7 +471,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
 
   if (!quran || !currentSurah || !activeAyahObj) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-16 text-center text-sm text-[#5A635E] dark:text-[#9BA8A1]">
+      <div className="mx-auto max-w-5xl px-4 py-16 text-center text-sm text-[#52667D] dark:text-[#94A9C4]">
         جاري تحميل النص القرآني المعتمد والتحقق من بصمة SHA-256...
       </div>
     );
@@ -480,15 +480,15 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
         <div className="max-w-3xl">
-          <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             تفسير القرآن الكريم · مصادر موثوقة ومرخصة · بدون استخدام الذكاء الاصطناعي للتفسير
           </p>
-          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             {currentSurah.name} — الآية {activeAyahObj.number}
           </h1>
-          <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+          <p className="mt-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
             تُعرض الآيات من نص Tanzil v{quran.manifest.version} الموثّق ببصمة SHA-256، وتُجلب التفاسير مباشرة من كتب العلماء الموثقة مع ذكر اسم الكتاب والمؤلف والمصدر بجانب كل مادة.
           </p>
         </div>
@@ -497,16 +497,16 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           <button
             type="button"
             onClick={() => setShowFavorites((v) => !v)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] bg-white px-3.5 text-xs font-medium text-[#1E2421] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#EDF1EE] dark:hover:bg-[#222D28]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] bg-white px-3.5 text-xs font-medium text-[#0D1B2E] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#F1F5FA] dark:hover:bg-[#172B49]"
           >
-            <Bookmark className="h-4 w-4 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+            <Bookmark className="h-4 w-4 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
             <span>المفضلة ({favorites.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenMemorize(currentSurah.number, activeAyahObj.number)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#12694D] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
           >
             <BookOpen className="h-4 w-4" aria-hidden="true" />
             <span>افتح في قسم الحفظ</span>
@@ -515,9 +515,9 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
       </div>
 
       {/* Resume & Verification strip */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
-        <div className="flex flex-wrap items-center gap-2 text-[#4C5550] dark:text-[#A3B0A9]">
-          <History className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white px-5 py-3 text-xs dark:border-[#1F3350] dark:bg-[#0E1C31]">
+        <div className="flex flex-wrap items-center gap-2 text-[#3E5168] dark:text-[#B8C7DB]">
+          <History className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
           {lastRead ? (
             <span>
               آخر موضع قراءة محفوظ محليًا: السورة <span className="tabular-nums font-medium">{lastRead.surahNumber}</span> · الآية{' '}
@@ -530,7 +530,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
 
         <div className="flex items-center gap-1.5 font-medium">
           {surahVerified === true ? (
-            <span className="inline-flex items-center gap-1 text-[#1B5E4A] dark:text-[#4DA88A]">
+            <span className="inline-flex items-center gap-1 text-[#12694D] dark:text-[#5CC4A0]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>مطابقة بصمة السورة سليمة</span>
             </span>
@@ -540,30 +540,30 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               <span>فشل التحقق — عرض الآية موقوف</span>
             </span>
           ) : (
-            <span className="text-[#5A635E] dark:text-[#9BA8A1]">جاري التحقق من السورة...</span>
+            <span className="text-[#52667D] dark:text-[#94A9C4]">جاري التحقق من السورة...</span>
           )}
         </div>
       </div>
 
       {/* Favorites Drawer */}
       {showFavorites && (
-        <section className="mt-4 rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E2DA] dark:border-[#28332F]">
-            <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+        <section className="mt-4 rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#DCE3EE] dark:border-[#1F3350]">
+            <h2 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
               الآيات والتفاسير المحفوظة في المفضلة
             </h2>
             {!user && (
               <button
                 type="button"
                 onClick={() => onNavigate('auth')}
-                className="text-xs font-medium text-[#1B5E4A] underline cursor-pointer dark:text-[#4DA88A]"
+                className="text-xs font-medium text-[#12694D] underline cursor-pointer dark:text-[#5CC4A0]"
               >
                 تسجيل الدخول للمزامنة
               </button>
             )}
           </div>
           {favorites.length === 0 ? (
-            <p className="mt-3 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="mt-3 text-xs leading-6 text-[#52667D] dark:text-[#94A9C4]">
               {user
                 ? 'لم تحفظ أي آية أو تفسير في المفضلة بعد.'
                 : 'لم تحفظ أي آية محليًا بعد. يمكنك الحفظ الآن على هذا الجهاز أو تسجيل الدخول للمزامنة.'}
@@ -573,7 +573,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               {favorites.map((fav) => (
                 <div
                   key={fav.id}
-                  className="flex items-start justify-between gap-3 rounded-lg border border-[#EAE7DF] p-3.5 dark:border-[#25302C]"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-[#E4EAF3] p-3.5 dark:border-[#182942]"
                 >
                   <button
                     type="button"
@@ -585,17 +585,17 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                     }}
                     className="text-right cursor-pointer"
                   >
-                    <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                    <p className="text-xs font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                       {fav.surahName} — الآية {fav.ayahNumber}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#9C7A3C] dark:text-[#C5A059]">{fav.sourceName}</p>
-                    <p className="mt-1 line-clamp-2 text-xs text-[#5A635E] dark:text-[#9BA8A1]">{fav.excerpt}</p>
+                    <p className="mt-0.5 text-[11px] text-[#9A6E1B] dark:text-[#E0BC6D]">{fav.sourceName}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-[#52667D] dark:text-[#94A9C4]">{fav.excerpt}</p>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRemoveFavorite(fav.id)}
                     aria-label="إزالة من المفضلة"
-                    className="p-1.5 text-[#6B746F] hover:text-red-600 cursor-pointer dark:text-[#86948C]"
+                    className="p-1.5 text-[#5A6E85] hover:text-red-600 cursor-pointer dark:text-[#8398B5]"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -607,9 +607,9 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
       )}
 
       {/* Surah Picker & Search Toolbar */}
-      <section className="mt-5 grid gap-4 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:grid-cols-12 dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="mt-5 grid gap-4 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:grid-cols-12 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="sm:col-span-5">
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             اختر السورة (جميع السور 1–114)
           </label>
           <select
@@ -620,7 +620,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               setSearchText('');
               setFavMsg(null);
             }}
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
           >
             {quran.bundle.surahs.map((s) => (
               <option key={s.number} value={s.number}>
@@ -631,7 +631,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">رقم الآية</label>
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">رقم الآية</label>
           <input
             type="number"
             min={1}
@@ -640,18 +640,18 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
             onChange={(e) =>
               setSelectedAyah(Math.max(1, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || 1)))
             }
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm tabular-nums dark:border-[#2E3B36]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-transparent px-3 text-sm tabular-nums dark:border-[#2B4469]"
           />
         </div>
 
         <div className="sm:col-span-5">
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             بحث بكلمة/موضوع داخل السورة أو انتقال مباشر (مثال: 2:255)
           </label>
           <div className="mt-1.5 flex gap-2">
             <div className="relative flex-1">
               <Search
-                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5A6E85] dark:text-[#8398B5]"
                 aria-hidden="true"
               />
               <input
@@ -662,13 +662,13 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   if (e.key === 'Enter') handleJumpSearch();
                 }}
                 placeholder="ابحث عن كلمة أو موضوع أو اكتب 2:255"
-                className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-sm dark:border-[#2E3B36]"
+                className="h-10 w-full rounded-lg border border-[#C5D0E0] bg-transparent ps-9 pe-3 text-sm dark:border-[#2B4469]"
               />
             </div>
             <button
               type="button"
               onClick={handleJumpSearch}
-              className="h-10 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+              className="h-10 rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
             >
               انتقال
             </button>
@@ -680,10 +680,10 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Ayah List Sidebar */}
         <aside className="lg:col-span-4">
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex items-center justify-between border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
-              <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">آيات السورة</h2>
-              <span className="text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+          <div className="rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="flex items-center justify-between border-b border-[#DCE3EE] pb-3 dark:border-[#1F3350]">
+              <h2 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">آيات السورة</h2>
+              <span className="text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                 {filteredAyahs.length} / {currentSurah.numberOfAyahs}
               </span>
             </div>
@@ -691,7 +691,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
             {surahVerified === true ? (
               <div className="mt-3 max-h-[560px] space-y-1.5 overflow-y-auto pl-1">
                 {filteredAyahs.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  <p className="py-6 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                     لا توجد نتائج مطابقة داخل هذه السورة. جرّب كتابة رقم سورة وآية مثل 2:255.
                   </p>
                 ) : (
@@ -707,11 +707,11 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                         }}
                         className={`w-full rounded-lg border px-3 py-2.5 text-right transition-colors cursor-pointer ${
                           active
-                            ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1E2421] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#EDF1EE]'
-                            : 'border-transparent hover:bg-[#F7F6F2] text-[#3E4742] dark:text-[#CBD4CE] dark:hover:bg-[#1F2925]'
+                            ? 'border-[#12694D] bg-[#EAF1F8] text-[#0D1B2E] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#F1F5FA]'
+                            : 'border-transparent hover:bg-[#F5F7FB] text-[#2B3F56] dark:text-[#D2DCE9] dark:hover:bg-[#1F2925]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B746F] dark:text-[#86948C]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#5A6E85] dark:text-[#8398B5]">
                           <span className="font-mono tabular-nums">آية {ayah.number}</span>
                         </div>
                         <p className="mt-1 line-clamp-2 font-editorial text-lg leading-relaxed">
@@ -723,7 +723,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                 )}
               </div>
             ) : (
-              <p className="py-8 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+              <p className="py-8 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                 {surahVerified === false ? 'أُوقف العرض لفشل التحقق الرقمي.' : 'جاري التحقق من سلامة السورة...'}
               </p>
             )}
@@ -734,8 +734,8 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
         <section className="space-y-5 lg:col-span-8">
           {/* Verified Quran Ayah Display */}
           {surahVerified === true && (
-            <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE7DF] pb-3 text-xs text-[#6B746F] dark:border-[#25302C] dark:text-[#86948C]">
+            <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAF3] pb-3 text-xs text-[#5A6E85] dark:border-[#182942] dark:text-[#8398B5]">
                 <span>
                   {currentSurah.name} · الآية {activeAyahObj.number} · {formatRevelationTypeAr(currentSurah.revelationType)} · رواية حفص عن عاصم
                 </span>
@@ -743,7 +743,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   type="button"
                   disabled={savingFav}
                   onClick={handleToggleFavorite}
-                  className="inline-flex items-center gap-1.5 font-medium text-[#1B5E4A] cursor-pointer hover:underline disabled:opacity-60 dark:text-[#4DA88A]"
+                  className="inline-flex items-center gap-1.5 font-medium text-[#12694D] cursor-pointer hover:underline disabled:opacity-60 dark:text-[#5CC4A0]"
                 >
                   {existingFavorite ? (
                     <>
@@ -760,17 +760,17 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
               </div>
 
               {currentSurah.bismillah && activeAyahObj.number === 1 && (
-                <p className="mt-5 text-center font-editorial text-2xl text-[#1E2421] dark:text-[#EDF1EE]">
+                <p className="mt-5 text-center font-editorial text-2xl text-[#0D1B2E] dark:text-[#F1F5FA]">
                   {currentSurah.bismillah}
                 </p>
               )}
 
               <p
-                className="mt-5 font-quran text-2xl leading-[2.35] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
+                className="mt-5 font-quran text-2xl leading-[2.35] text-[#0D1B2E] sm:text-3xl dark:text-[#F1F5FA]"
                 dir="rtl"
               >
                 {activeAyahObj.text}{' '}
-                <span className="font-sans text-base text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
+                <span className="font-sans text-base text-[#9A6E1B] tabular-nums dark:text-[#E0BC6D]">
                   ﴿{activeAyahObj.number}﴾
                 </span>
               </p>
@@ -779,7 +779,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                 <p
                   className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
                     favMsg.type === 'ok'
-                      ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                      ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                       : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
                   }`}
                 >
@@ -787,13 +787,13 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                 </p>
               )}
 
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7DF] pt-4 dark:border-[#25302C]">
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF3] pt-4 dark:border-[#182942]">
                 <div className="flex gap-2">
                   <button
                     type="button"
                     disabled={activeAyahObj.number <= 1}
                     onClick={() => setSelectedAyah((n) => Math.max(1, n - 1))}
-                    className="min-h-[36px] rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                    className="min-h-[36px] rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                   >
                     الآية السابقة
                   </button>
@@ -801,7 +801,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                     type="button"
                     disabled={activeAyahObj.number >= currentSurah.numberOfAyahs}
                     onClick={() => setSelectedAyah((n) => Math.min(currentSurah.numberOfAyahs, n + 1))}
-                    className="min-h-[36px] rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                    className="min-h-[36px] rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                   >
                     الآية التالية
                   </button>
@@ -810,7 +810,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                 <button
                   type="button"
                   onClick={() => onOpenMemorize(currentSurah.number, activeAyahObj.number)}
-                  className="text-xs font-medium text-[#1B5E4A] underline underline-offset-4 cursor-pointer dark:text-[#4DA88A]"
+                  className="text-xs font-medium text-[#12694D] underline underline-offset-4 cursor-pointer dark:text-[#5CC4A0]"
                 >
                   انتقل لحفظ هذه الآية وتكرار تلاوتها
                 </button>
@@ -829,8 +829,8 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   onClick={() => setSourceSlug(src.slug)}
                   className={`min-h-[40px] rounded-lg border px-4 text-xs font-medium cursor-pointer transition-colors ${
                     active
-                      ? 'border-[#1B5E4A] bg-[#1B5E4A] text-white dark:border-[#4DA88A] dark:bg-[#2F7D63]'
-                      : 'border-[#D4CFC3] bg-white text-[#3E4742] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#CBD4CE] dark:hover:bg-[#222D28]'
+                      ? 'border-[#12694D] bg-[#12694D] text-white dark:border-[#5CC4A0] dark:bg-[#1B7D5D]'
+                      : 'border-[#C5D0E0] bg-white text-[#2B3F56] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#D2DCE9] dark:hover:bg-[#172B49]'
                   }`}
                 >
                   {src.shortLabel}
@@ -840,22 +840,22 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           </div>
 
           {/* Active Tafsir Card */}
-          <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="border-b border-[#E5E2DA] pb-4 dark:border-[#28332F]">
-              <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+          <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="border-b border-[#DCE3EE] pb-4 dark:border-[#1F3350]">
+              <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">
                 {activeSource.categoryLabelAr}
               </p>
-              <h2 className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+              <h2 className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 {activeSource.nameAr}
               </h2>
-              <p className="mt-1 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+              <p className="mt-1 text-xs text-[#52667D] dark:text-[#94A9C4]">
                 المؤلف / الإشراف: {activeSource.authorAr}
               </p>
             </div>
 
             <div className="mt-5">
               {loadingTafsir ? (
-                <p className="py-6 text-sm text-[#5A635E] dark:text-[#9BA8A1]">
+                <p className="py-6 text-sm text-[#52667D] dark:text-[#94A9C4]">
                   جاري جلب نص {activeSource.nameAr} من المصدر الموثوق...
                 </p>
               ) : tafsirError ? (
@@ -878,7 +878,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                     {activeTafsirText}
                   </p>
                   {isTafsirMirrorOnly && (
-                    <div className="rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                    <div className="rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#B3C2D6]">
                       <p>
                         يقتصر هذا المصدر ({activeSource.nameAr}) على إيراد نص الآية هنا دون شرح تفصيلي مستقل. لا تُضيف
                         المنصة أو تولّد تفسيرًا غير وارد في المصدر؛ يمكنك الاطلاع على شرحها من مصدر آخر موثق:
@@ -889,7 +889,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                             key={s.slug}
                             type="button"
                             onClick={() => setSourceSlug(s.slug)}
-                            className="rounded-lg border border-[#D4CFC3] bg-white px-3 py-1 text-[11px] font-medium text-[#1B5E4A] cursor-pointer hover:border-[#1B5E4A] dark:border-[#2E3B36] dark:bg-[#141A18] dark:text-[#7ED3B6]"
+                            className="rounded-lg border border-[#C5D0E0] bg-white px-3 py-1 text-[11px] font-medium text-[#12694D] cursor-pointer hover:border-[#12694D] dark:border-[#2B4469] dark:bg-[#141A18] dark:text-[#7FD6B8]"
                           >
                             {s.shortLabel}
                           </button>
@@ -899,14 +899,14 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   )}
                 </div>
               ) : (
-                <p className="rounded-lg border border-[#E5E2DA] bg-[#F7F6F2] p-4 text-sm text-[#5A635E] dark:border-[#28332F] dark:bg-[#111614] dark:text-[#9BA8A1]">
+                <p className="rounded-lg border border-[#DCE3EE] bg-[#F5F7FB] p-4 text-sm text-[#52667D] dark:border-[#1F3350] dark:bg-[#07111F] dark:text-[#94A9C4]">
                   التفسير غير متوفر حاليًا لهذه الآية في هذا المصدر. لا يتم اختراع أي نص بديل.
                 </p>
               )}
             </div>
 
             {/* Source Attribution & Scholarly Integrity Footer */}
-            <div className="mt-6 space-y-2 border-t border-[#E5E2DA] pt-4 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
+            <div className="mt-6 space-y-2 border-t border-[#DCE3EE] pt-4 text-xs text-[#5A6E85] dark:border-[#1F3350] dark:text-[#8398B5]">
               <p className="leading-6">
                 يُعرض التفسير من مصدره الأصلي منسوبًا إلى مؤلفه دون تعديل أو تلخيص بالذكاء الاصطناعي. وعند وجود خلاف
                 معتبر بين العلماء في التفسير أو الأحكام الفقهية، يُنقل كل قول لصاحبه ولا يُعرض موضع الخلاف على أنه إجماع.
@@ -917,7 +917,7 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                   href={activeSource.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 underline hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                  className="inline-flex items-center gap-1 underline hover:text-[#12694D] dark:hover:text-[#5CC4A0]"
                 >
                   <span>المصدر الأصلي</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -927,16 +927,16 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
           </article>
 
           {/* Asbab al-Nuzul Transparent Notice Card */}
-          <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+          <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
             <div className="flex items-start gap-3">
-              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                   أسباب النزول (بضوابط التثبت وعدم الاختراع)
                 </h3>
                 {mentionsAsbab ? (
                   <>
-                    <p className="text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+                    <p className="text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
                       يشتمل نص <strong>تفسير ابن كثير</strong> لهذه الآية على ذكر رواية تتعلق بسبب النزول أو سياقه.
                       راجع النص الكامل مباشرة من مصدره مع أسانيده ومناقشة العلماء له.
                     </p>
@@ -944,14 +944,14 @@ export function TafsirPage({ onNavigate, onOpenMemorize, initialTarget }: Tafsir
                       <button
                         type="button"
                         onClick={() => setSourceSlug('ar-tafsir-ibn-kathir')}
-                        className="text-xs font-medium text-[#1B5E4A] underline underline-offset-4 cursor-pointer dark:text-[#4DA88A]"
+                        className="text-xs font-medium text-[#12694D] underline underline-offset-4 cursor-pointer dark:text-[#5CC4A0]"
                       >
                         فتح تفسير ابن كثير لهذه الآية
                       </button>
                     )}
                   </>
                 ) : (
-                  <p className="text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+                  <p className="text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
                     لا يتوفر حاليًا سجل مستقل ومفهرس لسبب النزول خاص بهذه الآية داخل المنصة (وليست كل آيات القرآن لها سبب نزول خاص).
                     حفاظًا على الأمانة العلمية لا تُختلق روايات أسباب النزول ولا تُولَّد بالذكاء الاصطناعي.
                   </p>

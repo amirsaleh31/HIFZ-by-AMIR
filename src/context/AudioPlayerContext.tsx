@@ -15,7 +15,15 @@ import {
 } from '../lib/audio-recitation';
 import { claimActiveAudio, registerAudioStopHandler } from '../lib/audio-coordinator';
 import { getOfflineSurahBlob } from '../lib/offline-recitations';
+import {
+  isStalePlayRequest,
+  loadPreferredReciter,
+  resolveValidReciter,
+  savePreferredReciter,
+  subscribePreferredReciter,
+} from '../lib/preferred-reciter';
 import { loadVerifiedQuran } from '../lib/quran-loader';
+import { useAuth } from './AuthContext';
 
 export type PlaybackMode = 'surah' | 'ayah';
 export type SurahRepeatMode = 'off' | 'repeat_one' | 'auto_next';
@@ -39,7 +47,11 @@ interface PlayFullSurahOptions {
 }
 
 export interface AudioPlayerContextValue {
+  preferredReciter: ReciterSpec;
   activeReciter: ReciterSpec | null;
+  changePreferredReciter: (
+    folderOrId: string,
+  ) => Promise<{ savedCloud: boolean; cloudError: boolean; reciter: ReciterSpec }>;
   surahNumber: number;
   surahName: string;
   playbackMode: PlaybackMode;
@@ -92,14 +104,23 @@ export interface AudioPlayerContextValue {
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
 
 export function AudioPlayerProvider({ children }: { children: ReactNode }) {
+  const { user, settings, saveSettings } = useAuth();
+  const userId = user?.uid ?? null;
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const hasLoadedSourceRef = useRef<boolean>(false);
   const ayahRepeatCounterRef = useRef<number>(1);
+  const playRequestIdRef = useRef<number>(0);
   const availabilityByReciterRef = useRef<Map<string, number[]>>(new Map());
   const surahListRef = useRef<SurahSummary[]>([]);
 
-  const [activeReciter, setActiveReciter] = useState<ReciterSpec | null>(null);
+  const [preferredReciter, setPreferredReciter] = useState<ReciterSpec>(() =>
+    loadPreferredReciter(userId),
+  );
+  const [activeReciter, setActiveReciter] = useState<ReciterSpec | null>(() =>
+    loadPreferredReciter(userId),
+  );
   const [surahNumber, setSurahNumber] = useState<number>(1);
   const [surahName, setSurahName] = useState<string>('سُورَةُ ٱلْفَاتِحَةِ');
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('surah');
@@ -119,6 +140,51 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   const [volume, setVolume] = useState<number>(1);
   const [muted, setMuted] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+
+  const hasActiveTrackRef = useRef<boolean>(false);
+  useEffect(() => {
+    hasActiveTrackRef.current = hasActiveTrack;
+  }, [hasActiveTrack]);
+
+  // Synchronize preferred reciter on user switch, reload, cloud update, or changes from any page/tab.
+  // Never swaps `activeReciter` out from under an actively loaded track (protects currentTime & avoids mislabeling audio).
+  useEffect(() => {
+    const syncNow = () => {
+      const resolved = loadPreferredReciter(userId);
+      setPreferredReciter(resolved);
+      if (!hasActiveTrackRef.current) {
+        setActiveReciter(resolved);
+      }
+    };
+    syncNow();
+    return subscribePreferredReciter(userId, (_record, reciter) => {
+      setPreferredReciter(reciter);
+      if (!hasActiveTrackRef.current) {
+        setActiveReciter(reciter);
+      }
+    });
+  }, [userId, settings?.preferredReciter]);
+
+  const changePreferredReciter = useCallback(
+    async (folderOrId: string) => {
+      const reciter = resolveValidReciter(folderOrId);
+      savePreferredReciter(userId, reciter.folder, { source: 'local' });
+      setPreferredReciter(reciter);
+      if (!hasActiveTrackRef.current) {
+        setActiveReciter(reciter);
+      }
+      if (!user || !user.emailVerified) {
+        return { savedCloud: false, cloudError: false, reciter };
+      }
+      try {
+        await saveSettings({ preferredReciter: reciter.folder });
+        return { savedCloud: true, cloudError: false, reciter };
+      } catch {
+        return { savedCloud: false, cloudError: true, reciter };
+      }
+    },
+    [saveSettings, user, userId],
+  );
 
   // Load verified surah names once so MediaSession & mini-player always show accurate Arabic names
   useEffect(() => {
@@ -172,9 +238,11 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Clean up object URL only if provider itself unmounts & register audio coordination pause handler
   useEffect(() => {
     const unregister = registerAudioStopHandler('global', () => {
+      playRequestIdRef.current += 1;
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
       }
+      setAudioLoading(false);
       setIsPlaying(false);
     });
     return () => {
@@ -188,6 +256,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const stopPlaybackKeepingReciter = useCallback(() => {
+    playRequestIdRef.current += 1;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.removeAttribute('src');
@@ -232,11 +301,14 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   const playFullSurah = useCallback(
     async (reciter: ReciterSpec, sNum: number, options?: PlayFullSurahOptions) => {
       if (!audioRef.current) return;
+      const requestId = ++playRequestIdRef.current;
+
       if (options?.availableSurahs) {
         availabilityByReciterRef.current.set(reciter.id, options.availableSurahs);
       }
       const knownList = availabilityByReciterRef.current.get(reciter.id);
       const offlineBlob = await getOfflineSurahBlob(reciter.id, sNum).catch(() => null);
+      if (isStalePlayRequest(requestId, playRequestIdRef.current)) return;
 
       if (!offlineBlob && knownList && knownList.length > 0 && !knownList.includes(sNum)) {
         setAudioError('هذه السورة غير مؤكدة التوفر لهذا القارئ حاليًا.');
@@ -250,11 +322,15 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       setSurahName(resolveSurahName(sNum, options?.surahName));
       setPlaybackMode('surah');
       setHasActiveTrack(true);
-      revokeObjectUrl();
+      setCurrentTime(0);
+      setDuration(0);
 
       try {
         const audio = audioRef.current;
-        if (!audio) return;
+        if (!audio || isStalePlayRequest(requestId, playRequestIdRef.current)) return;
+
+        audio.pause();
+        revokeObjectUrl();
 
         if (offlineBlob) {
           const url = URL.createObjectURL(offlineBlob);
@@ -271,12 +347,19 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         hasLoadedSourceRef.current = true;
         claimActiveAudio('global');
         await audio.play();
+        if (isStalePlayRequest(requestId, playRequestIdRef.current)) {
+          audio.pause();
+          return;
+        }
         setIsPlaying(true);
       } catch {
+        if (isStalePlayRequest(requestId, playRequestIdRef.current)) return;
         setIsPlaying(false);
         setAudioError('تعذر تشغيل التلاوة. تحقق من الاتصال بالإنترنت أو جرّب تشغيل سورة منزّلة محليًا.');
       } finally {
-        setAudioLoading(false);
+        if (!isStalePlayRequest(requestId, playRequestIdRef.current)) {
+          setAudioLoading(false);
+        }
       }
     },
     [resolveSurahName, revokeObjectUrl],
@@ -285,6 +368,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   const playAyah = useCallback(
     async (reciter: ReciterSpec, sNum: number, aNum: number, options?: PlayAyahOptions) => {
       if (!audioRef.current) return;
+      const requestId = ++playRequestIdRef.current;
+
       if (!options?.isAutoRepeat) {
         ayahRepeatCounterRef.current = 1;
       }
@@ -299,10 +384,15 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       setPlaybackMode('ayah');
       setPlayingFromOffline(false);
       setHasActiveTrack(true);
-      revokeObjectUrl();
+      setCurrentTime(0);
+      setDuration(0);
 
       try {
         const audio = audioRef.current;
+        if (!audio || isStalePlayRequest(requestId, playRequestIdRef.current)) return;
+
+        audio.pause();
+        revokeObjectUrl();
         audio.src = buildEveryAyahUrl(reciter.folder, sNum, aNum);
         audio.playbackRate = playbackRateRef.current;
         audio.volume = mutedRef.current ? 0 : volumeRef.current;
@@ -310,12 +400,19 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         hasLoadedSourceRef.current = true;
         claimActiveAudio('global');
         await audio.play();
+        if (isStalePlayRequest(requestId, playRequestIdRef.current)) {
+          audio.pause();
+          return;
+        }
         setIsPlaying(true);
       } catch {
+        if (isStalePlayRequest(requestId, playRequestIdRef.current)) return;
         setIsPlaying(false);
         setAudioError('تعذر تشغيل الآية من EveryAyah.com. تحقق من الاتصال بالإنترنت.');
       } finally {
-        setAudioLoading(false);
+        if (!isStalePlayRequest(requestId, playRequestIdRef.current)) {
+          setAudioLoading(false);
+        }
       }
     },
     [resolveSurahName, revokeObjectUrl],
@@ -382,10 +479,19 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
 
       if (hasLoadedSourceRef.current && audio.src && (!fallbackReciter || fallbackReciter.id === st.activeReciter?.id)) {
+        const requestId = ++playRequestIdRef.current;
         try {
+          claimActiveAudio('global');
           await audio.play();
+          if (isStalePlayRequest(requestId, playRequestIdRef.current)) {
+            audio.pause();
+            return;
+          }
+          setAudioError(null);
           setIsPlaying(true);
         } catch {
+          if (isStalePlayRequest(requestId, playRequestIdRef.current)) return;
+          setIsPlaying(false);
           setAudioError('تعذر استكمال التشغيل.');
         }
         return;
@@ -582,7 +688,9 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AudioPlayerContextValue>(
     () => ({
+      preferredReciter,
       activeReciter,
+      changePreferredReciter,
       surahNumber,
       surahName,
       playbackMode,
@@ -627,6 +735,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       activeReciter,
       audioError,
       audioLoading,
+      changePreferredReciter,
       clearAudioError,
       currentTime,
       duration,
@@ -638,6 +747,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       playbackMode,
       playbackRate,
       playingFromOffline,
+      preferredReciter,
       rangeEnd,
       rangeStart,
       registerReciterAvailability,
@@ -669,6 +779,12 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         onEnded={handleAudioEnded}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
+        onError={() => {
+          if (!hasLoadedSourceRef.current) return;
+          setIsPlaying(false);
+          setAudioLoading(false);
+          setAudioError('انقطع تشغيل التلاوة أو تعذر تحميل الملف الصوتي. تحقق من الاتصال أو جرّب قارئًا آخر.');
+        }}
         className="hidden"
       />
       {children}

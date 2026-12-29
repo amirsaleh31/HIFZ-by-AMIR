@@ -132,30 +132,30 @@ export function GlobalSearchModal({
       aria-modal="true"
       aria-label="البحث الشامل في HIFZ by AMIR"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-10 sm:pt-16 pb-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[#07111F]/65 px-3 pt-10 sm:pt-16 pb-6 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DFD9CB] bg-[#FFFFFF] shadow-2xl dark:border-[#2C3A34] dark:bg-[#161D1A]"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DCE3EE] bg-white shadow-2xl dark:border-[#1F3350] dark:bg-[#0E1C31]"
       >
         {/* Input Row */}
-        <div className="flex items-center gap-2.5 border-b border-[#EAE7DF] px-4 py-3 dark:border-[#25302C]">
-          <Search className="h-5 w-5 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 border-b border-[#E6ECF4] px-4 py-3.5 dark:border-[#182942]">
+          <Search className="h-5 w-5 shrink-0 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث عن آية، سورة، 2:255، قارئ، حديث، تفسير، سيرة، تجويد، قسم..."
-            className="h-10 min-w-0 flex-1 bg-transparent text-sm sm:text-base text-[#1E2421] placeholder:text-[#7D8781] focus:outline-none dark:text-[#EDF1EE] dark:placeholder:text-[#7D8B84]"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm sm:text-base text-[#0D1B2E] placeholder:text-[#7A8EA6] focus:outline-none dark:text-[#F1F5FA] dark:placeholder:text-[#6F86A4]"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="مسح البحث"
-              className="rounded-lg p-1.5 text-[#6B746F] hover:bg-[#F3F2ED] cursor-pointer dark:text-[#9BA8A1] dark:hover:bg-[#222D28]"
+              className="rounded-lg p-1.5 text-[#5A6E85] hover:bg-[#EEF2F7] cursor-pointer dark:text-[#8DA3BF] dark:hover:bg-[#162B4A]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -164,14 +164,14 @@ export function GlobalSearchModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة البحث"
-            className="rounded-lg border border-[#E5E2DA] px-2.5 py-1 text-xs font-medium text-[#5A635E] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#28332F] dark:text-[#A3B0A9] dark:hover:bg-[#222D28]"
+            className="rounded-lg border border-[#DCE3EE] px-2.5 py-1.5 text-xs font-medium text-[#3E5168] cursor-pointer hover:bg-[#EEF2F7] dark:border-[#1F3350] dark:text-[#B8C7DB] dark:hover:bg-[#162B4A]"
           >
             إغلاق
           </button>
         </div>
 
         {/* Category Filter Tabs */}
-        <div className="flex gap-1.5 overflow-x-auto border-b border-[#EAE7DF] bg-[#FAF9F6] px-3 py-2 dark:border-[#25302C] dark:bg-[#131917]">
+        <div className="hifz-scroll flex gap-1.5 overflow-x-auto border-b border-[#E6ECF4] bg-[#F5F7FB] px-3 py-2 dark:border-[#182942] dark:bg-[#0B1728]">
           {SEARCH_CATEGORY_LABELS.map((tab) => {
             const active = category === tab.id;
             return (
@@ -179,10 +179,10 @@ export function GlobalSearchModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setCategory(tab.id)}
-                className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                    : 'text-[#4C5550] hover:bg-[#ECEAE3] dark:text-[#A3B0A9] dark:hover:bg-[#202B26]'
+                    ? 'bg-[#102A43] text-white dark:bg-[#D8AD54] dark:text-[#07111F]'
+                    : 'text-[#3E5168] hover:bg-[#E5ECF4] dark:text-[#B8C7DB] dark:hover:bg-[#142640]'
                 }`}
               >
                 {tab.label}
@@ -192,16 +192,16 @@ export function GlobalSearchModal({
         </div>
 
         {/* Results Area */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="hifz-scroll flex-1 overflow-y-auto p-3 sm:p-4">
           {quranError && (
-            <p className="mb-3 rounded-lg border border-[#B45309]/30 bg-[#FEF6EE] px-3 py-2 text-xs text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]">
+            <p className="mb-3 rounded-xl border border-[#D8AD54]/60 bg-[#FDF6E7] px-3 py-2 text-xs text-[#6F4E11] dark:bg-[#231B0E] dark:text-[#F3DC9E]">
               {quranError} — البحث في بقية أقسام الموقع ما زال متاحًا.
             </p>
           )}
 
           {!query.trim() ? (
             <div className="space-y-4 py-2">
-              <p className="text-xs font-semibold text-[#5A635E] dark:text-[#9BA8A1]">
+              <p className="text-xs font-semibold text-[#5A6E85] dark:text-[#8DA3BF]">
                 جرّب البحث السريع عن:
               </p>
               <div className="flex flex-wrap gap-2">
@@ -210,25 +210,25 @@ export function GlobalSearchModal({
                     key={q}
                     type="button"
                     onClick={() => setQuery(q)}
-                    className="rounded-lg border border-[#E5E2DA] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#2E3632] cursor-pointer hover:border-[#1B5E4A] hover:text-[#1B5E4A] dark:border-[#28332F] dark:bg-[#131917] dark:text-[#CBD4CE] dark:hover:border-[#4DA88A]"
+                    className="rounded-lg border border-[#DCE3EE] bg-[#F5F7FB] px-3 py-1.5 text-xs font-medium text-[#102A43] cursor-pointer hover:border-[#B4842A] hover:text-[#9A6E1B] dark:border-[#1F3350] dark:bg-[#0B1728] dark:text-[#D9E3F0] dark:hover:border-[#E0BC6D]"
                   >
                     {q}
                   </button>
                 ))}
               </div>
-              <div className="rounded-xl border border-[#E5E2DA] bg-[#FAF9F6] p-4 text-xs leading-6 text-[#5A635E] dark:border-[#28332F] dark:bg-[#131917] dark:text-[#9BA8A1]">
+              <div className="rounded-xl border border-[#DCE3EE] bg-[#F5F7FB] p-4 text-xs leading-6 text-[#3E5168] dark:border-[#1F3350] dark:bg-[#0B1728] dark:text-[#B8C7DB]">
                 يمكنك كتابة اسم سورة، أو كلمة من أي آية، أو رقم مثل <strong className="font-mono">2:255</strong>، أو
                 اسم قارئ أو كتاب حديث أو تفسير أو درس سيرة أو تجويد. تلتزم نتائج القرآن بنص Tanzil v1.1 الموثق، ولا
-                تظهر في البحث عناصر الأطفال غير المعتمدة بشريًا.
+                تظهر في البحث أي مواد دينية غير معتمدة بشريًا.
               </div>
             </div>
           ) : results.length === 0 ? (
             <div className="py-10 text-center">
-              <BookOpen className="mx-auto h-7 w-7 text-[#8A948E]" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-[#1E2421] dark:text-[#EDF1EE]">
+              <BookOpen className="mx-auto h-7 w-7 text-[#7A8EA6]" aria-hidden="true" />
+              <p className="mt-2 text-sm font-medium text-[#0D1B2E] dark:text-[#F1F5FA]">
                 {quranLoading ? 'جاري تحميل فهرس الآيات الموثق...' : 'لا توجد نتائج مطابقة لبحثك'}
               </p>
-              <p className="mt-1 text-xs text-[#6B746F] dark:text-[#8A9890]">
+              <p className="mt-1 text-xs text-[#5A6E85] dark:text-[#8DA3BF]">
                 جرّب كلمة أقصر أو غيّر التصنيف إلى «الكل».
               </p>
             </div>
@@ -251,33 +251,33 @@ export function GlobalSearchModal({
                       }}
                       className={`rounded-xl border p-3.5 text-right transition-colors cursor-pointer ${
                         isActive
-                          ? 'border-[#1B5E4A] bg-[#EEF4F1] dark:border-[#4DA88A] dark:bg-[#192822]'
-                          : 'border-[#EAE7DF] bg-white hover:bg-[#FAF9F6] dark:border-[#25302C] dark:bg-[#18201D] dark:hover:bg-[#1E2824]'
+                          ? 'border-[#B4842A] bg-[#F0F4FA] dark:border-[#D8AD54] dark:bg-[#142640]'
+                          : 'border-[#E6ECF4] bg-white hover:bg-[#F5F7FB] dark:border-[#182942] dark:bg-[#0E1C31] dark:hover:bg-[#122238]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-medium text-[#9C7A3C] dark:text-[#DEC388]">
+                          <p className="text-[11px] font-semibold text-[#9A6E1B] dark:text-[#E0BC6D]">
                             {item.categoryLabelAr}
                           </p>
-                          <h3 className="mt-0.5 text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                          <h3 className="mt-0.5 text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                             {item.title}
                           </h3>
                           {item.arabicVerseText ? (
                             <p
-                              className="mt-2 font-quran text-lg sm:text-xl leading-[2.2] text-[#1E2421] dark:text-[#EDF1EE]"
+                              className="mt-2 font-quran text-lg sm:text-xl leading-[2.2] text-[#0D1B2E] dark:text-[#F1F5FA]"
                               dir="rtl"
                             >
                               {item.arabicVerseText}
                             </p>
                           ) : (
-                            <p className="mt-0.5 line-clamp-2 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">
+                            <p className="mt-0.5 line-clamp-2 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
                               {item.subtitle}
                             </p>
                           )}
                         </div>
                         <CornerDownLeft
-                          className="mt-1 h-4 w-4 shrink-0 text-[#8A948E]"
+                          className="mt-1 h-4 w-4 shrink-0 text-[#7A8EA6]"
                           aria-hidden="true"
                         />
                       </div>
@@ -291,7 +291,7 @@ export function GlobalSearchModal({
                               onOpenMemorize(item.surah!, item.ayah!);
                               onClose();
                             }}
-                            className="rounded-lg bg-[#1B5E4A] px-3 py-1 text-[11px] font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+                            className="rounded-lg bg-[#147A58] px-3 py-1 text-[11px] font-medium text-white cursor-pointer hover:bg-[#0E6246] dark:bg-[#1D946C]"
                           >
                             فتح في الحفظ
                           </button>
@@ -302,7 +302,7 @@ export function GlobalSearchModal({
                               onOpenTafsir(item.surah!, item.ayah!);
                               onClose();
                             }}
-                            className="rounded-lg border border-[#1B5E4A]/40 bg-white px-3 py-1 text-[11px] font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A]/50 dark:bg-[#131917] dark:text-[#7ED3B6]"
+                            className="rounded-lg border border-[#C5D0E0] bg-white px-3 py-1 text-[11px] font-medium text-[#102A43] cursor-pointer hover:bg-[#EEF2F7] dark:border-[#2C466B] dark:bg-[#0B1728] dark:text-[#E0BC6D]"
                           >
                             عرض التفسير
                           </button>
@@ -317,9 +317,9 @@ export function GlobalSearchModal({
         </div>
 
         {/* Footer Hint */}
-        <div className="flex items-center justify-between border-t border-[#EAE7DF] bg-[#FAF9F6] px-4 py-2 text-[11px] text-[#6B746F] dark:border-[#25302C] dark:bg-[#131917] dark:text-[#8A9890]">
+        <div className="flex items-center justify-between border-t border-[#E6ECF4] bg-[#F5F7FB] px-4 py-2 text-[11px] text-[#5A6E85] dark:border-[#182942] dark:bg-[#0B1728] dark:text-[#8DA3BF]">
           <span>استخدم ↑ ↓ للتنقل و Enter للفتح</span>
-          <span className="font-mono">{quranLoading ? 'جاري تحميل المصحف...' : `${results.length} نتيجة`}</span>
+          <span className="font-mono tabular-nums">{quranLoading ? 'جاري تحميل المصحف...' : `${results.length} نتيجة`}</span>
         </div>
       </div>
     </div>

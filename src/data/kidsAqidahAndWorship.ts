@@ -468,10 +468,13 @@ export const AQIDAH_LESSONS: KidsLessonItem[] = [
 ];
 
 export const WUDU_INTRO = {
+  id: 'worship-intro-wudu',
+  title: 'مقدمة الوضوء وتنبيهه الفقهي',
   meaning: 'الوضوء هو طهارة مباركة بالماء النظيف لأعضاء مخصوصة قبل الصلاة وقراءة المصحف، وهو سبب للنظافة ونور القلب ورفع الدرجات.',
   fiqhNote:
     'تنبيه فقهي: اتفق العلماء على الفرائض الكبرى (غسل الوجه، واليدين إلى المرفقين، ومسح الرأس، وغسل الرجلين إلى الكعبين). واختلفوا في بعض التفاصيل مثل حكم الترتيب والموالاة والتسمية ومسح الأذنين وبعض الرأس؛ ونعرض هنا الصفة الكاملة الجامعة الموافق للسنة تيسيرًا للأطفال.',
   sourceRef: 'القرآن الكريم: سورة المائدة (٦)؛ صحيح البخاري (١٥٩) وصحيح مسلم (٢٢٦).',
+  reviewStatus: 'pending_review' as const,
 };
 
 export const WUDU_STEPS: WorshipStep[] = [
@@ -490,6 +493,7 @@ export const WUDU_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'بِسْمِ اللَّهِ',
     sourceRef: 'صحيح البخاري (١: إنما الأعمال بالنيات)؛ سنن أبي داود (١٠١).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-2',
@@ -505,6 +509,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'ثبت في حديث عثمان بن عفان رضي الله عنه أن النبي ﷺ بدأ بغسل كفيه ثلاثًا.',
     },
     sourceRef: 'صحيح البخاري (١٥٩).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-3',
@@ -520,6 +525,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'المضمضة والاستنشاق سنة عند الجمهور وواجبان مع الوجه عند الحنابلة.',
     },
     sourceRef: 'صحيح البخاري (١٥٩).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-4',
@@ -535,6 +541,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'ثبت فرضه بنص سورة المائدة (٦)، والكمال في غسله ثلاث مرات.',
     },
     sourceRef: 'سورة المائدة (٦).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-5',
@@ -550,6 +557,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'البدء باليمين سنة، وغسل اليدين مع المرفقين فرض بالقرآن.',
     },
     sourceRef: 'سورة المائدة (٦)؛ صحيح البخاري (١٦٨).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-6',
@@ -565,6 +573,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'اختلف الفقهاء في قدر الرأس الواجب مسحه (كله عند المالكية والحنابلة، وبعضه عند الشافعية والحنفية)، والمشروع في السنة مسحه كله.',
     },
     sourceRef: 'صحيح البخاري (١٨٥).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-7',
@@ -580,6 +589,7 @@ export const WUDU_STEPS: WorshipStep[] = [
       '13+': 'ورد التحذير من ترك الأعقاب دون غسل في الحديث المتفق عليه.',
     },
     sourceRef: 'صحيح البخاري (١٦٣)؛ سورة المائدة (٦).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wudu-8',
@@ -597,6 +607,7 @@ export const WUDU_STEPS: WorshipStep[] = [
     transliterationOrDhikr:
       'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ. اللَّهُمَّ اجْعَلْنِي مِنَ التَّوَّابِينَ وَاجْعَلْنِي مِنَ الْمُتَطَهِّرِينَ.',
     sourceRef: 'صحيح مسلم (٢٣٤)؛ سنن الترمذي (٥٥).',
+    reviewStatus: 'pending_review',
   },
 ];
 
@@ -608,7 +619,16 @@ export const WUDU_COMMON_MISTAKES = [
   'الاعتقاد بأن الجهر بالنية واجب، والصواب أن النية محلها القلب.',
 ];
 
+export const WUDU_COMMON_MISTAKES_META = {
+  id: 'worship-wudu-mistakes',
+  title: 'أخطاء شائعة ننتبه منها في الوضوء',
+  sourceRef: 'صحيح البخاري (١، ١٦٣)؛ يتطلب تدقيقًا واعتمادًا بشريًا قبل النشر.',
+  reviewStatus: 'pending_review' as const,
+};
+
 export const SALAH_INFO = {
+  id: 'worship-info-salah',
+  title: 'مقدمة الصلاة وشروطها وعدد ركعاتها',
   importance: 'الصلاة هي الركن الثاني من أركان الإسلام، وهي الصلة اليومية الجميلة بين العبد وربه، تملأ القلب بالسكينة والنظام والطمأنينة.',
   conditions: [
     'الإسلام والعقل والتمييز.',
@@ -626,6 +646,7 @@ export const SALAH_INFO = {
     { name: 'العشاء', rakahs: 4, timeNote: 'بعد غياب الشفق الأحمر' },
   ],
   sourceRef: 'صحيح البخاري (٧٥٧: حديث المسيء في صلاته) وصحيح مسلم (٣٩٧).',
+  reviewStatus: 'pending_review' as const,
 };
 
 export const SALAH_STEPS: WorshipStep[] = [
@@ -644,6 +665,7 @@ export const SALAH_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'اللَّهُ أَكْبَرُ — سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ، وَتَبَارَكَ اسْمُكَ، وَتَعَالَى جَدُّكَ، وَلَا إِلَهَ غَيْرُكَ.',
     sourceRef: 'صحيح البخاري (٧٥٧)؛ سنن أبي داود (٧٧٥).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-2',
@@ -659,6 +681,7 @@ export const SALAH_STEPS: WorshipStep[] = [
       '13+': '«لا صلاة لمن لم يقرأ بفاتحة الكتاب» (متفق عليه)، مع إشارة لاختلاف المذاهب في قراءة المأموم خلف الإمام في الجهرية.',
     },
     sourceRef: 'صحيح البخاري (٧٥٦).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-3',
@@ -675,6 +698,7 @@ export const SALAH_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'سُبْحَانَ رَبِّيَ الْعَظِيمِ (٣ مرات)',
     sourceRef: 'صحيح مسلم (٧٧٢).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-4',
@@ -691,6 +715,7 @@ export const SALAH_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ — رَبَّنَا وَلَكَ الْحَمْدُ.',
     sourceRef: 'صحيح البخاري (٧٩٦).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-5',
@@ -707,6 +732,7 @@ export const SALAH_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'سُبْحَانَ رَبِّيَ الْأَعْلَى (٣ مرات) — وبين السجدتين: رَبِّ اغْفِرْ لِي.',
     sourceRef: 'صحيح البخاري (٨١٢) وصحيح مسلم (٤٩٠).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-6',
@@ -722,8 +748,9 @@ export const SALAH_STEPS: WorshipStep[] = [
       '13+': 'صيغة التشهد لابن مسعود رضي الله عنه متفق عليها، وتستحب الاستعاذة من الأربع في آخر التشهد.',
     },
     transliterationOrDhikr:
-      'التَّحِيَّاتُ لِلَّهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ، السَّلَامُ عَلَيْكَ أَيُّهَا النَّبِيُّ وَرَحْمَةُ اللَّهِ وَبَرَكَاتُهُ، السَّلَامُ عَلَيْنَا وَعَلَى عِبَادِ اللَّهِ الصَّالِحِينَ، أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ.',
+      'التَّحِيَّاتُ لِلَّهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ، السَّلَامُ عَلَيْكَ أَيُّهَا النَّبِيُّ وَرَحْمَةُ اللَّهِ وَبَرَكَاتُهُ، السَّلَامُ عَلَيْنَا وَعَلَى عِبَادِ اللَّهِ الصَّالِحِينَ، أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَأَشْهَدُ أَنْ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ.',
     sourceRef: 'صحيح البخاري (٨٣١) وصحيح مسلم (٤٠٢).',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'salah-7',
@@ -740,16 +767,24 @@ export const SALAH_STEPS: WorshipStep[] = [
     },
     transliterationOrDhikr: 'السَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللَّهِ (يمينًا ثم يسارًا).',
     sourceRef: 'صحيح مسلم (٥٨٢)؛ سنن الترمذي (٣).',
+    reviewStatus: 'pending_review',
   },
 ];
 
-export const WORSHIP_PRACTICAL_QUIZ: KidsQuizQuestion[] = [
+export type GovernedQuizQuestion = KidsQuizQuestion & {
+  sourceRef: string;
+  reviewStatus: 'pending_review' | 'approved' | 'rejected';
+};
+
+export const WORSHIP_PRACTICAL_QUIZ: GovernedQuizQuestion[] = [
   {
     id: 'wq-1',
     question: 'ما هي أول خطوة في الوضوء قبل غسل اليدين والوجه؟',
     options: ['النية في القلب والتسمية', 'غسل القدمين', 'مسح الرأس'],
     correctIndex: 0,
     explanation: 'نبدأ بالنية في القلب ثم نقول بسم الله.',
+    sourceRef: 'صحيح البخاري (١)؛ سنن أبي داود (١٠١) — بانتظار المراجعة البشرية.',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wq-2',
@@ -757,6 +792,8 @@ export const WORSHIP_PRACTICAL_QUIZ: KidsQuizQuestion[] = [
     options: ['مرة واحدة', 'خمس مرات', 'عشر مرات'],
     correctIndex: 0,
     explanation: 'السنة الثابتة مسح الرأس والأذنين مرة واحدة.',
+    sourceRef: 'صحيح البخاري (١٨٥) — بانتظار المراجعة البشرية.',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wq-3',
@@ -764,6 +801,8 @@ export const WORSHIP_PRACTICAL_QUIZ: KidsQuizQuestion[] = [
     options: ['ركعتان', 'ثلاث ركعات', 'أربع ركعات'],
     correctIndex: 1,
     explanation: 'صلاة المغرب ٣ ركعات، والفجر ٢، والظهر والعصر والعشاء ٤.',
+    sourceRef: 'صحيح البخاري (٧٥٧) وصحيح مسلم (٣٩٧) — بانتظار المراجعة البشرية.',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wq-4',
@@ -771,6 +810,8 @@ export const WORSHIP_PRACTICAL_QUIZ: KidsQuizQuestion[] = [
     options: ['سبحان ربي العظيم', 'سبحان ربي الأعلى', 'السلام عليكم'],
     correctIndex: 0,
     explanation: 'في الركوع نقول «سبحان ربي العظيم»، وفي السجود نقول «سبحان ربي الأعلى».',
+    sourceRef: 'صحيح مسلم (٧٧٢) — بانتظار المراجعة البشرية.',
+    reviewStatus: 'pending_review',
   },
   {
     id: 'wq-5',
@@ -778,5 +819,7 @@ export const WORSHIP_PRACTICAL_QUIZ: KidsQuizQuestion[] = [
     options: ['نعم', 'لا، يجب عدم الإسراف في الماء', 'لا فرق'],
     correctIndex: 1,
     explanation: 'علمنا النبي ﷺ الاقتصاد في الماء وعدم الإسراف ولو على نهر جارٍ.',
+    sourceRef: 'مرتبط بآداب الوضوء في براعم الإيمان — يتطلب توثيقًا واعتمادًا بشريًا قبل النشر.',
+    reviewStatus: 'pending_review',
   },
 ];

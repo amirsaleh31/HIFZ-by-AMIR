@@ -497,40 +497,40 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
         <div className="max-w-3xl">
-          <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             الأحاديث النبوية الشريفة · مصادر موثقة بدون استخدام الذكاء الاصطناعي لإنشاء أو تعديل الأحاديث
           </p>
-          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             الأحاديث النبوية الشريفة
           </h1>
-          <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+          <p className="mt-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
             تصفّح ثمانية من أمهات كتب السنة النبوية ومختارات جوامع الكلم، مع عرض النص العربي كما ورد في المصدر، وإظهار
             درجات الحكم المرفقة عند توفرها، وحفظ المفضلة ومتابعة القراءة والحفظ.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs text-[#5A635E] tabular-nums dark:text-[#9BA8A1]">
-            مقروء: <strong className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{readCount}</strong> · محفوظ:{' '}
-            <strong className="font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">{memorizedCount}</strong>
+          <span className="text-xs text-[#52667D] tabular-nums dark:text-[#94A9C4]">
+            مقروء: <strong className="font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{readCount}</strong> · محفوظ:{' '}
+            <strong className="font-semibold text-[#12694D] dark:text-[#5CC4A0]">{memorizedCount}</strong>
           </span>
           <button
             type="button"
             onClick={() => setShowFavorites((v) => !v)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] bg-white px-3.5 text-xs font-medium text-[#1E2421] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#EDF1EE]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] bg-white px-3.5 text-xs font-medium text-[#0D1B2E] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#F1F5FA]"
           >
-            <Bookmark className="h-4 w-4 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+            <Bookmark className="h-4 w-4 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
             <span>المفضلة ({favorites.length})</span>
           </button>
         </div>
       </div>
 
       {/* Resume bar */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
-        <div className="flex items-center gap-2 text-[#4C5550] dark:text-[#A3B0A9]">
-          <History className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white px-5 py-3 text-xs dark:border-[#1F3350] dark:bg-[#0E1C31]">
+        <div className="flex items-center gap-2 text-[#3E5168] dark:text-[#B8C7DB]">
+          <History className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
           <span>
             آخر موضع متابعة: <strong>{activeCollection.nameAr}</strong>
             {activeHadith && <span className="tabular-nums"> · حديث رقم {activeHadith.hadithnumber}</span>}
@@ -540,7 +540,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
         <button
           type="button"
           onClick={() => setLargeFont((v) => !v)}
-          className="text-xs font-medium text-[#1B5E4A] hover:underline cursor-pointer dark:text-[#4DA88A]"
+          className="text-xs font-medium text-[#12694D] hover:underline cursor-pointer dark:text-[#5CC4A0]"
         >
           حجم الخط: {largeFont ? 'كبير' : 'مريح'}
         </button>
@@ -548,21 +548,21 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
       {/* Favorites Drawer */}
       {showFavorites && (
-        <section className="mt-4 rounded-xl border border-[#E5E2DA] bg-white p-5 dark:border-[#28332F] dark:bg-[#18201D]">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E2DA] dark:border-[#28332F]">
-            <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">الأحاديث المحفوظة في المفضلة</h2>
+        <section className="mt-4 rounded-xl border border-[#DCE3EE] bg-white p-5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#DCE3EE] dark:border-[#1F3350]">
+            <h2 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">الأحاديث المحفوظة في المفضلة</h2>
             {!user && (
               <button
                 type="button"
                 onClick={() => onNavigate('auth')}
-                className="text-xs font-medium text-[#1B5E4A] underline cursor-pointer dark:text-[#4DA88A]"
+                className="text-xs font-medium text-[#12694D] underline cursor-pointer dark:text-[#5CC4A0]"
               >
                 تسجيل الدخول للمزامنة
               </button>
             )}
           </div>
           {favorites.length === 0 ? (
-            <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="mt-3 text-xs text-[#52667D] dark:text-[#94A9C4]">
               {user
                 ? 'لم تحفظ أي حديث في المفضلة بعد.'
                 : 'لم تحفظ أي حديث محليًا بعد. يمكنك الحفظ الآن على هذا الجهاز أو تسجيل الدخول للمزامنة.'}
@@ -572,7 +572,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               {favorites.map((fav) => (
                 <div
                   key={fav.id}
-                  className="flex items-start justify-between gap-3 rounded-lg border border-[#EAE7DF] p-3.5 dark:border-[#25302C]"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-[#E4EAF3] p-3.5 dark:border-[#182942]"
                 >
                   <button
                     type="button"
@@ -585,16 +585,16 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                     }}
                     className="text-right cursor-pointer"
                   >
-                    <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                    <p className="text-xs font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                       {fav.collectionName} — حديث {fav.hadithNumber}
                     </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-[#5A635E] dark:text-[#9BA8A1]">{fav.excerpt}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-[#52667D] dark:text-[#94A9C4]">{fav.excerpt}</p>
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleRemoveFavorite(fav.id)}
                     aria-label="إزالة من المفضلة"
-                    className="p-1.5 text-[#6B746F] hover:text-red-600 cursor-pointer"
+                    className="p-1.5 text-[#5A6E85] hover:text-red-600 cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -621,8 +621,8 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               }}
               className={`min-h-[38px] rounded-lg border px-3.5 text-xs font-medium cursor-pointer transition-colors ${
                 active
-                  ? 'border-[#1B5E4A] bg-[#1B5E4A] text-white dark:border-[#4DA88A] dark:bg-[#2F7D63]'
-                  : 'border-[#D4CFC3] bg-white text-[#3E4742] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#CBD4CE] dark:hover:bg-[#222D28]'
+                  ? 'border-[#12694D] bg-[#12694D] text-white dark:border-[#5CC4A0] dark:bg-[#1B7D5D]'
+                  : 'border-[#C5D0E0] bg-white text-[#2B3F56] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#D2DCE9] dark:hover:bg-[#172B49]'
               }`}
             >
               {col.shortNameAr}
@@ -632,10 +632,10 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
       </div>
 
       {/* Book/Section Picker & Search Toolbar */}
-      <section className="mt-4 grid gap-4 rounded-xl border border-[#E5E2DA] bg-white p-4 sm:grid-cols-12 dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="mt-4 grid gap-4 rounded-xl border border-[#DCE3EE] bg-white p-4 sm:grid-cols-12 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         {!activeCollection.singleSection && (
           <div className="sm:col-span-6">
-            <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+            <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
               الكتاب / الباب ({sections.length})
             </label>
             <select
@@ -646,7 +646,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                 setSearchQuery('');
                 setStatusMsg(null);
               }}
-              className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+              className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
             >
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -655,7 +655,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               ))}
             </select>
             {activeCollection.id === 'bukhari' && sectionId === '1' && (
-              <p className="mt-1.5 text-[11px] text-[#6B5A34] dark:text-[#DEC388]">
+              <p className="mt-1.5 text-[11px] text-[#6B5A34] dark:text-[#E9CD8C]">
                 كتاب بدء الوحي يضم ٧ أحاديث فقط في صحيح البخاري؛ اختر كتابًا آخر من القائمة أو «جميع أحاديث صحيح البخاري كاملة» لتصفح جميع الأحاديث.
               </p>
             )}
@@ -663,12 +663,12 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
         )}
 
         <div className={activeCollection.singleSection ? 'sm:col-span-12' : 'sm:col-span-6'}>
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             ابحث برقم الحديث أو كلمة من المتن
           </label>
           <div className="relative mt-1.5">
             <Search
-              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5A6E85]"
               aria-hidden="true"
             />
             <input
@@ -676,7 +676,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="مثال: 1 أو النية أو الرحمة"
-              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-sm dark:border-[#2E3B36]"
+              className="h-10 w-full rounded-lg border border-[#C5D0E0] bg-transparent ps-9 pe-3 text-sm dark:border-[#2B4469]"
             />
           </div>
         </div>
@@ -695,22 +695,22 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Hadith List Sidebar */}
         <aside className="lg:col-span-4">
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex items-center justify-between border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
-              <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">قائمة الأحاديث</h2>
-              <span className="text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+          <div className="rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="flex items-center justify-between border-b border-[#DCE3EE] pb-3 dark:border-[#1F3350]">
+              <h2 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">قائمة الأحاديث</h2>
+              <span className="text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                 {filteredHadiths.length} / {hadiths.length}
               </span>
             </div>
 
             {loadingHadiths || loadingSections ? (
-              <p className="py-8 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+              <p className="py-8 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                 جاري تحميل الأحاديث من المصدر الموثوق...
               </p>
             ) : (
               <div className="mt-3 max-h-[600px] space-y-1.5 overflow-y-auto pl-1">
                 {filteredHadiths.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                  <p className="py-6 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                     لا توجد نتائج مطابقة داخل هذا الكتاب.
                   </p>
                 ) : (
@@ -727,14 +727,14 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                         }}
                         className={`w-full rounded-lg border px-3 py-2.5 text-right transition-colors cursor-pointer ${
                           active
-                            ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1E2421] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#EDF1EE]'
-                            : 'border-transparent hover:bg-[#F7F6F2] text-[#3E4742] dark:text-[#CBD4CE] dark:hover:bg-[#1F2925]'
+                            ? 'border-[#12694D] bg-[#EAF1F8] text-[#0D1B2E] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#F1F5FA]'
+                            : 'border-transparent hover:bg-[#F5F7FB] text-[#2B3F56] dark:text-[#D2DCE9] dark:hover:bg-[#1F2925]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B746F] dark:text-[#86948C]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#5A6E85] dark:text-[#8398B5]">
                           <span className="font-mono tabular-nums">حديث {h.hadithnumber}</span>
                           {p?.status === 'memorized' && (
-                            <span className="text-[#1B5E4A] font-medium dark:text-[#4DA88A]">محفوظ</span>
+                            <span className="text-[#12694D] font-medium dark:text-[#5CC4A0]">محفوظ</span>
                           )}
                         </div>
                         <p className="mt-1 line-clamp-2 font-editorial text-base leading-relaxed">
@@ -747,23 +747,23 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               </div>
             )}
             {filteredHadiths.length > 60 && (
-              <div className="mt-3 flex items-center justify-between border-t border-[#E5E2DA] pt-3 text-xs dark:border-[#28332F]">
+              <div className="mt-3 flex items-center justify-between border-t border-[#DCE3EE] pt-3 text-xs dark:border-[#1F3350]">
                 <button
                   type="button"
                   disabled={sidebarPage <= 1}
                   onClick={() => setSidebarPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-[#D4CFC3] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                  className="rounded-lg border border-[#C5D0E0] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                 >
                   السابق
                 </button>
-                <span className="tabular-nums text-[#5A635E] dark:text-[#9BA8A1]">
+                <span className="tabular-nums text-[#52667D] dark:text-[#94A9C4]">
                   صفحة {sidebarPage} / {Math.ceil(filteredHadiths.length / 60)}
                 </span>
                 <button
                   type="button"
                   disabled={sidebarPage >= Math.ceil(filteredHadiths.length / 60)}
                   onClick={() => setSidebarPage((p) => p + 1)}
-                  className="rounded-lg border border-[#D4CFC3] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                  className="rounded-lg border border-[#C5D0E0] px-2.5 py-1 cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                 >
                   التالي
                 </button>
@@ -775,25 +775,25 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
         {/* Active Hadith Reader Card */}
         <section className="space-y-5 lg:col-span-8">
           {activeHadith && !loadingHadiths ? (
-            <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E2DA] pb-4 dark:border-[#28332F]">
+            <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DCE3EE] pb-4 dark:border-[#1F3350]">
                 <div>
-                  <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+                  <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">
                     {activeCollection.categoryAr} · {activeCollection.nameAr}
                   </p>
-                  <h2 className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] tabular-nums dark:text-[#EDF1EE]">
+                  <h2 className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] tabular-nums dark:text-[#F1F5FA]">
                     حديث رقم {activeHadith.hadithnumber}
                   </h2>
-                  <p className="mt-0.5 text-xs text-[#6B746F] dark:text-[#86948C]">{activeCollection.authorAr}</p>
+                  <p className="mt-0.5 text-xs text-[#5A6E85] dark:text-[#8398B5]">{activeCollection.authorAr}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleCopyHadith()}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3 text-xs font-medium cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
                   >
-                    {copied ? <Check className="h-3.5 w-3.5 text-[#1B5E4A]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {copied ? <Check className="h-3.5 w-3.5 text-[#12694D]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
                     <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
                   </button>
 
@@ -803,8 +803,8 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                     onClick={() => void handleToggleFavorite()}
                     className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                       existingFavorite
-                        ? 'border-[#9C7A3C] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#C5A059] dark:bg-[#272116] dark:text-[#E5C98B]'
-                        : 'border-[#D4CFC3] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]'
+                        ? 'border-[#9A6E1B] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#E0BC6D] dark:bg-[#272116] dark:text-[#E5C98B]'
+                        : 'border-[#C5D0E0] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]'
                     }`}
                   >
                     {existingFavorite ? <BookmarkCheck className="h-4 w-4" aria-hidden="true" /> : <Bookmark className="h-4 w-4" aria-hidden="true" />}
@@ -815,7 +815,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
               {/* Exact Unmodified Hadith Text rendered safely line by line (no raw <br> or HTML injection) */}
               <div
-                className={`mt-6 space-y-2.5 font-editorial leading-[2.2] text-[#1E2421] dark:text-[#EDF1EE] ${
+                className={`mt-6 space-y-2.5 font-editorial leading-[2.2] text-[#0D1B2E] dark:text-[#F1F5FA] ${
                   largeFont ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'
                 }`}
                 dir="rtl"
@@ -826,7 +826,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               </div>
 
               {hasEmptyHadithRefMarker(activeHadith.text) && (
-                <div className="mt-4 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] px-4 py-3 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                <div className="mt-4 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] px-4 py-3 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#B3C2D6]">
                   ملاحظة توثيقية: وردت في نص المصدر الخارجي علامة تخريج بدون رقم (مثل <code>[رقم:]</code>). حرصًا على
                   الأمانة العلمية، يُعرض النص كما هو دون إضافة أو تخمين أي رقم حديث غير موثق.
                 </div>
@@ -834,33 +834,33 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
 
               {/* Source-provided Scholarly Gradings (never invented) */}
               {activeHadith.grades.length > 0 ? (
-                <div className="mt-6 rounded-lg border border-[#EAE7DF] bg-[#FBFBF9] p-4 dark:border-[#25302C] dark:bg-[#131917]">
-                  <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                <div className="mt-6 rounded-lg border border-[#E4EAF3] bg-[#FBFBF9] p-4 dark:border-[#182942] dark:bg-[#0B1728]">
+                  <p className="text-xs font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     درجة الحديث كما وردت من المصدر:
                   </p>
-                  <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+                  <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
                     {activeHadith.grades.map((g, i) => (
                       <li key={i}>• {formatGradeAr(g)}</li>
                     ))}
                   </ul>
                 </div>
               ) : (
-                <div className="mt-6 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+                <div className="mt-6 rounded-lg border border-[#E7DCC4] bg-[#FAF7F2] p-4 text-xs leading-6 text-[#5A4B32] dark:border-[#3A3222] dark:bg-[#1E1C17] dark:text-[#B3C2D6]">
                   لا يتضمن هذا المصدر حكمًا فرديًا مرفقًا للحديث. تلتزم المنصة بعدم توليد أحكام أو تصحيحات بالذكاء
                   الاصطناعي؛ يُرجى التحقق من درجة الحديث وتخريجه من الطبعات المحققة وأهل العلم المختصين.
                 </div>
               )}
 
               {/* Read / Memorized tracking */}
-              <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#EAE7DF] pt-5 dark:border-[#25302C]">
+              <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#E4EAF3] pt-5 dark:border-[#182942]">
                 <button
                   type="button"
                   disabled={savingAction}
                   onClick={() => void handleSetProgress('read')}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     activeProgress?.status === 'read'
-                      ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]'
-                      : 'border-[#D4CFC3] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]'
+                      ? 'border-[#12694D] bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#5CC4A0]'
+                      : 'border-[#C5D0E0] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]'
                   }`}
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />
@@ -873,8 +873,8 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                   onClick={() => void handleSetProgress('memorized')}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-4 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     activeProgress?.status === 'memorized'
-                      ? 'border border-[#1B5E4A]/40 bg-[#EEF4F1] text-[#1B5E4A] dark:bg-[#192822] dark:text-[#4DA88A]'
-                      : 'bg-[#1B5E4A] text-white hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]'
+                      ? 'border border-[#12694D]/40 bg-[#EAF1F8] text-[#12694D] dark:bg-[#132540] dark:text-[#5CC4A0]'
+                      : 'bg-[#12694D] text-white hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -886,7 +886,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                 <p
                   className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
                     statusMsg.type === 'ok'
-                      ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                      ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                       : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
                   }`}
                 >
@@ -904,12 +904,12 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               )}
 
               {/* Prev / Next Hadith */}
-              <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#E5E2DA] pt-5 dark:border-[#28332F]">
+              <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#DCE3EE] pt-5 dark:border-[#1F3350]">
                 <button
                   type="button"
                   disabled={!prevHadith}
                   onClick={() => prevHadith && setActiveNumber(prevHadith.hadithnumber)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   <span>{prevHadith ? `حديث ${prevHadith.hadithnumber}` : 'الأول'}</span>
@@ -919,7 +919,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                   type="button"
                   disabled={!nextHadith}
                   onClick={() => nextHadith && setActiveNumber(nextHadith.hadithnumber)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
                 >
                   <span>{nextHadith ? `حديث ${nextHadith.hadithnumber}` : 'الأخير'}</span>
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -927,17 +927,17 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
               </div>
             </article>
           ) : !loadingHadiths && !loadError ? (
-            <div className="rounded-xl border border-[#E5E2DA] bg-white p-8 text-center text-sm text-[#5A635E] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#9BA8A1]">
+            <div className="rounded-xl border border-[#DCE3EE] bg-white p-8 text-center text-sm text-[#52667D] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#94A9C4]">
               اختر حديثًا من القائمة لعرض نصه وتفاصيله.
             </div>
           ) : null}
 
           {/* Source & Integrity Notice */}
-          <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+          <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
             <div className="flex items-start gap-3">
-              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-              <div className="space-y-1.5 text-xs leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-                <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+              <div className="space-y-1.5 text-xs leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
+                <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                   منهج التوثيق والمصدر ({activeCollection.nameAr})
                 </h3>
                 <p>{activeCollection.defaultNoteAr}</p>
@@ -945,7 +945,7 @@ export function HadithPage({ onNavigate }: HadithPageProps) {
                   href={activeCollection.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[#1B5E4A] underline hover:opacity-80 dark:text-[#4DA88A]"
+                  className="inline-flex items-center gap-1 text-[#12694D] underline hover:opacity-80 dark:text-[#5CC4A0]"
                 >
                   <span>مصدر البيانات المفتوح (fawazahmed0/hadith-api)</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

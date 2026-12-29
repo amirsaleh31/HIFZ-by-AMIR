@@ -24,6 +24,8 @@ export interface KidsQuizQuestion {
   correctIndex: number;
   explanation: string;
   minAge?: KidsAgeGroup;
+  sourceRef?: string;
+  reviewStatus?: ReviewStatus;
 }
 
 export interface AgeVariantContent {
@@ -68,6 +70,7 @@ export interface WorshipStep {
   transliterationOrDhikr?: string;
   sourceRef: string;
   fiqhNote?: string;
+  reviewStatus: ReviewStatus;
 }
 
 export interface ProphetStoryItem {

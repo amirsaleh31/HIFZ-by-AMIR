@@ -5,12 +5,61 @@
   --font-display: "Amiri", Georgia, serif;
   --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* HIFZ by AMIR — Modern Islamic Navy + Gold + Calm Emerald Palette */
+  --color-hifz-navy-950: #07111F;
+  --color-hifz-navy-900: #0E1C31;
+  --color-hifz-navy-850: #11223B;
+  --color-hifz-navy-800: #162B4A;
+  --color-hifz-navy-700: #1F3960;
+
+  --color-hifz-gold-600: #8F6516;
+  --color-hifz-gold-500: #B4842A;
+  --color-hifz-gold-400: #D8AD54;
+  --color-hifz-gold-300: #E7C87E;
+
+  --color-hifz-emerald-700: #0E6246;
+  --color-hifz-emerald-600: #147A58;
+  --color-hifz-emerald-500: #1D946C;
+  --color-hifz-emerald-400: #5CC4A0;
+}
+
+:root {
+  --hifz-bg: #F5F7FB;
+  --hifz-surface: #FFFFFF;
+  --hifz-surface-muted: #EEF2F7;
+  --hifz-border: #DCE3EE;
+  --hifz-border-strong: #C5D0E0;
+  --hifz-ink: #0D1B2E;
+  --hifz-ink-secondary: #3E5168;
+  --hifz-ink-muted: #5A6E85;
+  --hifz-accent-navy: #102A43;
+  --hifz-accent-gold: #9A6E1B;
+  --hifz-accent-emerald: #147A58;
+  color-scheme: light;
+}
+
+.dark {
+  --hifz-bg: #07111F;
+  --hifz-surface: #0E1C31;
+  --hifz-surface-muted: #142640;
+  --hifz-border: #1F3350;
+  --hifz-border-strong: #2C466B;
+  --hifz-ink: #F1F5FA;
+  --hifz-ink-secondary: #B8C7DB;
+  --hifz-ink-muted: #8DA3BF;
+  --hifz-accent-navy: #162B4A;
+  --hifz-accent-gold: #E0BC6D;
+  --hifz-accent-emerald: #5CC4A0;
+  color-scheme: dark;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: var(--hifz-bg);
+    color: var(--hifz-ink);
   }
 
   h1, h2, .font-editorial {
@@ -28,14 +77,17 @@
 
   body {
     overflow-x: hidden;
+    background-color: var(--hifz-bg);
+    color: var(--hifz-ink);
   }
 
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
+  textarea:focus-visible,
   summary:focus-visible {
-    outline: 2px solid #1B5E4A;
+    outline: 2px solid #B4842A;
     outline-offset: 2px;
   }
 
@@ -43,9 +95,40 @@
   .dark a:focus-visible,
   .dark input:focus-visible,
   .dark select:focus-visible,
+  .dark textarea:focus-visible,
   .dark summary:focus-visible {
-    outline-color: #4DA88A;
+    outline-color: #E0BC6D;
   }
+}
+
+/* Subtle Islamic geometric lattice backdrop (lightweight pure CSS, zero runtime cost) */
+.hifz-geometric-subtle {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(16, 42, 67, 0.06) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+.dark .hifz-geometric-subtle {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(216, 173, 84, 0.08) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Quiet slim scrollbar for sidebar & drawers */
+.hifz-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(138, 155, 179, 0.4) transparent;
+}
+.hifz-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.hifz-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(138, 155, 179, 0.35);
+  border-radius: 999px;
+}
+.hifz-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

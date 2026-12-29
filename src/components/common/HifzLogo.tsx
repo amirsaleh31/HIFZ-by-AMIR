@@ -7,27 +7,27 @@ interface HifzMarkProps {
 
 /**
  * Minimalist geometric Islamic emblem for HIFZ by AMIR.
- * Clean 8-point Rub el Hizb silhouette framing an open Quran book motif.
- * Designed for crisp rendering from 24px favicon/header sizes up to Android app icons.
+ * Clean 8-point Rub el Hizb silhouette framing an open Quran book motif
+ * rendered in Deep Royal Navy & Warm Antique Gold.
  */
 export function HifzMark({ className = 'h-9 w-9', tone = 'auto' }: HifzMarkProps) {
   const outerColor =
     tone === 'mono-white'
       ? 'fill-white/15 stroke-white'
       : tone === 'light'
-        ? 'fill-[#1B5E4A] stroke-[#1B5E4A]'
+        ? 'fill-[#102A43] stroke-[#102A43]'
         : tone === 'dark'
-          ? 'fill-[#182621] stroke-[#4DA88A]'
-          : 'fill-[#1B5E4A] stroke-[#1B5E4A] dark:fill-[#1B2B25] dark:stroke-[#4DA88A]';
+          ? 'fill-[#132540] stroke-[#D8AD54]'
+          : 'fill-[#102A43] stroke-[#102A43] dark:fill-[#132540] dark:stroke-[#D8AD54]';
 
   const goldAccent =
     tone === 'mono-white'
       ? 'stroke-white'
       : tone === 'light'
-        ? 'stroke-[#D8BA7A]'
+        ? 'stroke-[#E0BC6D]'
         : tone === 'dark'
-          ? 'stroke-[#C5A059]'
-          : 'stroke-[#E2C98A] dark:stroke-[#C5A059]';
+          ? 'stroke-[#E7C87E]'
+          : 'stroke-[#E0BC6D] dark:stroke-[#E7C87E]';
 
   return (
     <svg
@@ -37,7 +37,6 @@ export function HifzMark({ className = 'h-9 w-9', tone = 'auto' }: HifzMarkProps
       className={className}
       aria-hidden="true"
     >
-      {/* Clean modern 8-point Rub el Hizb geometric base */}
       <rect
         x="14"
         y="14"
@@ -57,13 +56,7 @@ export function HifzMark({ className = 'h-9 w-9', tone = 'auto' }: HifzMarkProps
         strokeWidth="2.5"
         className={outerColor}
       />
-      {/* Subtle open Mushaf pages emblem */}
-      <path
-        d="M32 23V41"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        className={goldAccent}
-      />
+      <path d="M32 23V41" strokeWidth="2.2" strokeLinecap="round" className={goldAccent} />
       <path
         d="M32 25.5C29.4 23.6 25.4 23 22 23.6V39.2C25.4 38.6 29.4 39.2 32 41.2"
         strokeWidth="2.2"
@@ -83,8 +76,8 @@ export function HifzMark({ className = 'h-9 w-9', tone = 'auto' }: HifzMarkProps
 }
 
 interface HifzLogoProps {
-  variant?: 'compact' | 'full' | 'stacked';
-  tone?: 'auto' | 'light' | 'dark';
+  variant?: 'compact' | 'full' | 'stacked' | 'mark-only';
+  tone?: 'auto' | 'light' | 'dark' | 'mono-white';
   showArabic?: boolean;
 }
 
@@ -97,25 +90,35 @@ export function HifzLogo({
   showArabic = false,
 }: HifzLogoProps) {
   const titleColor =
-    tone === 'light'
-      ? 'text-[#1E2421]'
-      : tone === 'dark'
-        ? 'text-[#EDF1EE]'
-        : 'text-[#1E2421] dark:text-[#EDF1EE]';
+    tone === 'mono-white'
+      ? 'text-white'
+      : tone === 'light'
+        ? 'text-[#0D1B2E]'
+        : tone === 'dark'
+          ? 'text-[#F1F5FA]'
+          : 'text-[#0D1B2E] dark:text-[#F1F5FA]';
 
   const brandColor =
-    tone === 'light'
-      ? 'text-[#1B5E4A]'
-      : tone === 'dark'
-        ? 'text-[#4DA88A]'
-        : 'text-[#1B5E4A] dark:text-[#4DA88A]';
+    tone === 'mono-white'
+      ? 'text-white'
+      : tone === 'light'
+        ? 'text-[#102A43]'
+        : tone === 'dark'
+          ? 'text-[#F1F5FA]'
+          : 'text-[#102A43] dark:text-[#F1F5FA]';
 
   const goldColor =
-    tone === 'light'
-      ? 'text-[#9C7A3C]'
-      : tone === 'dark'
-        ? 'text-[#C5A059]'
-        : 'text-[#9C7A3C] dark:text-[#C5A059]';
+    tone === 'mono-white'
+      ? 'text-[#F3DC9E]'
+      : tone === 'light'
+        ? 'text-[#9A6E1B]'
+        : tone === 'dark'
+          ? 'text-[#E0BC6D]'
+          : 'text-[#9A6E1B] dark:text-[#E0BC6D]';
+
+  if (variant === 'mark-only') {
+    return <HifzMark className="h-9 w-9 shrink-0" tone={tone} />;
+  }
 
   if (variant === 'stacked') {
     return (
@@ -161,15 +164,14 @@ export function HifzLogo({
     );
   }
 
-  // Compact header lockup: clean single-line presence
   return (
-    <span className="inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 select-none">
-      <HifzMark className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" tone={tone} />
+    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 select-none">
+      <HifzMark className="h-8 w-8 shrink-0" tone={tone} />
       <span className="inline-flex flex-col items-start leading-none" dir="ltr">
-        <span className={`font-sans text-[13px] sm:text-[15px] font-bold tracking-[0.12em] sm:tracking-[0.14em] ${brandColor}`}>
+        <span className={`font-sans text-[14px] sm:text-[15px] font-bold tracking-[0.14em] ${brandColor}`}>
           HIFZ
         </span>
-        <span className={`mt-0.5 font-sans text-[8.5px] sm:text-[9px] font-semibold tracking-[0.15em] sm:tracking-[0.18em] uppercase ${goldColor}`}>
+        <span className={`mt-0.5 font-sans text-[8.5px] sm:text-[9px] font-semibold tracking-[0.18em] uppercase ${goldColor}`}>
           by AMIR
         </span>
       </span>

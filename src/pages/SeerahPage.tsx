@@ -297,44 +297,44 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
         <div className="max-w-3xl">
-          <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             السيرة النبوية الشريفة · ترتيب زمني واضح (21 بابًا ودرسًا) · مصادر موثقة ومجانية بالكامل
           </p>
-          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             السيرة النبوية الشريفة ﷺ
           </h1>
-          <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+          <p className="mt-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
             دراسة متدرجة من النسب الشريف والمولد إلى حجة الوداع ووفاته ﷺ، مع التوثيق الصريح للمصادر، والتمييز العلمي بين الثابت الصحيح وما وقع فيه خلاف بين أهل السير والمحدثين.
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+        <div className="flex items-center gap-4 text-xs text-[#52667D] dark:text-[#94A9C4]">
           <span className="tabular-nums">
-            المكتمل: <strong className="font-semibold text-[#1B5E4A] dark:text-[#4DA88A]">{completedCount}</strong> / 21
+            المكتمل: <strong className="font-semibold text-[#12694D] dark:text-[#5CC4A0]">{completedCount}</strong> / 21
           </span>
           <span className="tabular-nums">
-            المفضلة: <strong className="font-semibold text-[#9C7A3C] dark:text-[#C5A059]">{favoritesCount}</strong>
+            المفضلة: <strong className="font-semibold text-[#9A6E1B] dark:text-[#E0BC6D]">{favoritesCount}</strong>
           </span>
         </div>
       </div>
 
       {/* Scholarly Integrity & Resume Notice */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
-        <div className="flex items-center gap-2 text-[#4C5550] dark:text-[#A3B0A9]">
-          <History className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white px-5 py-3 text-xs dark:border-[#1F3350] dark:bg-[#0E1C31]">
+        <div className="flex items-center gap-2 text-[#3E5168] dark:text-[#B8C7DB]">
+          <History className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
           <span>
             يتابع النظام تلقائيًا آخر درس توقفت عنده (الدرس <strong className="tabular-nums">{activeLesson.order}</strong>: {activeLesson.title}).
           </span>
         </div>
-        <span className="text-[#6B746F] dark:text-[#86948C]">
+        <span className="text-[#5A6E85] dark:text-[#8398B5]">
           خاضع لمراجعة شرعية متخصصة قبل الإطلاق العام · بدون اختراع روايات بالذكاء الاصطناعي
         </span>
       </div>
 
       {/* Search & Era Filter Controls */}
-      <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="flex flex-wrap gap-1.5">
           {SEERAH_PERIOD_FILTERS.map((f) => (
             <button
@@ -346,8 +346,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
               }}
               className={`min-h-[36px] rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors ${
                 periodFilter === f.key && !onlyFavorites
-                  ? 'border-[#1B5E4A] bg-[#1B5E4A] text-white dark:border-[#4DA88A] dark:bg-[#2F7D63]'
-                  : 'border-[#D4CFC3] text-[#4C5550] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#A3B0A9] dark:hover:bg-[#222D28]'
+                  ? 'border-[#12694D] bg-[#12694D] text-white dark:border-[#5CC4A0] dark:bg-[#1B7D5D]'
+                  : 'border-[#C5D0E0] text-[#3E5168] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#B8C7DB] dark:hover:bg-[#172B49]'
               }`}
             >
               {f.label}
@@ -359,8 +359,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             onClick={() => setOnlyFavorites((v) => !v)}
             className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors ${
               onlyFavorites
-                ? 'border-[#9C7A3C] bg-[#9C7A3C] text-white dark:border-[#C5A059] dark:bg-[#9C7A3C]'
-                : 'border-[#D4CFC3] text-[#4C5550] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#A3B0A9] dark:hover:bg-[#222D28]'
+                ? 'border-[#9A6E1B] bg-[#9A6E1B] text-white dark:border-[#E0BC6D] dark:bg-[#9A6E1B]'
+                : 'border-[#C5D0E0] text-[#3E5168] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#B8C7DB] dark:hover:bg-[#172B49]'
             }`}
           >
             <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
@@ -370,7 +370,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
 
         <div className="relative w-full sm:w-72">
           <Search
-            className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+            className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5A6E85] dark:text-[#8398B5]"
             aria-hidden="true"
           />
           <input
@@ -378,7 +378,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ابحث في الأبواب أو الشخصيات أو الأماكن"
-            className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-xs dark:border-[#2E3B36]"
+            className="h-9 w-full rounded-lg border border-[#C5D0E0] bg-transparent ps-9 pe-3 text-xs dark:border-[#2B4469]"
           />
         </div>
       </section>
@@ -387,19 +387,19 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Chronological Index Sidebar */}
         <aside className="lg:col-span-4">
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex items-center justify-between border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
-              <h2 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+          <div className="rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="flex items-center justify-between border-b border-[#DCE3EE] pb-3 dark:border-[#1F3350]">
+              <h2 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 فهرس السيرة الزمني
               </h2>
-              <span className="text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+              <span className="text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                 {filteredLessons.length} درس
               </span>
             </div>
 
             <div className="mt-3 max-h-[680px] space-y-1 overflow-y-auto pl-1">
               {filteredLessons.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                <p className="py-6 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                   لا توجد دروس مطابقة لعامل التصفية الحالي.
                 </p>
               ) : (
@@ -413,22 +413,22 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                       onClick={() => setSelectedId(lesson.id)}
                       className={`flex w-full items-start justify-between gap-2 rounded-lg border px-3 py-2.5 text-right transition-colors cursor-pointer ${
                         active
-                          ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1E2421] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#EDF1EE]'
-                          : 'border-transparent text-[#3E4742] hover:bg-[#F7F6F2] dark:text-[#CBD4CE] dark:hover:bg-[#1F2925]'
+                          ? 'border-[#12694D] bg-[#EAF1F8] text-[#0D1B2E] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#F1F5FA]'
+                          : 'border-transparent text-[#2B3F56] hover:bg-[#F5F7FB] dark:text-[#D2DCE9] dark:hover:bg-[#1F2925]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
+                        <p className="text-[11px] text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                           {String(lesson.order).padStart(2, '0')} · {lesson.periodLabel}
                         </p>
                         <p className="mt-0.5 text-sm font-medium leading-snug">{lesson.title}</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1 pt-1">
                         {prog?.isFavorite && (
-                          <BookmarkCheck className="h-3.5 w-3.5 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+                          <BookmarkCheck className="h-3.5 w-3.5 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
                         )}
                         {prog?.completed && (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                         )}
                       </div>
                     </button>
@@ -441,17 +441,17 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
 
         {/* Active Lesson Content */}
         <section className="space-y-5 lg:col-span-8">
-          <article className="rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
+          <article className="rounded-xl border border-[#DCE3EE] bg-white p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
             {/* Lesson Header */}
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E2DA] pb-5 dark:border-[#28332F]">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#DCE3EE] pb-5 dark:border-[#1F3350]">
               <div>
-                <p className="text-xs font-medium text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
+                <p className="text-xs font-medium text-[#9A6E1B] tabular-nums dark:text-[#E0BC6D]">
                   الباب {activeLesson.order} من 21 · {activeLesson.periodLabel}
                 </p>
-                <h2 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] dark:text-[#EDF1EE]">
+                <h2 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] dark:text-[#F1F5FA]">
                   {activeLesson.title}
                 </h2>
-                <p className="mt-2 text-sm leading-7 text-[#5A635E] dark:text-[#9BA8A1]">
+                <p className="mt-2 text-sm leading-7 text-[#52667D] dark:text-[#94A9C4]">
                   {activeLesson.summary}
                 </p>
               </div>
@@ -463,8 +463,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                   onClick={() => upsertProgress({ isFavorite: !activeProgress?.isFavorite })}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     activeProgress?.isFavorite
-                      ? 'border-[#9C7A3C] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#C5A059] dark:bg-[#272116] dark:text-[#E5C98B]'
-                      : 'border-[#D4CFC3] text-[#3E4742] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#CBD4CE]'
+                      ? 'border-[#9A6E1B] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#E0BC6D] dark:bg-[#272116] dark:text-[#E5C98B]'
+                      : 'border-[#C5D0E0] text-[#2B3F56] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#D2DCE9]'
                   }`}
                 >
                   {activeProgress?.isFavorite ? (
@@ -481,8 +481,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                   onClick={() => upsertProgress({ completed: !activeProgress?.completed })}
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium cursor-pointer disabled:opacity-60 ${
                     activeProgress?.completed
-                      ? 'bg-[#EEF4F1] text-[#1B5E4A] border border-[#1B5E4A]/40 dark:bg-[#192822] dark:text-[#4DA88A]'
-                      : 'bg-[#1B5E4A] text-white hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]'
+                      ? 'bg-[#EAF1F8] text-[#12694D] border border-[#12694D]/40 dark:bg-[#132540] dark:text-[#5CC4A0]'
+                      : 'bg-[#12694D] text-white hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]'
                   }`}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -495,7 +495,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
               <p
                 className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
                   statusMsg.type === 'ok'
-                    ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                    ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                     : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
                 }`}
               >
@@ -513,23 +513,23 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             )}
 
             {/* Narration Authenticity & Dispute Note */}
-            <div className="mt-5 rounded-lg border border-[#E5E2DA] bg-[#F7F6F2] p-4 dark:border-[#28332F] dark:bg-[#111614]">
+            <div className="mt-5 rounded-lg border border-[#DCE3EE] bg-[#F5F7FB] p-4 dark:border-[#1F3350] dark:bg-[#07111F]">
               <div className="flex items-start gap-2.5">
                 <Info
                   className={`mt-0.5 h-4 w-4 shrink-0 ${
                     activeLesson.narrationStatus === 'authentic'
-                      ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
-                      : 'text-[#9C7A3C] dark:text-[#C5A059]'
+                      ? 'text-[#12694D] dark:text-[#5CC4A0]'
+                      : 'text-[#9A6E1B] dark:text-[#E0BC6D]'
                   }`}
                   aria-hidden="true"
                 />
                 <div>
-                  <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                  <p className="text-xs font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     {activeLesson.narrationStatus === 'authentic'
                       ? 'درجة التوثيق: أصل الحدث ثابت في المصادر الصحيحة'
                       : 'تنبيه علمي: يتضمن الدرس تفاصيل أو تواريخ مختلفًا فيها بين أهل السير'}
                   </p>
-                  <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
+                  <p className="mt-1 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
                     {activeLesson.narrationNote}
                   </p>
                 </div>
@@ -538,7 +538,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
 
             {/* Full Explanation */}
             <div className="mt-6 space-y-4">
-              <h3 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">الشرح المبسط والموثق</h3>
+              <h3 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">الشرح المبسط والموثق</h3>
               {activeLesson.explanation.map((para, idx) => (
                 <p key={idx} className="text-base leading-[1.95] text-[#2B332F] dark:text-[#DFE6E2]">
                   {para}
@@ -547,41 +547,41 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             </div>
 
             {/* Chronological Timeline */}
-            <div className="mt-8 border-t border-[#E5E2DA] pt-6 dark:border-[#28332F]">
-              <h3 className="flex items-center gap-2 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                <Clock className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+            <div className="mt-8 border-t border-[#DCE3EE] pt-6 dark:border-[#1F3350]">
+              <h3 className="flex items-center gap-2 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                <Clock className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                 <span>التسلسل الزمني للأحداث</span>
               </h3>
-              <ol className="mt-4 space-y-3 border-r border-[#D4CFC3] pr-4 dark:border-[#2E3B36]">
+              <ol className="mt-4 space-y-3 border-r border-[#C5D0E0] pr-4 dark:border-[#2B4469]">
                 {activeLesson.timeline.map((item, idx) => (
                   <li key={idx} className="space-y-0.5">
-                    <p className="text-xs font-semibold text-[#9C7A3C] dark:text-[#C5A059]">{item.dateLabel}</p>
+                    <p className="text-xs font-semibold text-[#9A6E1B] dark:text-[#E0BC6D]">{item.dateLabel}</p>
                     <p className="text-sm leading-7 text-[#2B332F] dark:text-[#DFE6E2]">{item.event}</p>
-                    <p className="text-[11px] text-[#6B746F] dark:text-[#86948C]">المصدر: {item.sourceRef}</p>
+                    <p className="text-[11px] text-[#5A6E85] dark:text-[#8398B5]">المصدر: {item.sourceRef}</p>
                   </li>
                 ))}
               </ol>
             </div>
 
             {/* Key People & Places */}
-            <div className="mt-8 grid gap-4 border-t border-[#E5E2DA] pt-6 sm:grid-cols-2 dark:border-[#28332F]">
+            <div className="mt-8 grid gap-4 border-t border-[#DCE3EE] pt-6 sm:grid-cols-2 dark:border-[#1F3350]">
               <div>
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                  <Users className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                  <Users className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                   <span>أبرز الشخصيات</span>
                 </h3>
-                <ul className="mt-2.5 space-y-1.5 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+                <ul className="mt-2.5 space-y-1.5 text-sm text-[#3E5168] dark:text-[#B8C7DB]">
                   {activeLesson.keyPeople.map((p) => (
                     <li key={p}>• {p}</li>
                   ))}
                 </ul>
               </div>
               <div>
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                  <MapPin className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                  <MapPin className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                   <span>أبرز الأماكن</span>
                 </h3>
-                <ul className="mt-2.5 space-y-1.5 text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+                <ul className="mt-2.5 space-y-1.5 text-sm text-[#3E5168] dark:text-[#B8C7DB]">
                   {activeLesson.keyPlaces.map((p) => (
                     <li key={p}>• {p}</li>
                   ))}
@@ -590,8 +590,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             </div>
 
             {/* Lessons & Morals */}
-            <div className="mt-8 border-t border-[#E5E2DA] pt-6 dark:border-[#28332F]">
-              <h3 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">الدروس والعبر المستفادة</h3>
+            <div className="mt-8 border-t border-[#DCE3EE] pt-6 dark:border-[#1F3350]">
+              <h3 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">الدروس والعبر المستفادة</h3>
               <ul className="mt-3 space-y-2 text-sm leading-7 text-[#2B332F] dark:text-[#DFE6E2]">
                 {activeLesson.lessons.map((l, i) => (
                   <li key={i}>• {l}</li>
@@ -600,12 +600,12 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             </div>
 
             {/* Reflection Questions */}
-            <div className="mt-8 border-t border-[#E5E2DA] pt-6 dark:border-[#28332F]">
-              <h3 className="flex items-center gap-1.5 text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                <HelpCircle className="h-4 w-4 text-[#9C7A3C] dark:text-[#C5A059]" aria-hidden="true" />
+            <div className="mt-8 border-t border-[#DCE3EE] pt-6 dark:border-[#1F3350]">
+              <h3 className="flex items-center gap-1.5 text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                <HelpCircle className="h-4 w-4 text-[#9A6E1B] dark:text-[#E0BC6D]" aria-hidden="true" />
                 <span>أسئلة للتفكير والتأمل</span>
               </h3>
-              <ul className="mt-3 space-y-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+              <ul className="mt-3 space-y-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
                 {activeLesson.reflectionQuestions.map((rq, i) => (
                   <li key={i}>
                     {i + 1}. {rq}
@@ -615,8 +615,8 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
             </div>
 
             {/* Short Interactive Quiz */}
-            <div className="mt-8 border-t border-[#E5E2DA] pt-6 dark:border-[#28332F]">
-              <h3 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">اختبار قصير للفهم</h3>
+            <div className="mt-8 border-t border-[#DCE3EE] pt-6 dark:border-[#1F3350]">
+              <h3 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">اختبار قصير للفهم</h3>
               <div className="mt-4 space-y-5">
                 {activeLesson.quiz.map((q) => {
                   const chosen = quizAnswers[q.id];
@@ -626,25 +626,25 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                   return (
                     <div
                       key={q.id}
-                      className="rounded-lg border border-[#EAE7DF] bg-[#FBFBF9] p-4 dark:border-[#25302C] dark:bg-[#131917]"
+                      className="rounded-lg border border-[#E4EAF3] bg-[#FBFBF9] p-4 dark:border-[#182942] dark:bg-[#0B1728]"
                     >
-                      <p className="text-sm font-medium text-[#1E2421] dark:text-[#EDF1EE]">{q.question}</p>
+                      <p className="text-sm font-medium text-[#0D1B2E] dark:text-[#F1F5FA]">{q.question}</p>
                       <div className="mt-3 grid gap-2">
                         {q.options.map((opt, oi) => {
                           const selected = chosen === oi;
                           let cls =
-                            'border-[#D4CFC3] text-[#3E4742] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#CBD4CE] dark:hover:bg-[#1E2724]';
+                            'border-[#C5D0E0] text-[#2B3F56] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#D2DCE9] dark:hover:bg-[#1E2724]';
                           if (submitted) {
                             if (oi === q.correctIndex) {
                               cls =
-                                'border-[#1B5E4A] bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#A3DCC7]';
+                                'border-[#12694D] bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#A3DCC7]';
                             } else if (selected) {
                               cls =
                                 'border-red-400 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200';
                             }
                           } else if (selected) {
                             cls =
-                              'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]';
+                              'border-[#12694D] bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#5CC4A0]';
                           }
 
                           return (
@@ -664,11 +664,11 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                       </div>
 
                       {submitted && (
-                        <p className="mt-3 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">
-                          <strong className={isCorrect ? 'text-[#1B5E4A] dark:text-[#4DA88A]' : 'text-red-700 dark:text-red-400'}>
+                        <p className="mt-3 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">
+                          <strong className={isCorrect ? 'text-[#12694D] dark:text-[#5CC4A0]' : 'text-red-700 dark:text-red-400'}>
                             {isCorrect ? 'إجابة صحيحة: ' : 'إجابة غير دقيقة: '}
                           </strong>
-                          {q.explanation} — <span className="text-[#6B746F]">({q.sourceRef})</span>
+                          {q.explanation} — <span className="text-[#5A6E85]">({q.sourceRef})</span>
                         </p>
                       )}
                     </div>
@@ -680,29 +680,29 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                 <button
                   type="button"
                   onClick={handleSubmitQuiz}
-                  className="inline-flex min-h-[40px] items-center rounded-lg bg-[#1B5E4A] px-5 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+                  className="inline-flex min-h-[40px] items-center rounded-lg bg-[#12694D] px-5 text-xs font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
                 >
                   تحقق من الإجابة
                 </button>
                 {quizScoreSaved && (
-                  <p className="text-xs font-medium text-[#1B5E4A] dark:text-[#4DA88A]">{quizScoreSaved}</p>
+                  <p className="text-xs font-medium text-[#12694D] dark:text-[#5CC4A0]">{quizScoreSaved}</p>
                 )}
               </div>
             </div>
 
             {/* Sources for this lesson */}
-            <div className="mt-8 border-t border-[#E5E2DA] pt-5 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
-              <p className="font-semibold text-[#3E4742] dark:text-[#CBD4CE]">مراجع هذا الدرس:</p>
+            <div className="mt-8 border-t border-[#DCE3EE] pt-5 text-xs text-[#5A6E85] dark:border-[#1F3350] dark:text-[#8398B5]">
+              <p className="font-semibold text-[#2B3F56] dark:text-[#D2DCE9]">مراجع هذا الدرس:</p>
               <p className="mt-1 leading-6">{activeLesson.sources.join(' · ')}</p>
             </div>
 
             {/* Prev / Next Navigation */}
-            <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#E5E2DA] pt-5 dark:border-[#28332F]">
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#DCE3EE] pt-5 dark:border-[#1F3350]">
               <button
                 type="button"
                 disabled={!prevLesson}
                 onClick={() => prevLesson && setSelectedId(prevLesson.id)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 <span>{prevLesson ? prevLesson.title : 'بداية السيرة'}</span>
@@ -712,7 +712,7 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
                 type="button"
                 disabled={!nextLesson}
                 onClick={() => nextLesson && setSelectedId(nextLesson.id)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2E3B36]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-4 text-xs font-medium cursor-pointer disabled:opacity-40 dark:border-[#2B4469]"
               >
                 <span>{nextLesson ? nextLesson.title : 'نهاية السيرة'}</span>
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -721,18 +721,18 @@ export function SeerahPage({ onNavigate }: SeerahPageProps) {
           </article>
 
           {/* Reference Books Panel */}
-          <section className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-            <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+          <section className="rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
               المصادر المعتمدة لقسم السيرة النبوية
             </h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {SEERAH_SOURCES.map((src) => (
-                <div key={src.id} className="rounded-lg border border-[#EAE7DF] p-3.5 dark:border-[#25302C]">
-                  <p className="text-xs font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{src.titleAr}</p>
-                  <p className="mt-0.5 text-[11px] text-[#9C7A3C] dark:text-[#C5A059]">
+                <div key={src.id} className="rounded-lg border border-[#E4EAF3] p-3.5 dark:border-[#182942]">
+                  <p className="text-xs font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{src.titleAr}</p>
+                  <p className="mt-0.5 text-[11px] text-[#9A6E1B] dark:text-[#E0BC6D]">
                     {src.authorAr} · {src.era}
                   </p>
-                  <p className="mt-1 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1]">{src.notes}</p>
+                  <p className="mt-1 text-xs leading-6 text-[#52667D] dark:text-[#94A9C4]">{src.notes}</p>
                 </div>
               ))}
             </div>

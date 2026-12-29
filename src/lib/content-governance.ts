@@ -7,7 +7,16 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
-import { AQIDAH_LESSONS } from '../data/kidsAqidahAndWorship';
+import {
+  AQIDAH_LESSONS,
+  SALAH_INFO,
+  SALAH_STEPS,
+  WORSHIP_PRACTICAL_QUIZ,
+  WUDU_COMMON_MISTAKES_META,
+  WUDU_INTRO,
+  WUDU_STEPS,
+} from '../data/kidsAqidahAndWorship';
+import { MATCH_QA_BANK, TRUE_FALSE_BANK } from '../data/kidsGamesData';
 import { ADHKAR_ITEMS, MANNERS_LESSONS } from '../data/kidsMannersAndAdhkar';
 import { KIDS_SEERAH_STAGES, PROPHETS_STORIES } from '../data/kidsProphetsAndSeerah';
 import type { ReviewStatus } from '../types/kids';
@@ -15,10 +24,12 @@ import { db } from './firebase';
 
 export type GovernedCategory =
   | 'aqidah'
+  | 'worship'
   | 'prophets'
   | 'seerah_kids'
   | 'manners'
-  | 'adhkar';
+  | 'adhkar'
+  | 'games';
 
 export interface ContentReviewDecision {
   itemId: string;
@@ -48,10 +59,12 @@ export const REVIEW_STATUS_LABELS_AR: Record<ReviewStatus, string> = {
 
 export const GOVERNED_CATEGORY_LABELS_AR: Record<GovernedCategory, string> = {
   aqidah: 'العقيدة للأطفال',
+  worship: 'الوضوء والصلاة للأطفال',
   prophets: 'قصص الأنبياء',
   seerah_kids: 'السيرة للأطفال',
   manners: 'الآداب والأخلاق',
   adhkar: 'الأذكار والأدعية',
+  games: 'بنك الألعاب التعليمية',
 };
 
 /**
@@ -65,6 +78,54 @@ export function buildGovernedCatalog(): GovernedCatalogEntry[] {
       title: x.title,
       category: 'aqidah' as const,
       categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.aqidah,
+      sourceRef: x.sourceRef,
+      defaultStatus: x.reviewStatus,
+    })),
+    {
+      id: WUDU_INTRO.id,
+      title: WUDU_INTRO.title,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
+      sourceRef: WUDU_INTRO.sourceRef,
+      defaultStatus: WUDU_INTRO.reviewStatus,
+    },
+    {
+      id: WUDU_COMMON_MISTAKES_META.id,
+      title: WUDU_COMMON_MISTAKES_META.title,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
+      sourceRef: WUDU_COMMON_MISTAKES_META.sourceRef,
+      defaultStatus: WUDU_COMMON_MISTAKES_META.reviewStatus,
+    },
+    ...WUDU_STEPS.map((x) => ({
+      id: x.id,
+      title: `الوضوء (${x.order}): ${x.title}`,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
+      sourceRef: x.sourceRef,
+      defaultStatus: x.reviewStatus,
+    })),
+    {
+      id: SALAH_INFO.id,
+      title: SALAH_INFO.title,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
+      sourceRef: SALAH_INFO.sourceRef,
+      defaultStatus: SALAH_INFO.reviewStatus,
+    },
+    ...SALAH_STEPS.map((x) => ({
+      id: x.id,
+      title: `الصلاة (${x.order}): ${x.title}`,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
+      sourceRef: x.sourceRef,
+      defaultStatus: x.reviewStatus,
+    })),
+    ...WORSHIP_PRACTICAL_QUIZ.map((x) => ({
+      id: x.id,
+      title: `سؤال عملي: ${x.question}`,
+      category: 'worship' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.worship,
       sourceRef: x.sourceRef,
       defaultStatus: x.reviewStatus,
     })),
@@ -97,6 +158,22 @@ export function buildGovernedCatalog(): GovernedCatalogEntry[] {
       title: x.title,
       category: 'adhkar' as const,
       categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.adhkar,
+      sourceRef: x.sourceRef,
+      defaultStatus: x.reviewStatus,
+    })),
+    ...TRUE_FALSE_BANK.map((x) => ({
+      id: x.id,
+      title: `صح أم خطأ: ${x.statement}`,
+      category: 'games' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.games,
+      sourceRef: x.sourceRef,
+      defaultStatus: x.reviewStatus,
+    })),
+    ...MATCH_QA_BANK.map((x) => ({
+      id: x.id,
+      title: `مطابقة: ${x.question}`,
+      category: 'games' as const,
+      categoryLabelAr: GOVERNED_CATEGORY_LABELS_AR.games,
       sourceRef: x.sourceRef,
       defaultStatus: x.reviewStatus,
     })),
@@ -138,40 +215,125 @@ export function filterApprovedContent<T extends { id: string; reviewStatus: Revi
   return items.filter((item) => isVisibleToUsers(getEffectiveContentStatus(item.id, item.reviewStatus, decisions)));
 }
 
-export async function fetchContentReviewDecisions(): Promise<Record<string, ContentReviewDecision>> {
-  const map: Record<string, ContentReviewDecision> = {};
-  try {
-    const q = query(collection(db, 'content_reviews'), limit(500));
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
-      const data = d.data();
-      const status = data.status;
-      if (status !== 'approved' && status !== 'pending_review' && status !== 'rejected') continue;
-      if (data.reviewedByAi !== false) continue;
-      const ts = data.updatedAt as { toDate?: () => Date } | undefined;
-      map[String(data.itemId || d.id)] = {
-        itemId: String(data.itemId || d.id),
-        category: data.category as GovernedCategory,
-        status,
-        sourceRef: String(data.sourceRef || ''),
-        reviewerNote: typeof data.reviewerNote === 'string' ? data.reviewerNote : undefined,
-        reviewedByUid: typeof data.reviewedByUid === 'string' ? data.reviewedByUid : undefined,
-        reviewedByAi: false,
-        updatedAtIso: typeof ts?.toDate === 'function' ? ts.toDate().toISOString() : undefined,
-      };
-    }
-  } catch {
-    // Fail-closed: return empty map so unapproved items remain hidden if offline or unreachable
-    return {};
+const CONTENT_REVIEW_CACHE_TTL_MS = 60_000;
+let cachedDecisions: Record<string, ContentReviewDecision> | null = null;
+let cachedDecisionsAtMs = 0;
+let inFlightDecisionsPromise: Promise<Record<string, ContentReviewDecision>> | null = null;
+let cacheEpoch = 0;
+
+/** Clears cached review decisions (called automatically after saving a human review decision). */
+export function invalidateContentReviewCache(): void {
+  cacheEpoch += 1;
+  cachedDecisions = null;
+  cachedDecisionsAtMs = 0;
+  inFlightDecisionsPromise = null;
+}
+
+export async function fetchContentReviewDecisions(
+  options?: { forceRefresh?: boolean },
+): Promise<Record<string, ContentReviewDecision>> {
+  const now = Date.now();
+  if (
+    !options?.forceRefresh &&
+    cachedDecisions !== null &&
+    now - cachedDecisionsAtMs < CONTENT_REVIEW_CACHE_TTL_MS
+  ) {
+    return { ...cachedDecisions };
   }
-  return map;
+
+  if (!options?.forceRefresh && inFlightDecisionsPromise) {
+    return inFlightDecisionsPromise.then((res) => ({ ...res }));
+  }
+
+  const reqEpoch = ++cacheEpoch;
+  const request = (async (): Promise<Record<string, ContentReviewDecision>> => {
+    const map: Record<string, ContentReviewDecision> = {};
+    try {
+      const q = query(collection(db, 'content_reviews'), limit(500));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        const data = d.data();
+        const status = data.status;
+        if (status !== 'approved' && status !== 'pending_review' && status !== 'rejected') continue;
+        if (data.reviewedByAi !== false) continue;
+        const ts = data.updatedAt as { toDate?: () => Date } | undefined;
+        map[String(data.itemId || d.id)] = {
+          itemId: String(data.itemId || d.id),
+          category: data.category as GovernedCategory,
+          status,
+          sourceRef: String(data.sourceRef || ''),
+          reviewerNote: typeof data.reviewerNote === 'string' ? data.reviewerNote : undefined,
+          reviewedByUid: typeof data.reviewedByUid === 'string' ? data.reviewedByUid : undefined,
+          reviewedByAi: false,
+          updatedAtIso: typeof ts?.toDate === 'function' ? ts.toDate().toISOString() : undefined,
+        };
+      }
+      if (reqEpoch === cacheEpoch) {
+        cachedDecisions = map;
+        cachedDecisionsAtMs = Date.now();
+      }
+      return { ...map };
+    } catch {
+      // Fail-closed: do NOT cache failed reads; return empty map so unapproved items remain hidden
+      return {};
+    } finally {
+      if (reqEpoch === cacheEpoch) {
+        inFlightDecisionsPromise = null;
+      }
+    }
+  })();
+
+  inFlightDecisionsPromise = request;
+  return request;
+}
+
+export interface ReviewHistoryAuditDoc {
+  id: string;
+  itemId: string;
+  fromStage: string;
+  toStage: string;
+  actorUid: string;
+  authorUid: string;
+  sourceRef: string;
+  noteAr?: string;
+  reviewedByAi: false;
+  createdAtIso?: string;
+}
+
+export async function fetchContentReviewHistory(maxItems = 40): Promise<ReviewHistoryAuditDoc[]> {
+  try {
+    const q = query(collection(db, 'content_review_history'), limit(Math.min(100, Math.max(1, maxItems))));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        const ts = data.createdAt as { toDate?: () => Date } | undefined;
+        return {
+          id: d.id,
+          itemId: String(data.itemId || ''),
+          fromStage: String(data.fromStage || ''),
+          toStage: String(data.toStage || ''),
+          actorUid: String(data.actorUid || ''),
+          authorUid: String(data.authorUid || ''),
+          sourceRef: String(data.sourceRef || ''),
+          noteAr: typeof data.noteAr === 'string' ? data.noteAr : undefined,
+          reviewedByAi: false as const,
+          createdAtIso: typeof ts?.toDate === 'function' ? ts.toDate().toISOString() : undefined,
+        };
+      })
+      .sort((a, b) => (b.createdAtIso ?? '').localeCompare(a.createdAtIso ?? ''));
+  } catch {
+    return [];
+  }
 }
 
 export async function saveContentReviewDecision(params: {
   item: GovernedCatalogEntry;
   status: ReviewStatus;
+  previousStatus?: ReviewStatus;
   reviewerNote?: string;
   reviewerUid: string;
+  authorUid?: string;
 }): Promise<void> {
   const ref = doc(db, 'content_reviews', params.item.id);
   const payload: Record<string, unknown> = {
@@ -188,4 +350,37 @@ export async function saveContentReviewDecision(params: {
     payload.reviewerNote = cleanNote.slice(0, 500);
   }
   await setDoc(ref, payload);
+  invalidateContentReviewCache();
+
+  // Append-only audit trail (non-blocking if history rules are not deployed yet)
+  try {
+    const historyId = `hist_${params.item.id}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+    const toStage =
+      params.status === 'approved'
+        ? 'approved'
+        : params.status === 'rejected'
+          ? 'rejected'
+          : 'sharia_review';
+    const fromStage =
+      params.previousStatus === 'approved'
+        ? 'approved'
+        : params.previousStatus === 'rejected'
+          ? 'rejected'
+          : 'sharia_review';
+    const safeAuthor = (params.authorUid || 'editorial_catalog_source').slice(0, 128);
+    const auditPayload: Record<string, unknown> = {
+      itemId: params.item.id.slice(0, 128),
+      fromStage,
+      toStage,
+      actorUid: params.reviewerUid,
+      authorUid: safeAuthor === params.reviewerUid ? 'editorial_catalog_source' : safeAuthor,
+      sourceRef: params.item.sourceRef.slice(0, 600),
+      reviewedByAi: false,
+      createdAt: serverTimestamp(),
+    };
+    if (cleanNote) auditPayload.noteAr = cleanNote.slice(0, 500);
+    await setDoc(doc(db, 'content_review_history', historyId), auditPayload);
+  } catch {
+    // Non-fatal until updated rules are deployed
+  }
 }

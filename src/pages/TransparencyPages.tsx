@@ -5,11 +5,11 @@ export function SourcesPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="max-w-3xl">
-        <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">المصادر والشفافية العلمية</p>
-        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">المصادر والشفافية العلمية</p>
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
           مصادر القرآن الكريم وآلية التحقق
         </h1>
-        <p className="mt-3 text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">
+        <p className="mt-3 text-sm leading-8 text-[#3E5168] dark:text-[#B8C7DB]">
           تلتزم منصة HIFZ by AMIR – حِفْظ بواسطة أمير بعدم استخدام Gemini أو أي نموذج ذكاء اصطناعي لإنشاء نص القرآن أو تعديله أو تشكيله أو
           إكماله. تعتمد المنصة المصادر الموثقة الموضحة أدناه فقط، برواية حفص عن عاصم.
         </p>
@@ -19,32 +19,32 @@ export function SourcesPage() {
         {CONTENT_SOURCES.map((source) => (
           <article
             key={source.id}
-            className="rounded-xl border border-[#E5E2DA] bg-[#FFFFFF] p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]"
+            className="rounded-xl border border-[#DCE3EE] bg-[#FFFFFF] p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]"
           >
-            <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">{source.category}</p>
+            <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">{source.category}</p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">{source.name}</h2>
+              <h2 className="font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">{source.name}</h2>
               <a
                 href={source.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 py-1.5 text-xs font-medium text-[#1E2421] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#EDF1EE] dark:hover:bg-[#222D28]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3.5 py-1.5 text-xs font-medium text-[#0D1B2E] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#F1F5FA] dark:hover:bg-[#172B49]"
               >
                 <span>زيارة المصدر</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </div>
-            <p className="mt-3 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="mt-3 text-xs text-[#52667D] dark:text-[#94A9C4]">
               {source.narrationOrFormat} · {source.version} · {source.license}
             </p>
-            <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">{source.notes}</p>
+            <p className="mt-3 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">{source.notes}</p>
           </article>
         ))}
       </div>
 
-      <section className="mt-10 rounded-xl border border-[#E5E2DA] bg-[#FFFFFF] p-6 sm:p-8 dark:border-[#28332F] dark:bg-[#18201D]">
-        <h2 className="text-lg font-semibold text-[#1E2421] dark:text-[#EDF1EE]">ضوابط السلامة وبصمة SHA-256</h2>
-        <ul className="mt-4 space-y-2.5 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+      <section className="mt-10 rounded-xl border border-[#DCE3EE] bg-[#FFFFFF] p-6 sm:p-8 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+        <h2 className="text-lg font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">ضوابط السلامة وبصمة SHA-256</h2>
+        <ul className="mt-4 space-y-2.5 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
           <li>• التحقق البرمجي من عدد السور (114) وترتيبها وإجمالي الآيات (6,236 وفق العد الكوفي لحفص).</li>
           <li>• حساب بصمة رقمية SHA-256 للملف الكامل ولكل سورة وحفظها داخل ملف البيان (quran-manifest.json).</li>
           <li>• مقارنة حرفية آيةً بآية مع المرجع المستقل لكشف أي فرق في الحروف أو التشكيل أو علامات الوقف.</li>
@@ -55,10 +55,10 @@ export function SourcesPage() {
       </section>
 
       <section className="mt-6 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] p-6 sm:p-8 dark:border-[#3D3628] dark:bg-[#1E1C17]">
-        <h2 className="text-lg font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+        <h2 className="text-lg font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
           ميثاق الأمانة العلمية والمجانية الكاملة
         </h2>
-        <ul className="mt-4 space-y-2 text-sm leading-7 text-[#4C5550] dark:text-[#C2B9A7]">
+        <ul className="mt-4 space-y-2 text-sm leading-7 text-[#3E5168] dark:text-[#B3C2D6]">
           <li>• <strong>مجاني بالكامل:</strong> جميع أقسام المنصة مجانية تمامًا دون إعلانات أو اشتراكات أو محتوى مدفوع.</li>
           <li>• <strong>الحديث النبوي:</strong> لا تُنشأ أحاديث ولا تُنسب دون مصدر؛ وتُعرض الدرجة كما يوردها المصدر فقط، أو يُنبَّه أنها غير متاحة للتحقق الآلي.</li>
           <li>• <strong>قصص الأنبياء والأطفال:</strong> لا تجسيد للأنبياء ولا حوارات مخترعة ولا عرض للإسرائيليات على أنها حقائق مؤكدة.</li>
@@ -100,19 +100,19 @@ export function PrivacyPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-      <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">الحماية والخصوصية</p>
-      <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+      <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">الحماية والخصوصية</p>
+      <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
         سياسة الخصوصية في HIFZ by AMIR – حِفْظ بواسطة أمير
       </h1>
-      <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+      <p className="mt-3 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
         التزاماتنا الأساسية تجاه بيانات الكبار والأطفال والتسجيلات الصوتية.
       </p>
 
-      <div className="mt-10 divide-y divide-[#E5E2DA] border-y border-[#E5E2DA] dark:divide-[#28332F] dark:border-[#28332F]">
+      <div className="mt-10 divide-y divide-[#DCE3EE] border-y border-[#DCE3EE] dark:divide-[#1F3350] dark:border-[#1F3350]">
         {clauses.map((c) => (
           <section key={c.title} className="py-6">
-            <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{c.title}</h2>
-            <p className="mt-2 text-sm leading-8 text-[#4C5550] dark:text-[#A3B0A9]">{c.body}</p>
+            <h2 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{c.title}</h2>
+            <p className="mt-2 text-sm leading-8 text-[#3E5168] dark:text-[#B8C7DB]">{c.body}</p>
           </section>
         ))}
       </div>
@@ -130,34 +130,34 @@ export function RoadmapPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="max-w-2xl">
-        <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">تقدم البناء الفعلي</p>
-        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+        <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">تقدم البناء الفعلي</p>
+        <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
           خطة المراحل التنفيذية (12 مرحلة)
         </h1>
-        <p className="mt-3 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+        <p className="mt-3 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
           ننفّذ المنصة على مراحل متدرجة واضحة؛ لا ننتقل لمرحلة خارجية أو نفعّل خدمة سحابية قبل موافقتك.
         </p>
       </div>
 
-      <div className="mt-10 divide-y divide-[#E5E2DA] rounded-xl border border-[#E5E2DA] bg-[#FFFFFF] dark:divide-[#28332F] dark:border-[#28332F] dark:bg-[#18201D]">
+      <div className="mt-10 divide-y divide-[#DCE3EE] rounded-xl border border-[#DCE3EE] bg-[#FFFFFF] dark:divide-[#1F3350] dark:border-[#1F3350] dark:bg-[#0E1C31]">
         {ROADMAP_PHASES.map((item) => (
           <div key={item.phase} className="flex flex-col gap-2 px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex gap-4">
-              <span className="font-mono text-sm font-medium text-[#9C7A3C] tabular-nums shrink-0 pt-0.5 dark:text-[#C5A059]">
+              <span className="font-mono text-sm font-medium text-[#9A6E1B] tabular-nums shrink-0 pt-0.5 dark:text-[#E0BC6D]">
                 {String(item.phase).padStart(2, '0')}
               </span>
               <div>
-                <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{item.title}</h2>
-                <p className="mt-1 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">{item.description}</p>
+                <h2 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{item.title}</h2>
+                <p className="mt-1 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">{item.description}</p>
               </div>
             </div>
             <span
               className={`text-xs font-medium whitespace-nowrap shrink-0 sm:pt-1 ${
                 item.status === 'done'
-                  ? 'text-[#1B5E4A] dark:text-[#4DA88A]'
+                  ? 'text-[#12694D] dark:text-[#5CC4A0]'
                   : item.status === 'active'
-                    ? 'text-[#9C7A3C] dark:text-[#C5A059]'
-                    : 'text-[#6B746F] dark:text-[#86948C]'
+                    ? 'text-[#9A6E1B] dark:text-[#E0BC6D]'
+                    : 'text-[#5A6E85] dark:text-[#8398B5]'
               }`}
             >
               {statusLabel[item.status]}

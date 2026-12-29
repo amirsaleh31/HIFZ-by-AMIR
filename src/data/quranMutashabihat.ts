@@ -1,3 +1,5 @@
+import { getPageEntry, loadVerifiedMushafMeta } from '../lib/mushaf-meta';
+
 export interface MutashabihatEntry {
   id: string;
   title: string;
@@ -49,7 +51,6 @@ export const JUZ_STARTS: Array<{ juz: number; surah: number; ayah: number; nameA
 export async function resolveMushafPageStart(pageNumber: number): Promise<{ surah: number; ayah: number }> {
   const safePage = Math.max(1, Math.min(604, Math.floor(pageNumber)));
   try {
-    const { getPageEntry, loadVerifiedMushafMeta } = await import('../lib/mushaf-meta');
     const state = await loadVerifiedMushafMeta();
     const entry = getPageEntry(state.meta, safePage);
     if (entry?.startSurah && entry?.startAyah) {

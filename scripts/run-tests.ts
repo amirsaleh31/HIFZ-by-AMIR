@@ -571,7 +571,10 @@ assert.equal(isVisibleToUsers('rejected'), false);
 
 // Default unreviewed content MUST be strictly pending_review and hidden from end users
 const catalog = buildGovernedCatalog();
-assert.ok(catalog.length === 93, `Expected 93 governed religious items (14+25+20+17+17), got ${catalog.length}`);
+assert.ok(
+  catalog.length === 136,
+  `Expected 136 governed religious items (14 aqidah + 23 worship + 25 prophets + 20 seerah + 17 manners + 17 adhkar + 20 games), got ${catalog.length}`,
+);
 const catalogIds = new Set<string>();
 for (const entry of catalog) {
   assert.equal(catalogIds.has(entry.id), false, `Duplicate religious content ID detected: ${entry.id}`);

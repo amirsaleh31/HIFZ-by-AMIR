@@ -90,14 +90,14 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
-      <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+      <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
         المساعد التعليمي · تنظيم الحفظ والمراجعة
       </p>
       <h1 className="mt-3 pt-1 font-editorial text-3xl font-bold leading-[1.5] sm:text-4xl">
         مساعد تنظيم الحفظ والمراجعة
       </h1>
 
-      <div className="mt-4 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-xs leading-7 text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
+      <div className="mt-4 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-xs leading-7 text-[#3E5168] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#B3C2D6]">
         ضوابط صارمة: هذا المساعد <strong>ممنوع من توليد أو تعديل الآيات القرآنية</strong> أو اختراع الأحاديث أو إصدار
         الفتاوى الشرعية. ردوده إرشادات تعليمية عامة مفصولة تمامًا عن النص القرآني الموثق.
       </div>
@@ -109,7 +109,7 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
             type="button"
             disabled={busy}
             onClick={() => void sendPrompt(s)}
-            className="min-h-[36px] rounded-lg border border-[#D4CFC3] bg-white px-3 py-1.5 text-xs text-[#333B37] cursor-pointer hover:border-[#1B5E4A] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#CBD4CE]"
+            className="min-h-[36px] rounded-lg border border-[#C5D0E0] bg-white px-3 py-1.5 text-xs text-[#333B37] cursor-pointer hover:border-[#12694D] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#D2DCE9]"
           >
             {s}
           </button>
@@ -122,22 +122,22 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
             key={idx}
             className={`rounded-xl border p-5 text-sm leading-8 whitespace-pre-wrap ${
               m.role === 'user'
-                ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#1E2421] dark:border-[#4DA88A]/30 dark:bg-[#192822] dark:text-[#EDF1EE]'
-                : 'border-[#E5E2DA] bg-white text-[#1E2421] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#EDF1EE]'
+                ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D1B2E] dark:border-[#5CC4A0]/30 dark:bg-[#132540] dark:text-[#F1F5FA]'
+                : 'border-[#DCE3EE] bg-white text-[#0D1B2E] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#F1F5FA]'
             }`}
           >
-            <p className="mb-1 text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="mb-1 text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
               {m.role === 'user' ? 'سؤالك' : 'إرشاد تعليمي (ذكاء اصطناعي)'}
             </p>
             <p>{m.text}</p>
             {m.disclaimer && (
-              <p className="mt-3 border-t border-[#E5E2DA] pt-2 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
+              <p className="mt-3 border-t border-[#DCE3EE] pt-2 text-xs text-[#5A6E85] dark:border-[#1F3350] dark:text-[#8398B5]">
                 {m.disclaimer}
               </p>
             )}
           </div>
         ))}
-        {busy && <p className="text-xs text-[#5A635E]">جاري إعداد الإرشاد التعليمي...</p>}
+        {busy && <p className="text-xs text-[#52667D]">جاري إعداد الإرشاد التعليمي...</p>}
         {error && (
           <div
             role="status"
@@ -150,7 +150,7 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
                 <button
                   type="button"
                   onClick={() => (onNavigate ? onNavigate('memorize') : (window.location.hash = '#/memorize'))}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-3.5 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#12694D] px-3.5 text-xs font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
                 >
                   <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>فتح خطة الحفظ</span>
@@ -158,7 +158,7 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
                 <button
                   type="button"
                   onClick={() => (onNavigate ? onNavigate('review') : (window.location.hash = '#/review'))}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#1B5E4A] bg-white px-3.5 text-xs font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#4DA88A]"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#12694D] bg-white px-3.5 text-xs font-medium text-[#12694D] cursor-pointer dark:border-[#5CC4A0] dark:bg-[#0E1C31] dark:text-[#5CC4A0]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>الذهاب للمراجعة المتباعدة</span>
@@ -186,12 +186,12 @@ export function AssistantPage({ onNavigate }: AssistantPageProps) {
           placeholder="اكتب سؤالك حول تنظيم الحفظ أو خطة المراجعة..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          className="h-12 flex-1 rounded-lg border border-[#D4CFC3] bg-white px-4 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+          className="h-12 flex-1 rounded-lg border border-[#C5D0E0] bg-white px-4 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
         />
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          className="inline-flex h-12 items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer disabled:opacity-50 dark:bg-[#2F7D63]"
+          className="inline-flex h-12 items-center gap-1.5 rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer disabled:opacity-50 dark:bg-[#1B7D5D]"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
           <span>إرسال</span>

@@ -7,6 +7,7 @@ import {
   Maximize2,
   RotateCcw,
   ShieldCheck,
+  Type,
   WifiOff,
   ZoomIn,
   ZoomOut,
@@ -29,6 +30,7 @@ interface MushafImageViewerProps {
   onChangePage: (nextPage: number) => void;
   onOpenDownloadManager: () => void;
   onPageVerifiedCached: (pageNumber: number) => void;
+  onSwitchToTextMode?: () => void;
 }
 
 export function MushafImageViewer({
@@ -40,6 +42,7 @@ export function MushafImageViewer({
   onChangePage,
   onOpenDownloadManager,
   onPageVerifiedCached,
+  onSwitchToTextMode,
 }: MushafImageViewerProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -319,6 +322,16 @@ export function MushafImageViewer({
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>مدير تحميل الصفحات</span>
               </button>
+              {onSwitchToTextMode && (
+                <button
+                  type="button"
+                  onClick={onSwitchToTextMode}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#9C7A3C] bg-[#FAF7F2] px-4 text-xs font-semibold text-[#705320] cursor-pointer hover:bg-[#F3ECE0] dark:border-[#C5A059] dark:bg-[#241E15] dark:text-[#E7CE98]"
+                >
+                  <Type className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>التبديل إلى النص القرآني الموثّق (يعمل دون إنترنت)</span>
+                </button>
+              )}
             </div>
             <p className="mt-4 text-[11px] text-[#6B746F] dark:text-[#86948C]">
               حفاظًا على الأمانة القرآنية، لا تُستبدل الصفحات المفقودة بأي صور بديلة أو مولّدة بالذكاء الاصطناعي.

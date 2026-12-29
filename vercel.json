@@ -32,6 +32,13 @@
     "api/ask-religion.ts": {
       "includeFiles": "public/quran/{quran-manifest,quran-uthmani}.json",
       "maxDuration": 30
+    },
+    "api/assistant.ts": {
+      "maxDuration": 30
+    },
+    "api/quran/status.ts": {
+      "includeFiles": "{public/quran/{quran-manifest,quran-uthmani}.json,data/quran/tanzil-uthmani-v1.1.txt}",
+      "maxDuration": 15
     }
   },
   "rewrites": [

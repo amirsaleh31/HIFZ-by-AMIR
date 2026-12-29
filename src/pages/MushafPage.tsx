@@ -29,7 +29,6 @@ import { useAuth } from '../context/AuthContext';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
 import {
   VERIFIED_RECITERS,
-  getReciterByFolder,
   getReciterById,
   type ReciterSpec,
 } from '../lib/audio-recitation';
@@ -86,7 +85,7 @@ export function MushafPage({
   onOpenTafsir,
   onOpenRecite,
 }: MushafPageProps) {
-  const { user, settings } = useAuth();
+  const { user } = useAuth();
   const isOnline = useOnlineStatus();
   const audio = useAudioPlayer();
 
@@ -110,24 +109,12 @@ export function MushafPage({
   const [bookmarkToast, setBookmarkToast] = useState<string | null>(null);
   const [syncBadge, setSyncBadge] = useState<'local' | 'synced' | 'offline' | 'error'>('local');
 
-  // Resolve reciter: default strictly to Alafasy, honoring user preference if valid
-  const [selectedReciterId, setSelectedReciterId] = useState<string>(() => {
-    const pref = settings?.preferredReciter;
-    if (pref) {
-      const byFolder = getReciterByFolder(pref);
-      if (byFolder) return byFolder.id;
-      const byId = getReciterById(pref);
-      if (byId) return byId.id;
-    }
-    return DEFAULT_RECITER_ID;
-  });
+  // Resolve reciter from the unified single source of truth (Alafasy default)
+  const [selectedReciterId, setSelectedReciterId] = useState<string>(audio.preferredReciter.id);
 
   useEffect(() => {
-    if (!settings?.preferredReciter) return;
-    const found =
-      getReciterByFolder(settings.preferredReciter) ?? getReciterById(settings.preferredReciter);
-    if (found) setSelectedReciterId(found.id);
-  }, [settings?.preferredReciter]);
+    setSelectedReciterId(audio.preferredReciter.id);
+  }, [audio.preferredReciter.id]);
 
   const activeReciter: ReciterSpec = useMemo(
     () =>
@@ -449,14 +436,14 @@ export function MushafPage({
                 setIntegrityError(null);
                 setRetryNonce((n) => n + 1);
               }}
-              className="inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+              className="inline-flex min-h-[42px] items-center rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
             >
               إعادة المحاولة
             </button>
             <button
               type="button"
               onClick={() => onNavigate('sources')}
-              className="inline-flex min-h-[42px] items-center rounded-lg border border-[#1B5E4A] bg-white px-5 text-sm font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6]"
+              className="inline-flex min-h-[42px] items-center rounded-lg border border-[#12694D] bg-white px-5 text-sm font-medium text-[#12694D] cursor-pointer dark:border-[#5CC4A0] dark:bg-[#0E1C31] dark:text-[#7FD6B8]"
             >
               عرض المصادر والتحقق
             </button>
@@ -469,8 +456,8 @@ export function MushafPage({
   if (!quranState || !metaState || !currentEntry) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4">
-        <Loader2 className="h-8 w-8 animate-spin text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-        <p className="text-sm text-[#4C5550] dark:text-[#A3B0A9]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+        <p className="text-sm text-[#3E5168] dark:text-[#B8C7DB]">
           جاري تحميل المصحف الشريف والتحقق من سلامة النص (SHA-256)...
         </p>
       </div>
@@ -480,15 +467,15 @@ export function MushafPage({
   return (
     <div className="mx-auto max-w-5xl px-3 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-4">
       {/* Header Title & Quick Meta */}
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E5E2DA] pb-4 dark:border-[#28332F]">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[#DCE3EE] pb-4 dark:border-[#1F3350]">
         <div>
-          <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+          <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">
             مصحف المدينة النبوية · رواية حفص عن عاصم · مجاني بالكامل
           </p>
-          <h1 className="mt-1 pt-1 font-editorial text-3xl font-bold leading-[1.45] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1 pt-1 font-editorial text-3xl font-bold leading-[1.45] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             المصحف الشريف
           </h1>
-          <p className="mt-1 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="mt-1 text-xs text-[#52667D] dark:text-[#94A9C4]">
             {currentSurahMeta?.name ?? ''} · {getJuzNameAr(currentEntry.juz)} · الحزب{' '}
             {currentEntry.hizb} · صفحة {pageNumber} من 604
           </p>
@@ -497,22 +484,22 @@ export function MushafPage({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {/* Sync indicator */}
           <span
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E2DA] bg-white px-2.5 py-1.5 text-[11px] text-[#5A635E] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#9BA8A1]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE3EE] bg-white px-2.5 py-1.5 text-[11px] text-[#52667D] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#94A9C4]"
             title="حالة حفظ موضع القراءة"
           >
             {syncBadge === 'synced' ? (
               <>
-                <Cloud className="h-3.5 w-3.5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                <Cloud className="h-3.5 w-3.5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                 <span>متزامن</span>
               </>
             ) : syncBadge === 'offline' ? (
               <>
-                <CloudOff className="h-3.5 w-3.5 text-[#9C7A3C]" aria-hidden="true" />
+                <CloudOff className="h-3.5 w-3.5 text-[#9A6E1B]" aria-hidden="true" />
                 <span>دون اتصال (محلي)</span>
               </>
             ) : (
               <>
-                <Bookmark className="h-3.5 w-3.5 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                <Bookmark className="h-3.5 w-3.5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                 <span>محفوظ محليًا</span>
               </>
             )}
@@ -521,7 +508,7 @@ export function MushafPage({
           <button
             type="button"
             onClick={() => setDownloadOpen(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1B5E4A]/35 bg-[#EEF4F1] px-3 font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#DFEBE5] dark:border-[#4DA88A]/45 dark:bg-[#192822] dark:text-[#7ED3B6]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#12694D]/35 bg-[#EAF1F8] px-3 font-medium text-[#12694D] cursor-pointer hover:bg-[#DFEBE5] dark:border-[#5CC4A0]/45 dark:bg-[#132540] dark:text-[#7FD6B8]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>التحميل ({cachedCount}/604)</span>
@@ -530,7 +517,7 @@ export function MushafPage({
           <button
             type="button"
             onClick={() => setNavOpen(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-3.5 font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#12694D] px-3.5 font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
           >
             <List className="h-4 w-4" aria-hidden="true" />
             <span>الفهرس والعلامات</span>
@@ -541,7 +528,7 @@ export function MushafPage({
       {/* Optional Resume Reading Banner */}
       {showResumeBanner && progress.lastPage > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8CBB0] bg-[#FAF6ED] px-4 py-3 text-xs dark:border-[#4A3F2B] dark:bg-[#231E15]">
-          <span className="text-[#5E4A24] dark:text-[#E5C98A]">
+          <span className="text-[#5E4A24] dark:text-[#F0D89C]">
             آخر موضع قراءة محفوظ: صفحة <strong>{progress.lastPage}</strong> (
             {quranState.bundle.surahs[progress.lastSurah - 1]?.name ?? ''} · آية {progress.lastAyah})
           </span>
@@ -549,14 +536,14 @@ export function MushafPage({
             <button
               type="button"
               onClick={() => goToPage(progress.lastPage, { surah: progress.lastSurah, ayah: progress.lastAyah })}
-              className="rounded-lg bg-[#1B5E4A] px-3 py-1.5 font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+              className="rounded-lg bg-[#12694D] px-3 py-1.5 font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
             >
               استكمال القراءة
             </button>
             <button
               type="button"
               onClick={() => setShowResumeBanner(false)}
-              className="rounded-lg border border-[#D4CFC3] px-2.5 py-1.5 text-[#5A635E] cursor-pointer dark:border-[#3D3628] dark:text-[#C2B9A7]"
+              className="rounded-lg border border-[#C5D0E0] px-2.5 py-1.5 text-[#52667D] cursor-pointer dark:border-[#3D3628] dark:text-[#B3C2D6]"
             >
               إخفاء
             </button>
@@ -565,12 +552,12 @@ export function MushafPage({
       )}
 
       {/* Mode Switcher + Reading Theme + Page Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5E2DA] bg-white p-2.5 dark:border-[#28332F] dark:bg-[#18201D]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#DCE3EE] bg-white p-2.5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         {/* Dual Mode Switcher */}
         <div
           role="tablist"
           aria-label="وضع عرض المصحف الشريف"
-          className="inline-flex rounded-lg border border-[#E5E2DA] bg-[#F7F6F2] p-0.5 dark:border-[#28332F] dark:bg-[#111614]"
+          className="inline-flex rounded-lg border border-[#DCE3EE] bg-[#F5F7FB] p-0.5 dark:border-[#1F3350] dark:bg-[#07111F]"
         >
           <button
             type="button"
@@ -579,8 +566,8 @@ export function MushafPage({
             onClick={() => setMode('image')}
             className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold cursor-pointer transition-colors ${
               progress.mode === 'image'
-                ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                : 'text-[#4C5550] hover:text-[#1E2421] dark:text-[#A3B0A9]'
+                ? 'bg-[#12694D] text-white dark:bg-[#1B7D5D]'
+                : 'text-[#3E5168] hover:text-[#0D1B2E] dark:text-[#B8C7DB]'
             }`}
           >
             <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -594,8 +581,8 @@ export function MushafPage({
             onClick={() => setMode('text')}
             className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold cursor-pointer transition-colors ${
               progress.mode === 'text'
-                ? 'bg-[#1B5E4A] text-white dark:bg-[#2F7D63]'
-                : 'text-[#4C5550] hover:text-[#1E2421] dark:text-[#A3B0A9]'
+                ? 'bg-[#12694D] text-white dark:bg-[#1B7D5D]'
+                : 'text-[#3E5168] hover:text-[#0D1B2E] dark:text-[#B8C7DB]'
             }`}
           >
             <Type className="h-3.5 w-3.5" aria-hidden="true" />
@@ -605,7 +592,7 @@ export function MushafPage({
 
         {/* Reading Theme & Bookmark */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-lg border border-[#E5E2DA] p-0.5 text-[11px] dark:border-[#28332F]">
+          <div className="inline-flex rounded-lg border border-[#DCE3EE] p-0.5 text-[11px] dark:border-[#1F3350]">
             {(
               [
                 { id: 'day', label: 'نهاري', icon: Sun },
@@ -622,8 +609,8 @@ export function MushafPage({
                   onClick={() => setReadingTheme(opt.id)}
                   className={`inline-flex h-7 items-center gap-1 rounded-md px-2 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#EEF4F1] font-semibold text-[#1B5E4A] dark:bg-[#1F2E28] dark:text-[#7ED3B6]'
-                      : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                      ? 'bg-[#EAF1F8] font-semibold text-[#12694D] dark:bg-[#1F2E28] dark:text-[#7FD6B8]'
+                      : 'text-[#52667D] dark:text-[#94A9C4]'
                   }`}
                 >
                   <Icon className="h-3 w-3" aria-hidden="true" />
@@ -639,8 +626,8 @@ export function MushafPage({
             aria-label={isPageBookmarked ? 'الصفحة بها علامة مرجعية' : 'حفظ علامة مرجعية'}
             className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer transition-colors ${
               isPageBookmarked
-                ? 'border-[#9C7A3C] bg-[#FAF4E8] text-[#7D5E24] dark:bg-[#2A2316] dark:text-[#E5C98A]'
-                : 'border-[#E5E2DA] text-[#4C5550] hover:bg-[#F3F2ED] dark:border-[#28332F] dark:text-[#CBD4CE]'
+                ? 'border-[#9A6E1B] bg-[#FAF4E8] text-[#7D5E24] dark:bg-[#2A2316] dark:text-[#F0D89C]'
+                : 'border-[#DCE3EE] text-[#3E5168] hover:bg-[#EBF0F7] dark:border-[#1F3350] dark:text-[#D2DCE9]'
             }`}
           >
             <Bookmark className={`h-3.5 w-3.5 ${isPageBookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
@@ -650,13 +637,13 @@ export function MushafPage({
       </div>
 
       {/* Slim Reading Progress Bar */}
-      <div className="flex items-center gap-3 text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+      <div className="flex items-center gap-3 text-[11px] text-[#52667D] dark:text-[#94A9C4]">
         <button
           type="button"
           onClick={() => goToPage(pageNumber - 1)}
           disabled={pageNumber <= 1}
           aria-label="الصفحة السابقة"
-          className="inline-flex h-7 items-center gap-0.5 rounded-md border border-[#E5E2DA] bg-white px-2 cursor-pointer disabled:opacity-40 dark:border-[#28332F] dark:bg-[#18201D]"
+          className="inline-flex h-7 items-center gap-0.5 rounded-md border border-[#DCE3EE] bg-white px-2 cursor-pointer disabled:opacity-40 dark:border-[#1F3350] dark:bg-[#0E1C31]"
         >
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           <span>السابق</span>
@@ -668,7 +655,7 @@ export function MushafPage({
               <span className="whitespace-nowrap">
                 التقدم المسجّل: <strong className="tabular-nums">{progress.pagesRead.length}</strong> / 604 صفحة
               </span>
-              <span className="whitespace-nowrap font-mono font-semibold text-[#1B5E4A] tabular-nums dark:text-[#7ED3B6]">
+              <span className="whitespace-nowrap font-mono font-semibold text-[#12694D] tabular-nums dark:text-[#7FD6B8]">
                 ({progressPercent}%)
               </span>
             </span>
@@ -676,9 +663,9 @@ export function MushafPage({
               ص {pageNumber} / 604
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E2DA] dark:bg-[#25302C]">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#DCE3EE] dark:bg-[#182942]">
             <div
-              className="h-full bg-[#1B5E4A] transition-[width] duration-200 dark:bg-[#4DA88A]"
+              className="h-full bg-[#12694D] transition-[width] duration-200 dark:bg-[#5CC4A0]"
               style={{ width: `${Math.max(0.5, progressPercent)}%` }}
             />
           </div>
@@ -689,7 +676,7 @@ export function MushafPage({
           onClick={() => goToPage(pageNumber + 1)}
           disabled={pageNumber >= 604}
           aria-label="الصفحة التالية"
-          className="inline-flex h-7 items-center gap-0.5 rounded-md border border-[#E5E2DA] bg-white px-2 cursor-pointer disabled:opacity-40 dark:border-[#28332F] dark:bg-[#18201D]"
+          className="inline-flex h-7 items-center gap-0.5 rounded-md border border-[#DCE3EE] bg-white px-2 cursor-pointer disabled:opacity-40 dark:border-[#1F3350] dark:bg-[#0E1C31]"
         >
           <span>التالي</span>
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -697,23 +684,27 @@ export function MushafPage({
       </div>
 
       {bookmarkToast && (
-        <p role="status" className="rounded-lg bg-[#EEF4F1] px-3 py-2 text-xs font-medium text-[#1B5E4A] dark:bg-[#192822] dark:text-[#7ED3B6]">
+        <p role="status" className="rounded-lg bg-[#EAF1F8] px-3 py-2 text-xs font-medium text-[#12694D] dark:bg-[#132540] dark:text-[#7FD6B8]">
           {bookmarkToast}
         </p>
       )}
 
       {/* Integrated Audio Bar (uses single shared AudioPlayerContext — 8 reciters, Alafasy default) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5E2DA] bg-white px-3.5 py-2.5 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#DCE3EE] bg-white px-3.5 py-2.5 text-xs dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Volume2 className="h-4 w-4 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+          <Volume2 className="h-4 w-4 shrink-0 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
           <label htmlFor="mushaf-reciter-select" className="sr-only">
             اختيار القارئ
           </label>
           <select
             id="mushaf-reciter-select"
             value={selectedReciterId}
-            onChange={(e) => setSelectedReciterId(e.target.value)}
-            className="h-8 rounded-lg border border-[#D4CFC3] bg-[#FAF9F6] px-2 text-xs font-medium text-[#1E2421] dark:border-[#2E3B36] dark:bg-[#111614] dark:text-[#EDF1EE]"
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedReciterId(nextId);
+              void audio.changePreferredReciter(nextId);
+            }}
+            className="h-8 rounded-lg border border-[#C5D0E0] bg-[#F0F4FA] px-2 text-xs font-medium text-[#0D1B2E] dark:border-[#2B4469] dark:bg-[#07111F] dark:text-[#F1F5FA]"
           >
             {VERIFIED_RECITERS.map((r) => (
               <option key={r.id} value={r.id}>
@@ -721,7 +712,7 @@ export function MushafPage({
               </option>
             ))}
           </select>
-          <span className="truncate text-[11px] text-[#5A635E] dark:text-[#9BA8A1]">
+          <span className="truncate text-[11px] text-[#52667D] dark:text-[#94A9C4]">
             {focusSurahObj?.name ?? ''} · آية {currentFocusAyah.ayah}
           </span>
         </div>
@@ -731,7 +722,7 @@ export function MushafPage({
             type="button"
             onClick={() => handleStepAyah(-1)}
             aria-label="الآية السابقة"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EE] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
           >
             <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -746,7 +737,7 @@ export function MushafPage({
               )
             }
             aria-label={audio.isPlaying ? 'إيقاف التلاوة' : 'تشغيل الآية'}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1B5E4A] px-3 font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#12694D] px-3 font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
           >
             {audio.isPlaying &&
             audio.playbackMode === 'ayah' &&
@@ -768,7 +759,7 @@ export function MushafPage({
             type="button"
             onClick={() => handleStepAyah(1)}
             aria-label="الآية التالية"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EE] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
           >
             <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -792,6 +783,7 @@ export function MushafPage({
           onChangePage={(p) => goToPage(p)}
           onOpenDownloadManager={() => setDownloadOpen(true)}
           onPageVerifiedCached={(p) => mushafCacheManager.notifyPageCached(p)}
+          onSwitchToTextMode={() => persistProgress((prev) => ({ ...prev, mode: 'text' }), true)}
         />
       ) : (
         <MushafTextViewer

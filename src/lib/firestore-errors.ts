@@ -64,6 +64,13 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  const safeLog = {
+    operationType,
+    path,
+    hasUser: Boolean(auth.currentUser),
+    emailVerified: Boolean(auth.currentUser?.emailVerified),
+    error: errInfo.error,
+  };
+  console.error('Firestore Error:', JSON.stringify(safeLog));
   throw new Error(JSON.stringify(errInfo));
 }

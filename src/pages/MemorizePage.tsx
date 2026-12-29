@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QuranAyahReference } from '../components/kids/QuranAyahReference';
+import { useAudioPlayer } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { getMutashabihatForSurah, JUZ_STARTS, resolveMushafPageStart } from '../data/quranMutashabihat';
 import { formatAyahCount, formatDayCount, formatRevelationTypeAr } from '../lib/arabic-format';
@@ -58,7 +59,8 @@ export function MemorizePage({
   initialTarget,
   onOpenTafsir,
 }: MemorizePageProps) {
-  const { user, settings } = useAuth();
+  const { user } = useAuth();
+  const { preferredReciter, changePreferredReciter } = useAudioPlayer();
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState<number>(0);
@@ -81,15 +83,12 @@ export function MemorizePage({
   const [meaningLoading, setMeaningLoading] = useState<boolean>(false);
   const listenStartRef = useRef<number | null>(null);
 
-  // Audio player state (EveryAyah.com)
-  const [reciterFolder, setReciterFolder] = useState<string>(VERIFIED_RECITERS[0].folder);
+  // Audio player state (EveryAyah.com) — unified single source of truth (Alafasy default)
+  const [reciterFolder, setReciterFolder] = useState<string>(preferredReciter.folder);
 
   useEffect(() => {
-    const saved = settings?.preferredReciter;
-    if (saved && VERIFIED_RECITERS.some((r) => r.folder === saved)) {
-      setReciterFolder(saved);
-    }
-  }, [settings?.preferredReciter]);
+    setReciterFolder(preferredReciter.folder);
+  }, [preferredReciter.folder]);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [repeatPerAyah, setRepeatPerAyah] = useState<number>(1);
   const [repeatRange, setRepeatRange] = useState<boolean>(false);
@@ -506,7 +505,7 @@ export function MemorizePage({
                   setLoadError(null);
                   setRetryNonce((n) => n + 1);
                 }}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63]"
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#12694D] px-4 text-xs font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>إعادة المحاولة</span>
@@ -520,7 +519,7 @@ export function MemorizePage({
 
   if (!quran || !currentSurah) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-16 text-center text-sm text-[#5A635E] dark:text-[#9BA8A1]">
+      <div className="mx-auto max-w-5xl px-4 py-16 text-center text-sm text-[#52667D] dark:text-[#94A9C4]">
         جاري تحميل النص القرآني المعتمد والتحقق من بصمة SHA-256...
       </div>
     );
@@ -530,18 +529,18 @@ export function MemorizePage({
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
       <audio ref={audioRef} onEnded={handleAudioEnded} preload="none" />
 
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
         <div>
-          <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+          <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
             {audioOnlyMode ? 'الاستماع للتلاوة الموثوقة' : 'نظام حفظ القرآن الكريم'} · رواية {quran.manifest.narration} · مصدر{' '}
-            <a href="https://tanzil.net" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]">
+            <a href="https://tanzil.net" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#12694D] dark:hover:text-[#5CC4A0]">
               Tanzil v{quran.manifest.version}
             </a>
           </p>
-          <h1 className="mt-3 pt-1 font-editorial text-3xl font-bold leading-[1.55] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-3 pt-1 font-editorial text-3xl font-bold leading-[1.55] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             {currentSurah.name}
           </h1>
-          <p className="mt-1 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+          <p className="mt-1 text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
             {formatRevelationTypeAr(currentSurah.revelationType)} · {formatAyahCount(currentSurah.numberOfAyahs)} · رواية حفص عن عاصم
           </p>
         </div>
@@ -551,14 +550,21 @@ export function MemorizePage({
             <button
               type="button"
               onClick={() => onOpenTafsir(currentSurah.number, startAyah)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] bg-white px-3.5 text-xs font-medium text-[#1E2421] cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#EDF1EE] dark:hover:bg-[#222D28]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] bg-white px-3.5 text-xs font-medium text-[#0D1B2E] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#F1F5FA] dark:hover:bg-[#172B49]"
             >
-              <BookOpen className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+              <BookOpen className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
               <span>تفسير السورة</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onNavigate('planner')}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] bg-white px-3.5 text-xs font-medium text-[#0D1B2E] cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#F1F5FA] dark:hover:bg-[#172B49]"
+          >
+            <span>حاسبة خطة الحفظ</span>
+          </button>
           {surahVerified === true ? (
-            <span className="inline-flex items-center gap-1.5 text-[#1B5E4A] dark:text-[#4DA88A]">
+            <span className="inline-flex items-center gap-1.5 text-[#12694D] dark:text-[#5CC4A0]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>مطابقة البصمة سليمة</span>
             </span>
@@ -568,19 +574,19 @@ export function MemorizePage({
               <span>فشل التحقق — العرض موقوف</span>
             </span>
           ) : (
-            <span className="text-[#5A635E]">جاري التحقق من السورة...</span>
+            <span className="text-[#52667D]">جاري التحقق من السورة...</span>
           )}
         </div>
       </div>
 
       {/* Controls Toolbar */}
-      <section className="mt-6 grid gap-4 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:grid-cols-2 lg:grid-cols-6 dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="mt-6 grid gap-4 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:grid-cols-2 lg:grid-cols-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="lg:col-span-2">
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">السورة (1–114)</label>
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">السورة (1–114)</label>
           <select
             value={surahNumber}
             onChange={(e) => handleSelectSurah(Number(e.target.value))}
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
           >
             {quran.bundle.surahs.map((s) => (
               <option key={s.number} value={s.number}>
@@ -591,7 +597,7 @@ export function MemorizePage({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">من آية</label>
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">من آية</label>
           <input
             type="number"
             min={1}
@@ -602,31 +608,33 @@ export function MemorizePage({
               setStartAyah(v);
               if (endAyah < v) setEndAyah(v);
             }}
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm tabular-nums dark:border-[#2E3B36]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-transparent px-3 text-sm tabular-nums dark:border-[#2B4469]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">إلى آية</label>
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">إلى آية</label>
           <input
             type="number"
             min={startAyah}
             max={currentSurah.numberOfAyahs}
             value={endAyah}
             onChange={(e) => setEndAyah(Math.max(startAyah, Math.min(currentSurah.numberOfAyahs, Number(e.target.value) || startAyah)))}
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-transparent px-3 text-sm tabular-nums dark:border-[#2E3B36]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-transparent px-3 text-sm tabular-nums dark:border-[#2B4469]"
           />
         </div>
 
         <div className="lg:col-span-2">
-          <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">القارئ (EveryAyah.com)</label>
+          <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">القارئ (EveryAyah.com)</label>
           <select
             value={reciterFolder}
             onChange={(e) => {
+              const nextFolder = e.target.value;
               stopAudio();
-              setReciterFolder(e.target.value);
+              setReciterFolder(nextFolder);
+              void changePreferredReciter(nextFolder);
             }}
-            className="mt-1.5 h-10 w-full rounded-lg border border-[#D4CFC3] bg-white px-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+            className="mt-1.5 h-10 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
           >
             {VERIFIED_RECITERS.map((r) => (
               <option key={r.id} value={r.folder}>
@@ -638,15 +646,15 @@ export function MemorizePage({
       </section>
 
       {/* Juz 1-30 & Mushaf Page 1-604 Quick Navigation */}
-      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#E5E2DA] bg-[#FAF8F3] px-4 py-3 text-xs dark:border-[#2C3A34] dark:bg-[#141D19]">
-        <label className="inline-flex items-center gap-1.5 text-[#4C5550] dark:text-[#A3B0A9]">
+      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#DCE3EE] bg-[#FAF8F3] px-4 py-3 text-xs dark:border-[#2C3A34] dark:bg-[#141D19]">
+        <label className="inline-flex items-center gap-1.5 text-[#3E5168] dark:text-[#B8C7DB]">
           <span>الجزء:</span>
           <select
             defaultValue=""
             onChange={(e) => {
               if (e.target.value) handleJumpJuz(Number(e.target.value));
             }}
-            className="h-8 rounded-lg border border-[#D4CFC3] bg-white px-2 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+            className="h-8 rounded-lg border border-[#C5D0E0] bg-white px-2 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
           >
             <option value="">اختر جزءًا (1–30)</option>
             {JUZ_STARTS.map((j) => (
@@ -658,7 +666,7 @@ export function MemorizePage({
         </label>
 
         <div className="inline-flex items-center gap-1.5">
-          <label htmlFor="mushaf-page-num" className="text-[#4C5550] dark:text-[#A3B0A9]">
+          <label htmlFor="mushaf-page-num" className="text-[#3E5168] dark:text-[#B8C7DB]">
             الصفحة (1–604):
           </label>
           <input
@@ -668,13 +676,13 @@ export function MemorizePage({
             max={604}
             value={pageInput}
             onChange={(e) => setPageInput(Math.max(1, Math.min(604, Number(e.target.value) || 1)))}
-            className="h-8 w-20 rounded-lg border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+            className="h-8 w-20 rounded-lg border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
           />
           <button
             type="button"
             disabled={pageLoading}
             onClick={() => void handleJumpPage()}
-            className="h-8 rounded-lg border border-[#1B5E4A] bg-white px-3 text-xs font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] disabled:opacity-50 dark:border-[#4DA88A] dark:bg-[#18201D] dark:text-[#7ED3B6]"
+            className="h-8 rounded-lg border border-[#12694D] bg-white px-3 text-xs font-medium text-[#12694D] cursor-pointer hover:bg-[#EAF1F8] disabled:opacity-50 dark:border-[#5CC4A0] dark:bg-[#0E1C31] dark:text-[#7FD6B8]"
           >
             {pageLoading ? 'جارٍ...' : 'انتقال'}
           </button>
@@ -684,34 +692,34 @@ export function MemorizePage({
           <button
             type="button"
             onClick={handleRandomTest}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#9C7A3C] bg-white px-3 text-xs font-medium text-[#7D602B] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C7A667] dark:bg-[#18201D] dark:text-[#DEC388]"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#9A6E1B] bg-white px-3 text-xs font-medium text-[#7A5411] cursor-pointer hover:bg-[#FAF6EC] dark:border-[#C7A667] dark:bg-[#0E1C31] dark:text-[#E9CD8C]"
           >
             <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
             <span>اختبار عشوائي</span>
           </button>
         )}
 
-        {pageJumpMsg && <span className="text-[#1B5E4A] dark:text-[#7ED3B6]">{pageJumpMsg}</span>}
+        {pageJumpMsg && <span className="text-[#12694D] dark:text-[#7FD6B8]">{pageJumpMsg}</span>}
       </div>
 
       {/* Audio & Masking Controls */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3.5 dark:border-[#28332F] dark:bg-[#18201D]">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#DCE3EE] bg-white px-5 py-3.5 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={handleStartRangePlay}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-4 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#12694D] px-4 text-sm font-medium text-white cursor-pointer hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
           >
             {isPlaying ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
             <span>{isPlaying ? 'إيقاف التلاوة' : 'تشغيل النطاق'}</span>
           </button>
 
-          <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+          <label className="inline-flex items-center gap-1.5 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
             <span>تكرار الآية</span>
             <select
               value={repeatPerAyah}
               onChange={(e) => setRepeatPerAyah(Number(e.target.value))}
-              className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+              className="h-8 rounded border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
             >
               {[1, 2, 3, 5, 7, 10].map((n) => (
                 <option key={n} value={n}>
@@ -726,20 +734,20 @@ export function MemorizePage({
             onClick={() => setRepeatRange((v) => !v)}
             className={`inline-flex h-8 items-center gap-1 rounded border px-2.5 text-xs font-medium cursor-pointer ${
               repeatRange
-                ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]'
-                : 'border-[#D4CFC3] text-[#4C5550] dark:border-[#2E3B36] dark:text-[#A3B0A9]'
+                ? 'border-[#12694D] bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#5CC4A0]'
+                : 'border-[#C5D0E0] text-[#3E5168] dark:border-[#2B4469] dark:text-[#B8C7DB]'
             }`}
           >
             <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
             <span>تكرار النطاق</span>
           </button>
 
-          <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+          <label className="inline-flex items-center gap-1.5 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
             <span>السرعة</span>
             <select
               value={playbackRate}
               onChange={(e) => setPlaybackRate(Number(e.target.value))}
-              className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+              className="h-8 rounded border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
             >
               <option value={0.75}>0.75×</option>
               <option value={1}>1.0×</option>
@@ -750,7 +758,7 @@ export function MemorizePage({
         </div>
 
         {!audioOnlyMode && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#F1EFE9] p-1 dark:bg-[#111614]">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#F1EFE9] p-1 dark:bg-[#07111F]">
             <button
               type="button"
               onClick={() => {
@@ -758,7 +766,7 @@ export function MemorizePage({
                 setRevealedIds({});
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                revealMode === 'all' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                revealMode === 'all' ? 'bg-white text-[#0D1B2E] dark:bg-[#24302B] dark:text-[#F1F5FA]' : 'text-[#52667D] dark:text-[#94A9C4]'
               }`}
             >
               إظهار الكل
@@ -770,7 +778,7 @@ export function MemorizePage({
                 setRevealedIds({});
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                revealMode === 'hidden' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                revealMode === 'hidden' ? 'bg-white text-[#0D1B2E] dark:bg-[#24302B] dark:text-[#F1F5FA]' : 'text-[#52667D] dark:text-[#94A9C4]'
               }`}
             >
               إخفاء للاختبار
@@ -782,7 +790,7 @@ export function MemorizePage({
                 setGradualCount(1);
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                revealMode === 'gradual' ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]' : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                revealMode === 'gradual' ? 'bg-white text-[#0D1B2E] dark:bg-[#24302B] dark:text-[#F1F5FA]' : 'text-[#52667D] dark:text-[#94A9C4]'
               }`}
             >
               عرض تدريجي
@@ -799,9 +807,9 @@ export function MemorizePage({
 
       {/* Quran Verified Text Panel */}
       {surahVerified === true && (
-        <section className="mt-6 rounded-xl border border-[#E5E2DA] bg-white p-6 sm:p-10 dark:border-[#28332F] dark:bg-[#18201D]">
+        <section className="mt-6 rounded-xl border border-[#DCE3EE] bg-white p-6 sm:p-10 dark:border-[#1F3350] dark:bg-[#0E1C31]">
           {currentSurah.bismillah && startAyah === 1 && (
-            <p className="mb-8 text-center font-editorial text-2xl text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]">
+            <p className="mb-8 text-center font-editorial text-2xl text-[#0D1B2E] sm:text-3xl dark:text-[#F1F5FA]">
               {currentSurah.bismillah}
             </p>
           )}
@@ -819,11 +827,11 @@ export function MemorizePage({
                   key={ayah.number}
                   className={`rounded-lg border px-5 py-4 transition-colors ${
                     isActive
-                      ? 'border-[#1B5E4A] bg-[#F3F8F5] dark:border-[#4DA88A] dark:bg-[#192822]'
-                      : 'border-[#EAE7DF] dark:border-[#25302C]'
+                      ? 'border-[#12694D] bg-[#F3F8F5] dark:border-[#5CC4A0] dark:bg-[#132540]'
+                      : 'border-[#E4EAF3] dark:border-[#182942]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs text-[#6B746F] dark:text-[#86948C]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs text-[#5A6E85] dark:text-[#8398B5]">
                     <span className="font-mono tabular-nums">
                       آية {ayah.number}
                     </span>
@@ -838,7 +846,7 @@ export function MemorizePage({
                             playAyahNumber(ayah.number);
                           }
                         }}
-                        className="inline-flex items-center gap-1 font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#4DA88A]"
+                        className="inline-flex items-center gap-1 font-medium text-[#12694D] cursor-pointer hover:underline dark:text-[#5CC4A0]"
                       >
                         {isActive ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
                         <span>{isActive ? 'إيقاف' : 'استماع'}</span>
@@ -848,7 +856,7 @@ export function MemorizePage({
                         <button
                           type="button"
                           onClick={() => onOpenTafsir(currentSurah.number, ayah.number)}
-                          className="inline-flex items-center gap-1 font-medium text-[#9C7A3C] cursor-pointer hover:underline dark:text-[#C5A059]"
+                          className="inline-flex items-center gap-1 font-medium text-[#9A6E1B] cursor-pointer hover:underline dark:text-[#E0BC6D]"
                         >
                           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>التفسير</span>
@@ -859,7 +867,7 @@ export function MemorizePage({
                         <button
                           type="button"
                           onClick={() => void handleShowMeaning(ayah.number)}
-                          className="inline-flex items-center gap-1 font-medium text-[#7D602B] cursor-pointer hover:underline dark:text-[#DEC388]"
+                          className="inline-flex items-center gap-1 font-medium text-[#7A5411] cursor-pointer hover:underline dark:text-[#E9CD8C]"
                         >
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>المعنى</span>
@@ -875,7 +883,7 @@ export function MemorizePage({
                               [ayah.number]: !prev[ayah.number],
                             }))
                           }
-                          className="inline-flex items-center gap-1 font-medium text-[#1B5E4A] cursor-pointer hover:underline dark:text-[#7ED3B6]"
+                          className="inline-flex items-center gap-1 font-medium text-[#12694D] cursor-pointer hover:underline dark:text-[#7FD6B8]"
                         >
                           <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{hintIds[ayah.number] ? 'إخفاء التلميح' : 'تلميح'}</span>
@@ -891,7 +899,7 @@ export function MemorizePage({
                               [ayah.number]: !prev[ayah.number],
                             }))
                           }
-                          className="inline-flex items-center gap-1 font-medium text-[#4C5550] cursor-pointer hover:text-[#1E2421] dark:text-[#A3B0A9] dark:hover:text-[#EDF1EE]"
+                          className="inline-flex items-center gap-1 font-medium text-[#3E5168] cursor-pointer hover:text-[#0D1B2E] dark:text-[#B8C7DB] dark:hover:text-[#F1F5FA]"
                         >
                           {isHidden ? <Eye className="h-3.5 w-3.5" aria-hidden="true" /> : <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />}
                           <span>{isHidden ? 'إظهار' : 'إخفاء'}</span>
@@ -903,7 +911,7 @@ export function MemorizePage({
                   {isHidden ? (
                     <div className="space-y-2">
                       {hintIds[ayah.number] && (
-                        <p className="rounded-md border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2 font-quran text-xl text-[#1B5E4A] dark:border-[#2C3A34] dark:bg-[#141D19] dark:text-[#7ED3B6]">
+                        <p className="rounded-md border border-[#DFD9CB] bg-[#FAF8F3] px-4 py-2 font-quran text-xl text-[#12694D] dark:border-[#2C3A34] dark:bg-[#141D19] dark:text-[#7FD6B8]">
                           تلميح: {ayah.text.trim().split(/\s+/).slice(0, 2).join(' ')} …
                         </p>
                       )}
@@ -916,18 +924,18 @@ export function MemorizePage({
                             setRevealedIds((prev) => ({ ...prev, [ayah.number]: true }));
                           }
                         }}
-                        className="w-full rounded-md bg-[#F4F2EC] py-5 text-center text-sm text-[#5A635E] cursor-pointer hover:bg-[#ECE9E0] dark:bg-[#111614] dark:text-[#9BA8A1] dark:hover:bg-[#1B2420]"
+                        className="w-full rounded-md bg-[#F4F2EC] py-5 text-center text-sm text-[#52667D] cursor-pointer hover:bg-[#ECE9E0] dark:bg-[#07111F] dark:text-[#94A9C4] dark:hover:bg-[#1B2420]"
                       >
                         الآية مخفية لاختبار الحفظ — اضغط لإظهارها كما وردت في المصدر المعتمد
                       </button>
                     </div>
                   ) : (
                     <p
-                      className="font-quran text-2xl leading-[2.35] text-[#1E2421] sm:text-3xl dark:text-[#EDF1EE]"
+                      className="font-quran text-2xl leading-[2.35] text-[#0D1B2E] sm:text-3xl dark:text-[#F1F5FA]"
                       dir="rtl"
                     >
                       {ayah.text}{' '}
-                      <span className="font-sans text-base text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
+                      <span className="font-sans text-base text-[#9A6E1B] tabular-nums dark:text-[#E0BC6D]">
                         ﴿{ayah.number}﴾
                       </span>
                     </p>
@@ -942,7 +950,7 @@ export function MemorizePage({
               <button
                 type="button"
                 onClick={() => setGradualCount((c) => Math.min(selectedAyahs.length, c + 1))}
-                className="inline-flex min-h-[42px] items-center rounded-lg border border-[#1B5E4A] px-5 text-sm font-medium text-[#1B5E4A] cursor-pointer hover:bg-[#EEF4F1] dark:border-[#4DA88A] dark:text-[#4DA88A]"
+                className="inline-flex min-h-[42px] items-center rounded-lg border border-[#12694D] px-5 text-sm font-medium text-[#12694D] cursor-pointer hover:bg-[#EAF1F8] dark:border-[#5CC4A0] dark:text-[#5CC4A0]"
               >
                 إظهار الآية التالية
               </button>
@@ -951,10 +959,10 @@ export function MemorizePage({
 
           {/* Save Memorization Mastery */}
           {!audioOnlyMode && (
-            <div className="mt-10 border-t border-[#E5E2DA] pt-6 dark:border-[#28332F]">
+            <div className="mt-10 border-t border-[#DCE3EE] pt-6 dark:border-[#1F3350]">
               <div className="flex flex-wrap items-end justify-between gap-5">
                 <div>
-                  <label className="block text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+                  <label className="block text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
                     تقييم إتقان هذا النطاق (لا يُعد محفوظًا بمجرد الفتح أو الاستماع)
                   </label>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -971,8 +979,8 @@ export function MemorizePage({
                         onClick={() => setMastery(opt.val)}
                         className={`min-h-[36px] rounded-lg border px-3 text-xs font-medium cursor-pointer ${
                           mastery === opt.val
-                            ? 'border-[#1B5E4A] bg-[#1B5E4A] text-white dark:border-[#4DA88A] dark:bg-[#2F7D63]'
-                            : 'border-[#D4CFC3] text-[#4C5550] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:text-[#A3B0A9]'
+                            ? 'border-[#12694D] bg-[#12694D] text-white dark:border-[#5CC4A0] dark:bg-[#1B7D5D]'
+                            : 'border-[#C5D0E0] text-[#3E5168] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:text-[#B8C7DB]'
                         }`}
                       >
                         {opt.label}
@@ -986,14 +994,14 @@ export function MemorizePage({
                     type="button"
                     disabled={saving}
                     onClick={handleRecordMemorized}
-                    className="inline-flex min-h-[42px] items-center rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+                    className="inline-flex min-h-[42px] items-center rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#0D523C] disabled:opacity-60 dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
                   >
                     {saving ? 'جاري الحفظ...' : 'تسجيل التقدم وجدولة المراجعة'}
                   </button>
                   <button
                     type="button"
                     onClick={handleNextSection}
-                    className="inline-flex min-h-[42px] items-center gap-1 rounded-lg border border-[#D4CFC3] px-4 text-sm font-medium cursor-pointer hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+                    className="inline-flex min-h-[42px] items-center gap-1 rounded-lg border border-[#C5D0E0] px-4 text-sm font-medium cursor-pointer hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
                   >
                     <span>الجزء التالي</span>
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -1005,7 +1013,7 @@ export function MemorizePage({
                 <p
                   className={`mt-4 rounded-lg border px-4 py-3 text-sm ${
                     saveMsg.type === 'ok'
-                      ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                      ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                       : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
                   }`}
                 >
@@ -1024,7 +1032,7 @@ export function MemorizePage({
             </div>
           )}
 
-          <p className="mt-8 border-t border-[#E5E2DA] pt-4 text-xs text-[#6B746F] dark:border-[#28332F] dark:text-[#86948C]">
+          <p className="mt-8 border-t border-[#DCE3EE] pt-4 text-xs text-[#5A6E85] dark:border-[#1F3350] dark:text-[#8398B5]">
             المصدر: {quran.manifest.sourceName} (الإصدار {quran.manifest.version}) · {quran.manifest.license} ·{' '}
             <a href="https://tanzil.net" target="_blank" rel="noopener noreferrer" className="underline">
               tanzil.net
@@ -1039,17 +1047,17 @@ export function MemorizePage({
         if (mutList.length === 0) return null;
         return (
           <section className="mt-6 rounded-xl border border-[#DFD9CB] bg-[#FAF8F3] p-6 dark:border-[#2C3A34] dark:bg-[#141D19]">
-            <h2 className="font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+            <h2 className="font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
               المتشابهات اللفظية في {currentSurah.name}
             </h2>
-            <p className="mt-1 text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="mt-1 text-xs text-[#52667D] dark:text-[#94A9C4]">
               مقارنة الآيات المتشابهة نصيًا من النسخة الموثقة لمساعدتك على التثبيت وعدم الالتباس.
             </p>
             <div className="mt-4 space-y-5">
               {mutList.map((entry) => (
-                <article key={entry.id} className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
-                  <h3 className="text-sm font-bold text-[#1B5E4A] dark:text-[#7ED3B6]">{entry.title}</h3>
-                  <p className="mt-1 text-xs leading-6 text-[#4C5550] dark:text-[#A3B0A9]">{entry.differenceNote}</p>
+                <article key={entry.id} className="rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+                  <h3 className="text-sm font-bold text-[#12694D] dark:text-[#7FD6B8]">{entry.title}</h3>
+                  <p className="mt-1 text-xs leading-6 text-[#3E5168] dark:text-[#B8C7DB]">{entry.differenceNote}</p>
                   <div className="mt-3 grid gap-3 md:grid-cols-2">
                     {entry.refs.map((r) => (
                       <QuranAyahReference
@@ -1059,7 +1067,7 @@ export function MemorizePage({
                       />
                     ))}
                   </div>
-                  <p className="mt-2 text-[11px] text-[#6B746F] dark:text-[#8A9890]">المصدر: {entry.sourceRef}</p>
+                  <p className="mt-2 text-[11px] text-[#5A6E85] dark:text-[#8398B5]">المصدر: {entry.sourceRef}</p>
                 </article>
               ))}
             </div>
@@ -1075,11 +1083,11 @@ export function MemorizePage({
           aria-modal="true"
           aria-label="معنى الآية من تفسير الجلالين"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#E5E2DA] bg-white p-6 shadow-xl dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DCE3EE] bg-white p-6 shadow-xl dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#DCE3EE] pb-3 dark:border-[#1F3350]">
               <div>
-                <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#DEC388]">معاني الكلمات والبيان الموجز (تفسير الجلالين)</p>
-                <h3 className="mt-0.5 font-editorial text-xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E9CD8C]">معاني الكلمات والبيان الموجز (تفسير الجلالين)</p>
+                <h3 className="mt-0.5 font-editorial text-xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                   {currentSurah.name} — الآية {meaningAyah.number}
                 </h3>
               </div>
@@ -1087,7 +1095,7 @@ export function MemorizePage({
                 type="button"
                 onClick={() => setMeaningAyah(null)}
                 aria-label="إغلاق"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DA] cursor-pointer dark:border-[#28332F]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EE] cursor-pointer dark:border-[#1F3350]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1104,7 +1112,7 @@ export function MemorizePage({
                     setMeaningAyah(null);
                     onOpenTafsir(currentSurah.number, num);
                   }}
-                  className="rounded-lg border border-[#1B5E4A] px-4 py-2 text-xs font-medium text-[#1B5E4A] cursor-pointer dark:border-[#4DA88A] dark:text-[#7ED3B6]"
+                  className="rounded-lg border border-[#12694D] px-4 py-2 text-xs font-medium text-[#12694D] cursor-pointer dark:border-[#5CC4A0] dark:text-[#7FD6B8]"
                 >
                   فتح التفسير الكامل
                 </button>
@@ -1112,7 +1120,7 @@ export function MemorizePage({
               <button
                 type="button"
                 onClick={() => setMeaningAyah(null)}
-                className="rounded-lg bg-[#1B5E4A] px-4 py-2 text-xs font-medium text-white cursor-pointer dark:bg-[#2F7D63]"
+                className="rounded-lg bg-[#12694D] px-4 py-2 text-xs font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
               >
                 إغلاق
               </button>

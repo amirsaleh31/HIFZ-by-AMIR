@@ -385,6 +385,144 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "pageNumber", "surahNumber", "ayahNumber", "label", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Owner-assigned staff role (never super_admin, never self-assigned)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["scholar_reviewer", "researcher", "teacher"] },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedByUid", "active", "updatedAt"]
+    },
+    "ContentReviewHistory": {
+      "title": "ContentReviewHistory",
+      "description": "Append-only immutable audit log for human religious content review transitions (reviewedByAi strictly false)",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromStage": { "type": "string", "enum": ["draft", "sourced", "scientific_review", "sharia_review", "reviewer_decision", "approved", "rejected", "published"] },
+        "toStage": { "type": "string", "enum": ["draft", "sourced", "scientific_review", "sharia_review", "reviewer_decision", "approved", "rejected", "published"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceRef": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "noteAr": { "type": "string", "maxLength": 500 },
+        "reviewedByAi": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "fromStage", "toStage", "actorUid", "authorUid", "sourceRef", "reviewedByAi", "createdAt"]
+    },
+    "DhikrProgress": {
+      "title": "DhikrProgress",
+      "description": "Owner-only daily dhikr counter and reminder preferences with monotonic clientUpdatedAtMs guard",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "completedCount": { "type": "integer" },
+        "reminderEnabled": { "type": "boolean" },
+        "reminderTime": { "type": "string", "maxLength": 10 },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dateKey", "completedCount", "reminderEnabled", "reminderTime", "clientUpdatedAtMs", "updatedAt"]
+    },
+    "LibraryBookmark": {
+      "title": "LibraryBookmark",
+      "description": "Owner-only Islamic Library reading list bookmark (saved | reading | completed)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["saved", "reading", "completed"] },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "bookId", "status", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "ChallengeParticipation": {
+      "title": "ChallengeParticipation",
+      "description": "Client-reported owner-only participation count in encouragement challenges (not tamper-proof)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "progressCount": { "type": "integer" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "challengeId", "progressCount", "clientUpdatedAtMs", "updatedAt"]
+    },
+    "StudyGroup": {
+      "title": "StudyGroup",
+      "description": "Teacher- or owner-created study circle with privacy isolation and invite code gating",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "descriptionAr": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "rulesAr": { "type": "string", "maxLength": 300 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "visibility": { "type": "string", "enum": ["private_invite", "moderated_open"] },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 16 },
+        "maxMembers": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "descriptionAr", "rulesAr", "teacherUid", "teacherDisplayName", "visibility", "inviteCode", "maxMembers", "memberCount", "active", "createdAt", "updatedAt"]
+    },
+    "StudyGroupMember": {
+      "title": "StudyGroupMember",
+      "description": "Minimal non-PII membership document inside a study group",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "role": { "type": "string", "enum": ["teacher", "member"] },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "memberUid", "displayName", "role", "joinedAt"]
+    },
+    "StudyGroupAssignment": {
+      "title": "StudyGroupAssignment",
+      "description": "Structured task posted by the group teacher referencing an existing platform route",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleAr": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "instructionsAr": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "targetRoute": { "type": "string", "enum": ["mushaf", "memorize", "review", "recite", "courses", "dhikr", "library", "tajweed", "seerah"] },
+        "dueDateIso": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "teacherUid", "titleAr", "instructionsAr", "targetRoute", "dueDateIso", "createdAt"]
+    },
+    "StudyGroupSubmission": {
+      "title": "StudyGroupSubmission",
+      "description": "Student progress update on a study group assignment with optional teacher feedback",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "reviewed"] },
+        "noteAr": { "type": "string", "maxLength": 400 },
+        "teacherFeedbackAr": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "assignmentId", "studentUid", "studentDisplayName", "status", "noteAr", "updatedAt"]
     }
   },
   "firestore": {
@@ -487,7 +625,7 @@
         "type": "object",
         "properties": {
           "itemId": { "type": "string", "minLength": 1, "maxLength": 128 },
-          "category": { "type": "string", "enum": ["aqidah", "prophets", "seerah_kids", "manners", "adhkar"] },
+          "category": { "type": "string", "enum": ["aqidah", "prophets", "seerah_kids", "manners", "adhkar", "worship", "games"] },
           "status": { "type": "string", "enum": ["pending_review", "approved", "rejected"] },
           "sourceRef": { "type": "string", "minLength": 5, "maxLength": 600 },
           "reviewerNote": { "type": "string", "maxLength": 500 },
@@ -506,6 +644,42 @@
     "/mushaf_bookmarks/{bookmarkId}": {
       "schema": { "$ref": "MushafBookmark" },
       "description": "Owner-only Digital Mushaf saved bookmarks"
+    },
+    "/staff_roles/{staffUid}": {
+      "schema": { "$ref": "StaffRole" },
+      "description": "Owner-only assignable staff roles (scholar_reviewer, researcher, teacher)"
+    },
+    "/content_review_history/{entryId}": {
+      "schema": { "$ref": "ContentReviewHistory" },
+      "description": "Append-only immutable audit log for human content review decisions"
+    },
+    "/dhikr_progress/{progressId}": {
+      "schema": { "$ref": "DhikrProgress" },
+      "description": "Owner-only daily dhikr completion counter and reminder preferences"
+    },
+    "/library_bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "LibraryBookmark" },
+      "description": "Owner-only Islamic Library saved/reading/completed list"
+    },
+    "/challenge_participations/{participationId}": {
+      "schema": { "$ref": "ChallengeParticipation" },
+      "description": "Owner-only client-reported challenge participation progress"
+    },
+    "/study_groups/{groupId}": {
+      "schema": { "$ref": "StudyGroup" },
+      "description": "Teacher- or owner-created study group with privacy isolation"
+    },
+    "/study_groups/{groupId}/members/{memberUid}": {
+      "schema": { "$ref": "StudyGroupMember" },
+      "description": "Non-PII membership records inside a study group"
+    },
+    "/study_groups/{groupId}/assignments/{assignmentId}": {
+      "schema": { "$ref": "StudyGroupAssignment" },
+      "description": "Assignments published by a study group teacher"
+    },
+    "/study_groups/{groupId}/assignments/{assignmentId}/submissions/{studentUid}": {
+      "schema": { "$ref": "StudyGroupSubmission" },
+      "description": "Student updates and teacher feedback per assignment"
     }
   }
 }

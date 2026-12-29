@@ -8,7 +8,10 @@ import type { AppRoute } from '../types/navigation';
 import { formatAyahCount, formatRevelationTypeAr } from './arabic-format';
 import { VERIFIED_RECITERS } from './audio-recitation';
 import { filterApprovedContent, type ContentReviewDecision } from './content-governance';
+import { getApprovedDhikrItems } from './dhikr-journey';
+import { LEARNING_TRACKS, SCIENTIFIC_DEPARTMENTS } from './education-taxonomy';
 import { HADITH_COLLECTIONS } from './hadith-loader';
+import { ISLAMIC_LIBRARY_CATALOG, LIBRARY_CATEGORY_LABELS_AR } from './islamic-library';
 import type { QuranBundle } from './quran-loader';
 import { TAFSIR_SOURCES } from './tafsir-loader';
 
@@ -22,6 +25,7 @@ export type GlobalSearchCategory =
   | 'seerah'
   | 'tajweed'
   | 'mutashabihat'
+  | 'library'
   | 'kids';
 
 export type GlobalSearchAction =
@@ -62,6 +66,7 @@ export const SEARCH_CATEGORY_LABELS: Array<{ id: GlobalSearchCategory; label: st
   { id: 'seerah', label: 'السيرة' },
   { id: 'tajweed', label: 'التجويد' },
   { id: 'mutashabihat', label: 'المتشابهات' },
+  { id: 'library', label: 'المكتبة' },
   { id: 'kids', label: 'براعم الإيمان' },
 ];
 
@@ -125,11 +130,18 @@ const SITE_PAGES: Array<{ route: AppRoute; title: string; subtitle: string; keyw
   { route: 'seerah', title: 'السيرة النبوية', subtitle: '21 درسًا موثقًا من السيرة النبوية العطرة مرتبة زمنيًا', keywords: 'سيره نبويه نبي محمد غزوه هجره مكه مدينه' },
   { route: 'tajweed', title: 'أحكام التجويد', subtitle: '8 وحدات تعليمية واختبارات في أحكام التجويد الأساسية', keywords: 'تجويد احكام نون ميم مدود ادغام اظهار اخفاء اقلاب قلقله' },
   { route: 'kids', title: 'براعم الإيمان (الأطفال)', subtitle: 'ركن الأطفال والأسرة مع بوابة اعتماد بشري ولوحة ولي الأمر', keywords: 'اطفال براعم الايمان اسره ولي امر العاب شهاده عقيده وضوء صلاه' },
+  { route: 'courses', title: 'المسارات والمناهج التعليمية', subtitle: '5 مسارات و5 مراحل و12 قسمًا علميًا مع اختبارات وتقدم منفصل', keywords: 'مسارات مناهج دورات دروس اختبارات مراحل اقسام علميه' },
+  { route: 'dhikr', title: 'رحلة الذكر اليومية', subtitle: 'أذكار الصباح والمساء وما بعد الصلاة مع عداد يومي وتذكير ومزامنة', keywords: 'ذكر اذكار تسبيح صباح مساء استغفار دعاء ورد يومي' },
+  { route: 'library', title: 'المكتبة الإسلامية الموثوقة', subtitle: 'فهرس مراجع رسمية آمنة مع قائمة القراءة والاقتباس الجاهز', keywords: 'مكتبه كتب مراجع مصادر اقتباس قراءه' },
+  { route: 'challenges', title: 'التحديات ومجموعات الدراسة', subtitle: 'تحديات تشجيعية هادئة ومجموعات دراسة بقيادة المعلمين وواجبات', keywords: 'تحديات مجموعات دراسه حلقه معلم واجبات رمز دعوه' },
+  { route: 'teacher', title: 'بوابة المعلمين والباحثين والمراجعين', subtitle: 'إدارة المسودات ودورة المراجعة الشرعية ومجموعات التعليم', keywords: 'معلم باحث مراجع بوابه صلاحيات مسوده مراجعه شرعيه' },
   { route: 'dashboard', title: 'لوحة التقدم والإنجازات', subtitle: 'إحصاءات الحفظ والأيام المتتالية وساعات الاستماع والمزامنة', keywords: 'لوحه تقدم احصاءات انجازات شارات مزامنه زائر' },
   { route: 'ask-religion', title: 'اسأل عن دينك', subtitle: 'إجابات مبسطة من القرآن والسنة ومصادر أهل العلم الموثوقة', keywords: 'اسال عن دينك سؤال ديني فتوى حكم شرعي دار الافتاء الازهر ادله فيديوهات' },
   { route: 'assistant', title: 'المساعد التعليمي', subtitle: 'إرشاد لتنظيم جداول الحفظ والمراجعة (مفصول عن النص الشرعي)', keywords: 'مساعد تعليمي جدول خطه تنظيم' },
   { route: 'auth', title: 'الحساب وتسجيل الدخول', subtitle: 'تسجيل الدخول بالبريد أو Google وإنشاء حساب واستعادة كلمة المرور', keywords: 'حساب تسجيل دخول انشاء باسورد كلمه مرور خروج جوجل google' },
   { route: 'settings', title: 'إعدادات التسميع الذكي', subtitle: 'ضبط لغة الصوت ودقة المطابقة وحساسية الميكروفون وصوت الشيخ والعرض', keywords: 'اعدادات settings تفضيلات ميكروفون مايك صوت شيخ لغه دقه تسميع' },
+  { route: 'planner', title: 'حاسبة خطة الحفظ', subtitle: 'تخطيط الوتيرة اليومية والأسبوعية والشهرية وحفظ الهدف اليومي', keywords: 'خطه حفظ حاسبه جدول يومي اسبوعي شهري هدف' },
+  { route: 'verify-certificate', title: 'التحقق من الشهادات', subtitle: 'التحقق من رمز شهادة إتمام مقرر تعليمي وطباعتها', keywords: 'شهاده شهادات تحقق رمز اتمام دوره' },
   { route: 'sources', title: 'المصادر والتحقق وميثاق الأمانة', subtitle: 'مصادر القرآن وبصمة SHA-256 وسياسة المجانية والمراجعة البشرية', keywords: 'مصادر تحقق sha256 امانه علميه مجاني' },
   { route: 'privacy', title: 'سياسة الخصوصية', subtitle: 'حماية بيانات الكبار والأطفال وحذف الحساب والتسجيل المحلي', keywords: 'خصوصيه امان حمايه حذف بيانات' },
   { route: 'about', title: 'من نحن والهوية البصرية', subtitle: 'التعريف بمنصة HIFZ by AMIR والشعار والأيقونات', keywords: 'من نحن عن التطبيق شعار هويه' },
@@ -236,6 +248,56 @@ export function buildStaticSearchIndex(
       subtitle: m.differenceNote,
       keywords: `${m.title} ${m.differenceNote} ${m.refs.map((r) => r.label).join(' ')}`,
       action: { kind: 'quran', surah: firstRef.surah, ayah: firstRef.ayah, openAs: 'memorize' },
+    });
+  }
+
+  for (const book of ISLAMIC_LIBRARY_CATALOG) {
+    const catLabel = LIBRARY_CATEGORY_LABELS_AR[book.category];
+    entries.push({
+      id: `library:${book.id}`,
+      category: 'library',
+      categoryLabelAr: `المكتبة · ${catLabel}`,
+      title: book.titleAr,
+      subtitle: `${book.authorAr} · ${book.sourceNameAr}`,
+      keywords: `${book.titleAr} ${book.authorAr} ${book.sourceNameAr} ${book.editionNoteAr} ${catLabel} مكتبه كتاب مرجع`,
+      action: { kind: 'route', route: 'library' },
+    });
+  }
+
+  for (const track of LEARNING_TRACKS) {
+    entries.push({
+      id: `track:${track.id}`,
+      category: 'pages',
+      categoryLabelAr: 'مسار تعليمي',
+      title: track.titleAr,
+      subtitle: track.descriptionAr,
+      keywords: `${track.titleAr} ${track.descriptionAr} مسار تعليم منهج`,
+      action: { kind: 'route', route: 'courses' },
+    });
+  }
+
+  for (const dept of SCIENTIFIC_DEPARTMENTS) {
+    entries.push({
+      id: `dept:${dept.id}`,
+      category: 'pages',
+      categoryLabelAr: 'قسم علمي',
+      title: dept.titleAr,
+      subtitle: dept.descriptionAr,
+      keywords: `${dept.titleAr} ${dept.descriptionAr} ${dept.governanceNoteAr} قسم علمي`,
+      action: { kind: 'route', route: dept.defaultRoute },
+    });
+  }
+
+  // Strictly obey Sharia governance gate: ONLY human-approved dhikr enters global search
+  for (const dhikr of getApprovedDhikrItems(reviewDecisions)) {
+    entries.push({
+      id: `dhikr:${dhikr.id}`,
+      category: 'pages',
+      categoryLabelAr: 'رحلة الذكر (معتمد)',
+      title: dhikr.titleAr,
+      subtitle: dhikr.sourceRef,
+      keywords: `${dhikr.titleAr} ${dhikr.textAr} ${dhikr.sourceRef} ذكر اذكار دعاء`,
+      action: { kind: 'route', route: 'dhikr' },
     });
   }
 

@@ -1,4 +1,10 @@
 import { VERIFIED_RECITERS, getReciterByFolder } from './audio-recitation';
+import {
+  DEFAULT_RECITER_FOLDER as UNIFIED_DEFAULT_RECITER_FOLDER,
+  loadPreferredReciter,
+  resetPreferredReciter,
+  savePreferredReciter,
+} from './preferred-reciter';
 import type { CorrectionTriggerMode } from './smart-recitation-engine';
 
 export type RecitationSpeechLang = 'ar-SA' | 'ar-EG' | 'ar-AE';
@@ -40,7 +46,7 @@ export interface RecitationSettings {
 }
 
 export const RECITATION_SETTINGS_EVENT = 'hifz:recitation-settings-changed';
-export const DEFAULT_RECITER_FOLDER = 'Alafasy_128kbps';
+export const DEFAULT_RECITER_FOLDER = UNIFIED_DEFAULT_RECITER_FOLDER;
 
 export const ALLOWED_SPEECH_LANGS: readonly RecitationSpeechLang[] = ['ar-SA', 'ar-EG', 'ar-AE'];
 export const ALLOWED_SILENCE_WAIT_SECS: readonly SilenceWaitSeconds[] = [3, 5, 7, 10];
@@ -259,11 +265,23 @@ export function loadRecitationSettings(
 
   try {
     const raw = store.getItem(getRecitationSettingsStorageKey(userId));
-    if (!raw) return normalizeRecitationSettings(DEFAULT_RECITATION_SETTINGS);
+    const unifiedFolder = loadPreferredReciter(userId, store).folder;
+    if (!raw) {
+      return normalizeRecitationSettings({
+        ...DEFAULT_RECITATION_SETTINGS,
+        defaultReciterFolder: unifiedFolder,
+      });
+    }
     const parsed = JSON.parse(raw) as Partial<RecitationSettings>;
-    return normalizeRecitationSettings(parsed);
+    return normalizeRecitationSettings({
+      ...parsed,
+      defaultReciterFolder: unifiedFolder,
+    });
   } catch {
-    return normalizeRecitationSettings(DEFAULT_RECITATION_SETTINGS);
+    return normalizeRecitationSettings({
+      ...DEFAULT_RECITATION_SETTINGS,
+      defaultReciterFolder: loadPreferredReciter(userId, store).folder,
+    });
   }
 }
 
@@ -291,6 +309,14 @@ export function saveRecitationSettings(
       store.setItem(getRecitationSettingsStorageKey(userId), JSON.stringify(next));
     } catch {
       // ignore storage quota / privacy-mode errors
+    }
+    if (partialOrFull.defaultReciterFolder !== undefined) {
+      savePreferredReciter(userId, next.defaultReciterFolder, {
+        storage: store,
+        source: 'local',
+        updatedAtMs: Date.parse(next.updatedAtIso) || Date.now(),
+        skipRecitationMirror: true,
+      });
     }
   }
 
@@ -333,6 +359,7 @@ export function resetRecitationSettings(
     } catch {
       // ignore
     }
+    resetPreferredReciter(userId, { storage: store, skipRecitationMirror: true });
   }
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     try {

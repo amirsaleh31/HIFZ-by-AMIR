@@ -116,21 +116,21 @@ export function SectionStatusPage({ section, onNavigate }: SectionStatusPageProp
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
         <div className={cfg.image ? 'lg:col-span-7' : 'lg:col-span-10'}>
-          <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">{cfg.kicker}</p>
-          <h1 className="mt-2 font-editorial text-3xl font-bold text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">{cfg.kicker}</p>
+          <h1 className="mt-2 font-editorial text-3xl font-bold text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             {cfg.title}
           </h1>
-          <p className="mt-4 text-base leading-8 text-[#4C5550] dark:text-[#A3B0A9]">{cfg.intro}</p>
+          <p className="mt-4 text-base leading-8 text-[#3E5168] dark:text-[#B8C7DB]">{cfg.intro}</p>
 
-          <div className="mt-6 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-sm leading-7 text-[#4C5550] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#C2B9A7]">
-            <strong className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">حالة التفعيل: </strong>
+          <div className="mt-6 rounded-xl border border-[#D9CFC0] bg-[#FAF7F2] px-5 py-4 text-sm leading-7 text-[#3E5168] dark:border-[#3D3628] dark:bg-[#1E1C17] dark:text-[#B3C2D6]">
+            <strong className="font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">حالة التفعيل: </strong>
             {cfg.phaseNote}
           </div>
         </div>
 
         {cfg.image && (
           <div className="lg:col-span-5">
-            <div className="overflow-hidden rounded-xl border border-[#E5E2DA] bg-[#ECE9E1] aspect-[4/3] dark:border-[#28332F] dark:bg-[#1A2320]">
+            <div className="overflow-hidden rounded-xl border border-[#DCE3EE] bg-[#ECE9E1] aspect-[4/3] dark:border-[#1F3350] dark:bg-[#1A2320]">
               <img
                 src={cfg.image}
                 alt={cfg.imageAlt ?? ''}
@@ -146,10 +146,10 @@ export function SectionStatusPage({ section, onNavigate }: SectionStatusPageProp
         {cfg.points.map((pt) => (
           <div
             key={pt.title}
-            className="rounded-xl border border-[#E5E2DA] bg-[#FFFFFF] p-6 dark:border-[#28332F] dark:bg-[#18201D]"
+            className="rounded-xl border border-[#DCE3EE] bg-[#FFFFFF] p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]"
           >
-            <h2 className="text-base font-semibold text-[#1E2421] dark:text-[#EDF1EE]">{pt.title}</h2>
-            <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">{pt.detail}</p>
+            <h2 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">{pt.title}</h2>
+            <p className="mt-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">{pt.detail}</p>
           </div>
         ))}
       </div>
@@ -158,7 +158,7 @@ export function SectionStatusPage({ section, onNavigate }: SectionStatusPageProp
         <button
           type="button"
           onClick={() => onNavigate('roadmap')}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 py-2 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#12694D] px-5 py-2 text-sm font-medium text-white cursor-pointer transition-colors hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
         >
           <span>عرض خطة المراحل التنفيذية</span>
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -166,7 +166,7 @@ export function SectionStatusPage({ section, onNavigate }: SectionStatusPageProp
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D4CFC3] px-5 py-2 text-sm font-medium text-[#1E2421] cursor-pointer transition-colors hover:bg-[#ECEAE3] dark:border-[#2E3B36] dark:text-[#EDF1EE] dark:hover:bg-[#1E2724]"
+          className="inline-flex min-h-[44px] items-center rounded-lg border border-[#C5D0E0] px-5 py-2 text-sm font-medium text-[#0D1B2E] cursor-pointer transition-colors hover:bg-[#ECEAE3] dark:border-[#2B4469] dark:text-[#F1F5FA] dark:hover:bg-[#1E2724]"
         >
           العودة للرئيسية
         </button>

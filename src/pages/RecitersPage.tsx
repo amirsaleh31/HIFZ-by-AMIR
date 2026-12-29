@@ -33,7 +33,6 @@ import {
   VERIFIED_RECITERS,
   buildFullSurahUrl,
   fetchReciterSurahAvailability,
-  getReciterByFolder,
   getReciterById,
   type LiveSurahAvailability,
   type ReciterSpec,
@@ -64,18 +63,6 @@ interface RecitersPageProps {
   onOpenTafsir?: (surah: number, ayah: number) => void;
 }
 
-const PREF_RECITER_STORAGE_KEY = 'hifz-preferred-reciter-folder';
-
-function readLocalPreferredFolder(): string {
-  try {
-    const val = localStorage.getItem(PREF_RECITER_STORAGE_KEY);
-    if (val && getReciterByFolder(val)) return val;
-  } catch {
-    // ignore storage errors
-  }
-  return VERIFIED_RECITERS[0].folder;
-}
-
 function formatTimeSec(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
   const total = Math.floor(sec);
@@ -95,7 +82,7 @@ export function RecitersPage({
   onOpenMemorize,
   onOpenTafsir,
 }: RecitersPageProps) {
-  const { user, settings, saveSettings } = useAuth();
+  const { user } = useAuth();
   const player = useAudioPlayer();
 
   const [quran, setQuran] = useState<VerifiedQuranState | null>(null);
@@ -107,8 +94,7 @@ export function RecitersPage({
   const [reciterSearch, setReciterSearch] = useState('');
   const [surahSearch, setSurahSearch] = useState('');
 
-  // Preferred reciter state (Firestore synced when signed in & verified)
-  const [localPreferredFolder, setLocalPreferredFolder] = useState<string>(readLocalPreferredFolder);
+  // Preferred reciter state (unified single source of truth via AudioPlayerContext)
   const [prefMsg, setPrefMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingPref, setSavingPref] = useState(false);
 
@@ -138,7 +124,7 @@ export function RecitersPage({
   const [browseRangeEnd, setBrowseRangeEnd] = useState<number>(7);
   const [surahVerified, setSurahVerified] = useState<boolean | null>(null);
 
-  const preferredFolder = settings?.preferredReciter || localPreferredFolder;
+  const preferredFolder = player.preferredReciter.folder;
 
   // Sync external route param
   useEffect(() => {
@@ -381,43 +367,36 @@ export function RecitersPage({
   const handleSetPreferredReciter = async (reciter: ReciterSpec) => {
     setSavingPref(true);
     setPrefMsg(null);
-    setLocalPreferredFolder(reciter.folder);
-    try {
-      localStorage.setItem(PREF_RECITER_STORAGE_KEY, reciter.folder);
-    } catch {
-      // ignore storage errors
-    }
+
+    const result = await player.changePreferredReciter(reciter.folder);
 
     if (!user) {
       setPrefMsg({
         type: 'ok',
-        text: `تم حفظ ${reciter.nameAr} محليًا. سجّل الدخول لمزامنة قارئك المفضل عبر أجهزتك.`,
+        text: `تم حفظ ${result.reciter.nameAr} محليًا كقارئ افتراضي للتطبيق كله. سجّل الدخول لمزامنته عبر أجهزتك.`,
       });
-      setSavingPref(false);
-      return;
-    }
-    if (!user.emailVerified) {
+    } else if (!user.emailVerified) {
       setPrefMsg({
         type: 'err',
-        text: 'تم الحفظ محليًا فقط؛ وثّق بريدك الإلكتروني لمزامنة القارئ المفضل في حسابك.',
+        text: 'تم الحفظ محليًا للتطبيق كله؛ وثّق بريدك الإلكتروني لمزامنة القارئ المفضل في حسابك.',
       });
-      setSavingPref(false);
-      return;
-    }
-    try {
-      await saveSettings({ preferredReciter: reciter.folder });
+    } else if (result.cloudError) {
+      setPrefMsg({
+        type: 'err',
+        text: 'تعذر حفظ القارئ المفضل في قاعدة البيانات حاليًا. تم حفظه محليًا مؤقتًا وتطبيقه فورًا.',
+      });
+    } else if (result.savedCloud) {
       setPrefMsg({
         type: 'ok',
-        text: `تم حفظ ${reciter.nameAr} كقارئ مفضل في حسابك.`,
+        text: `تم حفظ ${result.reciter.nameAr} كقارئ افتراضي في حسابك وعلى التطبيق كله.`,
       });
-    } catch {
+    } else {
       setPrefMsg({
-        type: 'err',
-        text: 'تعذر حفظ القارئ المفضل في قاعدة البيانات حاليًا. تم حفظه محليًا مؤقتًا.',
+        type: 'ok',
+        text: `تم حفظ ${result.reciter.nameAr} محليًا.`,
       });
-    } finally {
-      setSavingPref(false);
     }
+    setSavingPref(false);
   };
 
   const handleDownloadSurah = async (sNum: number, sName: string) => {
@@ -545,15 +524,15 @@ export function RecitersPage({
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
 
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
           <div className="max-w-3xl">
-            <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
               القراء والتلاوات القرآنية · رواية حفص عن عاصم · تسجيلات حقيقية ومجانية بالكامل
             </p>
-            <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+            <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
               القراء والتلاوات القرآنية
             </h1>
-            <p className="mt-2 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
+            <p className="mt-2 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
               اختر قارئك لفتح صفحته المستقلة والاستماع إلى السور كاملة أو مرتبطةً بآيات المصحف المعتمد، مع خيار التنزيل
               المحلي للاستماع بدون إنترنت دون استخدام أي أصوات مولّدة بالذكاء الاصطناعي.
             </p>
@@ -561,7 +540,7 @@ export function RecitersPage({
 
           <div className="relative w-full sm:w-72">
             <Search
-              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F] dark:text-[#86948C]"
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5A6E85] dark:text-[#8398B5]"
               aria-hidden="true"
             />
             <input
@@ -569,15 +548,15 @@ export function RecitersPage({
               value={reciterSearch}
               onChange={(e) => setReciterSearch(e.target.value)}
               placeholder="ابحث باسم القارئ أو الدولة"
-              className="h-10 w-full rounded-lg border border-[#D4CFC3] bg-white ps-9 pe-3 text-sm dark:border-[#2E3B36] dark:bg-[#18201D]"
+              className="h-10 w-full rounded-lg border border-[#C5D0E0] bg-white ps-9 pe-3 text-sm dark:border-[#2B4469] dark:bg-[#0E1C31]"
             />
           </div>
         </div>
 
         {/* Offline storage summary bar */}
-        <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DA] bg-white px-5 py-3.5 text-xs dark:border-[#28332F] dark:bg-[#18201D]">
-          <div className="flex flex-wrap items-center gap-2 text-[#4C5550] dark:text-[#A3B0A9]">
-            <HardDrive className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+        <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white px-5 py-3.5 text-xs dark:border-[#1F3350] dark:bg-[#0E1C31]">
+          <div className="flex flex-wrap items-center gap-2 text-[#3E5168] dark:text-[#B8C7DB]">
+            <HardDrive className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
             <span className="tabular-nums">
               السور المنزّلة بدون إنترنت: <strong>{offlineList.length}</strong> سورة · المساحة المستخدمة:{' '}
               <strong>{formatBytesAr(totalOfflineBytes)}</strong>
@@ -608,11 +587,11 @@ export function RecitersPage({
             return (
               <article
                 key={reciter.id}
-                className="flex flex-col justify-between rounded-xl border border-[#E5E2DA] bg-white p-5 transition-colors hover:border-[#1B5E4A]/50 dark:border-[#28332F] dark:bg-[#18201D] dark:hover:border-[#4DA88A]/50"
+                className="flex flex-col justify-between rounded-xl border border-[#DCE3EE] bg-white p-5 transition-colors hover:border-[#12694D]/50 dark:border-[#1F3350] dark:bg-[#0E1C31] dark:hover:border-[#5CC4A0]/50"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+                    <span className="text-[11px] font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">
                       {reciter.countryAr} · {reciter.narrationAr}
                     </span>
                     <button
@@ -623,22 +602,22 @@ export function RecitersPage({
                       title={isPreferred ? 'القارئ المفضل' : 'تعيين كقارئ مفضل'}
                       className={`p-1 cursor-pointer transition-colors ${
                         isPreferred
-                          ? 'text-[#9C7A3C] dark:text-[#C5A059]'
-                          : 'text-[#8C9690] hover:text-[#9C7A3C] dark:text-[#6B7A72]'
+                          ? 'text-[#9A6E1B] dark:text-[#E0BC6D]'
+                          : 'text-[#8C9690] hover:text-[#9A6E1B] dark:text-[#6B7A72]'
                       }`}
                     >
                       <Star className={`h-4 w-4 ${isPreferred ? 'fill-current' : ''}`} aria-hidden="true" />
                     </button>
                   </div>
 
-                  <h2 className="mt-2 font-editorial text-xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+                  <h2 className="mt-2 font-editorial text-xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     {reciter.nameAr}
                   </h2>
-                  <p className="mt-1.5 text-xs leading-6 text-[#5A635E] dark:text-[#9BA8A1] line-clamp-3">
+                  <p className="mt-1.5 text-xs leading-6 text-[#52667D] dark:text-[#94A9C4] line-clamp-3">
                     {reciter.bioAr}
                   </p>
 
-                  <p className="mt-3 text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
+                  <p className="mt-3 text-[11px] text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                     المصحف المرتل · حتى {reciter.expectedSurahCount} سورة
                     {downloadedCount > 0 ? ` · منزّل ${downloadedCount}` : ''}
                   </p>
@@ -647,7 +626,7 @@ export function RecitersPage({
                 <button
                   type="button"
                   onClick={() => openReciterPage(reciter.id)}
-                  className="mt-5 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1B5E4A] px-4 text-xs font-medium text-white cursor-pointer transition-colors hover:bg-[#144838] dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+                  className="mt-5 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#12694D] px-4 text-xs font-medium text-white cursor-pointer transition-colors hover:bg-[#0D523C] dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
                 >
                   <Headphones className="h-4 w-4" aria-hidden="true" />
                   <span>فتح صفحة القارئ</span>
@@ -661,7 +640,7 @@ export function RecitersPage({
           <p
             className={`mt-5 rounded-lg border px-4 py-3 text-xs ${
               prefMsg.type === 'ok'
-                ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                 : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
             }`}
           >
@@ -670,11 +649,11 @@ export function RecitersPage({
         )}
 
         {/* Transparent licensing & usage rights note */}
-        <section className="mt-8 rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+        <section className="mt-8 rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
           <div className="flex items-start gap-3">
-            <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
-            <div className="space-y-1.5 text-xs leading-7 text-[#4C5550] dark:text-[#A3B0A9]">
-              <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+            <div className="space-y-1.5 text-xs leading-7 text-[#3E5168] dark:text-[#B8C7DB]">
+              <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                 مصادر التلاوات وحقوق الاستخدام
               </h3>
               <p>
@@ -712,27 +691,27 @@ export function RecitersPage({
       <button
         type="button"
         onClick={backToDirectory}
-        className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[#4C5550] cursor-pointer hover:text-[#1B5E4A] dark:text-[#A3B0A9] dark:hover:text-[#4DA88A]"
+        className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[#3E5168] cursor-pointer hover:text-[#12694D] dark:text-[#B8C7DB] dark:hover:text-[#5CC4A0]"
       >
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
         <span>العودة إلى قائمة القراء</span>
       </button>
 
-      <header className="mt-3 flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E2DA] pb-6 dark:border-[#28332F]">
+      <header className="mt-3 flex flex-wrap items-start justify-between gap-4 border-b border-[#DCE3EE] pb-6 dark:border-[#1F3350]">
         <div className="max-w-3xl">
-          <p className="text-xs font-medium text-[#9C7A3C] dark:text-[#C5A059]">
+          <p className="text-xs font-medium text-[#9A6E1B] dark:text-[#E0BC6D]">
             {activeReciter.countryAr} · {activeReciter.narrationAr} · المصحف المرتل
           </p>
-          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#1E2421] sm:text-4xl dark:text-[#EDF1EE]">
+          <h1 className="mt-1.5 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
             {activeReciter.nameAr}
           </h1>
-          <p className="mt-1 text-xs text-[#6B746F] dark:text-[#86948C]">{activeReciter.fullNameAr}</p>
-          <p className="mt-2.5 text-sm leading-7 text-[#4C5550] dark:text-[#A3B0A9]">{activeReciter.bioAr}</p>
+          <p className="mt-1 text-xs text-[#5A6E85] dark:text-[#8398B5]">{activeReciter.fullNameAr}</p>
+          <p className="mt-2.5 text-sm leading-7 text-[#3E5168] dark:text-[#B8C7DB]">{activeReciter.bioAr}</p>
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
             {availabilityLoading ? (
-              <span className="text-[#5A635E] dark:text-[#9BA8A1]">جاري التحقق الحي من السور المتاحة من المصدر...</span>
+              <span className="text-[#52667D] dark:text-[#94A9C4]">جاري التحقق الحي من السور المتاحة من المصدر...</span>
             ) : availability ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#1B5E4A] tabular-nums dark:text-[#4DA88A]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#12694D] tabular-nums dark:text-[#5CC4A0]">
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 <span>
                   تم التحقق: {availability.surahTotal} سورة متاحة ({availability.moshafName})
@@ -750,7 +729,7 @@ export function RecitersPage({
                 href={s.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#5A635E] underline hover:text-[#1B5E4A] dark:text-[#9BA8A1] dark:hover:text-[#4DA88A]"
+                className="inline-flex items-center gap-1 text-[#52667D] underline hover:text-[#12694D] dark:text-[#94A9C4] dark:hover:text-[#5CC4A0]"
               >
                 <span>{s.name}</span>
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -766,8 +745,8 @@ export function RecitersPage({
             onClick={() => void handleSetPreferredReciter(activeReciter)}
             className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium cursor-pointer disabled:opacity-60 ${
               isPreferredReciter
-                ? 'border-[#9C7A3C] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#C5A059] dark:bg-[#272116] dark:text-[#E5C98B]'
-                : 'border-[#D4CFC3] bg-white text-[#1E2421] hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:bg-[#18201D] dark:text-[#EDF1EE]'
+                ? 'border-[#9A6E1B] bg-[#FBF6EC] text-[#7D5E26] dark:border-[#E0BC6D] dark:bg-[#272116] dark:text-[#E5C98B]'
+                : 'border-[#C5D0E0] bg-white text-[#0D1B2E] hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:bg-[#0E1C31] dark:text-[#F1F5FA]'
             }`}
           >
             <Star className={`h-4 w-4 ${isPreferredReciter ? 'fill-current' : ''}`} aria-hidden="true" />
@@ -780,7 +759,7 @@ export function RecitersPage({
         <p
           className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
             prefMsg.type === 'ok'
-              ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+              ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
               : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
           }`}
         >
@@ -794,21 +773,21 @@ export function RecitersPage({
       )}
 
       {/* Main Player Card */}
-      <section className="mt-6 rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-6 dark:border-[#28332F] dark:bg-[#18201D]">
+      <section className="mt-6 rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-[#5A635E] dark:text-[#9BA8A1]">
+            <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">
               {playbackMode === 'surah' ? 'تشغيل السورة كاملة' : 'تشغيل مرتبط بآيات المصحف المعتمد'}
               {playingFromOffline && ' · يعمل محليًا بدون إنترنت'}
             </p>
-            <h2 className="mt-1 font-editorial text-2xl font-bold text-[#1E2421] dark:text-[#EDF1EE]">
+            <h2 className="mt-1 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
               {currentSurah ? `${currentSurah.name} (${currentSurah.number})` : `السورة ${surahNumber}`}
               {playbackMode === 'ayah' && ` — الآية ${activeAyah}`}
             </h2>
           </div>
 
           {/* Mode Toggle */}
-          <div className="flex items-center gap-1 rounded-lg bg-[#F1EFE9] p-1 dark:bg-[#111614]">
+          <div className="flex items-center gap-1 rounded-lg bg-[#F1EFE9] p-1 dark:bg-[#07111F]">
             <button
               type="button"
               onClick={() => {
@@ -821,8 +800,8 @@ export function RecitersPage({
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playbackMode === 'surah'
-                  ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]'
-                  : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                  ? 'bg-white text-[#0D1B2E] dark:bg-[#24302B] dark:text-[#F1F5FA]'
+                  : 'text-[#52667D] dark:text-[#94A9C4]'
               }`}
             >
               السورة كاملة
@@ -839,8 +818,8 @@ export function RecitersPage({
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playbackMode === 'ayah'
-                  ? 'bg-white text-[#1E2421] dark:bg-[#24302B] dark:text-[#EDF1EE]'
-                  : 'text-[#5A635E] dark:text-[#9BA8A1]'
+                  ? 'bg-white text-[#0D1B2E] dark:bg-[#24302B] dark:text-[#F1F5FA]'
+                  : 'text-[#52667D] dark:text-[#94A9C4]'
               }`}
             >
               مرتبط بالآيات
@@ -861,9 +840,9 @@ export function RecitersPage({
               player.seekTo(Number(e.target.value));
             }}
             aria-label="موضع التشغيل"
-            className="w-full accent-[#1B5E4A] dark:accent-[#4DA88A] cursor-pointer"
+            className="w-full accent-[#12694D] dark:accent-[#5CC4A0] cursor-pointer"
           />
-          <div className="mt-1 flex justify-between text-[11px] font-mono tabular-nums text-[#6B746F] dark:text-[#86948C]">
+          <div className="mt-1 flex justify-between text-[11px] font-mono tabular-nums text-[#5A6E85] dark:text-[#8398B5]">
             <span>{formatTimeSec(currentTime)}</span>
             <span>{duration > 0 ? formatTimeSec(duration) : '--:--'}</span>
           </div>
@@ -878,7 +857,7 @@ export function RecitersPage({
               disabled={playbackMode === 'ayah' && isViewingPlayingReciter ? activeAyah <= 1 : surahNumber <= 1}
               aria-label={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية السابقة' : 'السورة السابقة'}
               title={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية السابقة' : 'السورة السابقة'}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CFC3] cursor-pointer disabled:opacity-40 hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#C5D0E0] cursor-pointer disabled:opacity-40 hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -887,7 +866,7 @@ export function RecitersPage({
               type="button"
               disabled={audioLoading}
               onClick={() => void handleTogglePlayPause()}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1B5E4A] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#144838] disabled:opacity-60 dark:bg-[#2F7D63] dark:hover:bg-[#266852]"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#12694D] px-5 text-sm font-medium text-white cursor-pointer hover:bg-[#0D523C] disabled:opacity-60 dark:bg-[#1B7D5D] dark:hover:bg-[#266852]"
             >
               {isPlaying ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
               <span>{audioLoading ? 'جاري التحميل...' : isPlaying ? 'إيقاف مؤقت' : 'تشغيل / استكمال'}</span>
@@ -903,7 +882,7 @@ export function RecitersPage({
               }
               aria-label={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية التالية' : 'السورة التالية'}
               title={playbackMode === 'ayah' && isViewingPlayingReciter ? 'الآية التالية' : 'السورة التالية'}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CFC3] cursor-pointer disabled:opacity-40 hover:bg-[#F3F2ED] dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#C5D0E0] cursor-pointer disabled:opacity-40 hover:bg-[#EBF0F7] dark:border-[#2B4469] dark:hover:bg-[#172B49]"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -913,9 +892,9 @@ export function RecitersPage({
                 type="button"
                 disabled={downloadingKey !== null}
                 onClick={() => void handleDownloadSurah(currentSurah.number, currentSurah.name)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4CFC3] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#F3F2ED] disabled:opacity-60 dark:border-[#2E3B36] dark:hover:bg-[#222D28]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#C5D0E0] px-3.5 text-xs font-medium cursor-pointer hover:bg-[#EBF0F7] disabled:opacity-60 dark:border-[#2B4469] dark:hover:bg-[#172B49]"
               >
-                <Download className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                <Download className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                 <span>تنزيل بدون إنترنت</span>
               </button>
             )}
@@ -928,12 +907,12 @@ export function RecitersPage({
                 type="button"
                 onClick={() => player.setMuted((m) => !m)}
                 aria-label={player.muted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
-                className="flex h-8 w-8 items-center justify-center rounded border border-[#D4CFC3] cursor-pointer dark:border-[#2E3B36]"
+                className="flex h-8 w-8 items-center justify-center rounded border border-[#C5D0E0] cursor-pointer dark:border-[#2B4469]"
               >
                 {player.muted || player.volume === 0 ? (
-                  <VolumeX className="h-4 w-4 text-[#5A635E]" aria-hidden="true" />
+                  <VolumeX className="h-4 w-4 text-[#52667D]" aria-hidden="true" />
                 ) : (
-                  <Volume2 className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+                  <Volume2 className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                 )}
               </button>
               <input
@@ -948,17 +927,17 @@ export function RecitersPage({
                   if (v > 0 && player.muted) player.setMuted(false);
                 }}
                 aria-label="مستوى الصوت"
-                className="w-24 accent-[#1B5E4A] dark:accent-[#4DA88A] cursor-pointer"
+                className="w-24 accent-[#12694D] dark:accent-[#5CC4A0] cursor-pointer"
               />
             </div>
 
             {/* Playback Speed */}
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
               <span>السرعة</span>
               <select
                 value={player.playbackRate}
                 onChange={(e) => player.setPlaybackRate(Number(e.target.value))}
-                className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+                className="h-8 rounded border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
               >
                 {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => (
                   <option key={r} value={r}>
@@ -970,12 +949,12 @@ export function RecitersPage({
 
             {/* Repeat options */}
             {playbackMode === 'surah' ? (
-              <label className="inline-flex items-center gap-1.5 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+              <label className="inline-flex items-center gap-1.5 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
                 <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
                 <select
                   value={player.surahRepeatMode}
                   onChange={(e) => player.setSurahRepeatMode(e.target.value as SurahRepeatMode)}
-                  className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs dark:border-[#2E3B36] dark:bg-[#18201D]"
+                  className="h-8 rounded border border-[#C5D0E0] bg-white px-2 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
                 >
                   <option value="off">بدون تكرار</option>
                   <option value="repeat_one">تكرار السورة</option>
@@ -983,13 +962,13 @@ export function RecitersPage({
                 </select>
               </label>
             ) : (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#4C5550] dark:text-[#A3B0A9]">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#3E5168] dark:text-[#B8C7DB]">
                 <label className="inline-flex items-center gap-1">
                   <span>تكرار الآية</span>
                   <select
                     value={player.repeatPerAyah}
                     onChange={(e) => player.setRepeatPerAyah(Number(e.target.value))}
-                    className="h-8 rounded border border-[#D4CFC3] bg-white px-2 text-xs tabular-nums dark:border-[#2E3B36] dark:bg-[#18201D]"
+                    className="h-8 rounded border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
                   >
                     {[1, 2, 3, 5, 7, 10].map((n) => (
                       <option key={n} value={n}>
@@ -1004,8 +983,8 @@ export function RecitersPage({
                   onClick={() => player.setRepeatRange((v) => !v)}
                   className={`inline-flex h-8 items-center gap-1 rounded border px-2.5 text-xs font-medium cursor-pointer ${
                     player.repeatRange
-                      ? 'border-[#1B5E4A] bg-[#EEF4F1] text-[#1B5E4A] dark:border-[#4DA88A] dark:bg-[#192822] dark:text-[#4DA88A]'
-                      : 'border-[#D4CFC3] dark:border-[#2E3B36]'
+                      ? 'border-[#12694D] bg-[#EAF1F8] text-[#12694D] dark:border-[#5CC4A0] dark:bg-[#132540] dark:text-[#5CC4A0]'
+                      : 'border-[#C5D0E0] dark:border-[#2B4469]'
                   }`}
                 >
                   <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1017,13 +996,13 @@ export function RecitersPage({
         </div>
 
         {/* Cross-links & lock-screen playback note */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7DF] pt-3.5 text-xs dark:border-[#25302C]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAF3] pt-3.5 text-xs dark:border-[#182942]">
           <div className="flex flex-wrap items-center gap-4">
             {onOpenMemorize && (
               <button
                 type="button"
                 onClick={() => onOpenMemorize(surahNumber, playbackMode === 'ayah' ? activeAyah : 1)}
-                className="inline-flex items-center gap-1 font-medium text-[#1B5E4A] hover:underline cursor-pointer dark:text-[#4DA88A]"
+                className="inline-flex items-center gap-1 font-medium text-[#12694D] hover:underline cursor-pointer dark:text-[#5CC4A0]"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>افتح في قسم الحفظ</span>
@@ -1033,7 +1012,7 @@ export function RecitersPage({
               <button
                 type="button"
                 onClick={() => onOpenTafsir(surahNumber, playbackMode === 'ayah' ? activeAyah : 1)}
-                className="inline-flex items-center gap-1 font-medium text-[#9C7A3C] hover:underline cursor-pointer dark:text-[#C5A059]"
+                className="inline-flex items-center gap-1 font-medium text-[#9A6E1B] hover:underline cursor-pointer dark:text-[#E0BC6D]"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>تفسير السورة</span>
@@ -1041,7 +1020,7 @@ export function RecitersPage({
             )}
           </div>
 
-          <span className="text-[11px] text-[#6B746F] dark:text-[#86948C]">
+          <span className="text-[11px] text-[#5A6E85] dark:text-[#8398B5]">
             تستمر التلاوة عند التنقل داخل التطبيق وفي الخلفية أو شاشة القفل حسب دعم المتصفح والجهاز.
           </span>
         </div>
@@ -1056,7 +1035,7 @@ export function RecitersPage({
           <p
             className={`mt-3 rounded-lg border px-4 py-2.5 text-xs ${
               downloadMsg.type === 'ok'
-                ? 'border-[#1B5E4A]/30 bg-[#EEF4F1] text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]'
+                ? 'border-[#12694D]/30 bg-[#EAF1F8] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]'
                 : 'border-[#B45309]/30 bg-[#FEF6EE] text-[#854D0E] dark:bg-[#241B12] dark:text-[#FCD34D]'
             }`}
           >
@@ -1065,7 +1044,7 @@ export function RecitersPage({
         )}
 
         {downloadingKey && (
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#1B5E4A]/30 bg-[#EEF4F1] px-4 py-2.5 text-xs text-[#144838] dark:border-[#4DA88A]/40 dark:bg-[#192822] dark:text-[#A3DCC7]">
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#12694D]/30 bg-[#EAF1F8] px-4 py-2.5 text-xs text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#132540] dark:text-[#A3DCC7]">
             <span className="tabular-nums">
               جاري التنزيل: {formatBytesAr(downloadProgress.loaded)}
               {downloadProgress.total
@@ -1091,17 +1070,17 @@ export function RecitersPage({
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Surah List */}
         <section className="lg:col-span-5">
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-4 dark:border-[#28332F] dark:bg-[#18201D]">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E2DA] dark:border-[#28332F]">
-              <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">سور القرآن (1–114)</h3>
-              <span className="text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
+          <div className="rounded-xl border border-[#DCE3EE] bg-white p-4 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#DCE3EE] dark:border-[#1F3350]">
+              <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">سور القرآن (1–114)</h3>
+              <span className="text-[11px] text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                 محفوظ محليًا: {reciterOfflineItems.length}
               </span>
             </div>
 
             <div className="relative mt-3">
               <Search
-                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746F]"
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5A6E85]"
                 aria-hidden="true"
               />
               <input
@@ -1109,7 +1088,7 @@ export function RecitersPage({
                 value={surahSearch}
                 onChange={(e) => setSurahSearch(e.target.value)}
                 placeholder="ابحث باسم السورة أو رقمها"
-                className="h-9 w-full rounded-lg border border-[#D4CFC3] bg-transparent ps-9 pe-3 text-xs dark:border-[#2E3B36]"
+                className="h-9 w-full rounded-lg border border-[#C5D0E0] bg-transparent ps-9 pe-3 text-xs dark:border-[#2B4469]"
               />
             </div>
 
@@ -1126,8 +1105,8 @@ export function RecitersPage({
                     key={s.number}
                     className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 transition-colors ${
                       active
-                        ? 'border-[#1B5E4A] bg-[#EEF4F1] dark:border-[#4DA88A] dark:bg-[#192822]'
-                        : 'border-transparent hover:bg-[#F7F6F2] dark:hover:bg-[#1F2925]'
+                        ? 'border-[#12694D] bg-[#EAF1F8] dark:border-[#5CC4A0] dark:bg-[#132540]'
+                        : 'border-transparent hover:bg-[#F5F7FB] dark:hover:bg-[#1F2925]'
                     }`}
                   >
                     <button
@@ -1146,11 +1125,11 @@ export function RecitersPage({
                       }}
                       className="min-w-0 flex-1 text-right cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <p className="text-sm font-medium text-[#1E2421] dark:text-[#EDF1EE] truncate">
-                        <span className="font-mono text-xs text-[#6B746F] ml-1.5 tabular-nums">{s.number}.</span>
+                      <p className="text-sm font-medium text-[#0D1B2E] dark:text-[#F1F5FA] truncate">
+                        <span className="font-mono text-xs text-[#5A6E85] ml-1.5 tabular-nums">{s.number}.</span>
                         {s.name}
                       </p>
-                      <p className="text-[11px] text-[#6B746F] tabular-nums dark:text-[#86948C]">
+                      <p className="text-[11px] text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                         {formatAyahCount(s.numberOfAyahs)} · {formatRevelationTypeAr(s.revelationType)}
                         {!avail && playbackMode === 'surah' && !availabilityLoading && ' · غير متوفر من المصدر'}
                         {offMeta && ` · بدون إنترنت (${formatBytesAr(offMeta.sizeBytes)})`}
@@ -1164,7 +1143,7 @@ export function RecitersPage({
                           onClick={() => void handleDeleteOffline(key)}
                           title="حذف النسخة المحلية"
                           aria-label={`حذف ${s.name} من التخزين المحلي`}
-                          className="p-1.5 text-[#1B5E4A] hover:text-red-600 cursor-pointer dark:text-[#4DA88A]"
+                          className="p-1.5 text-[#12694D] hover:text-red-600 cursor-pointer dark:text-[#5CC4A0]"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -1175,7 +1154,7 @@ export function RecitersPage({
                           onClick={() => void handleDownloadSurah(s.number, s.name)}
                           title="تنزيل للاستماع بدون إنترنت"
                           aria-label={`تنزيل ${s.name}`}
-                          className="p-1.5 text-[#5A635E] hover:text-[#1B5E4A] cursor-pointer disabled:opacity-40 dark:text-[#9BA8A1]"
+                          className="p-1.5 text-[#52667D] hover:text-[#12694D] cursor-pointer disabled:opacity-40 dark:text-[#94A9C4]"
                         >
                           <Download className={`h-4 w-4 ${isDownloadingThis ? 'animate-pulse' : ''}`} aria-hidden="true" />
                         </button>
@@ -1191,13 +1170,13 @@ export function RecitersPage({
         {/* Right Panel: Ayah Sync View OR Storage/Rights Overview */}
         <section className="space-y-5 lg:col-span-7">
           {playbackMode === 'ayah' && currentSurah ? (
-            <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 sm:p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E2DA] pb-4 dark:border-[#28332F]">
+            <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 sm:p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE3EE] pb-4 dark:border-[#1F3350]">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
+                  <h3 className="text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
                     آيات {currentSurah.name} المرتبطة بالتلاوة
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-[#6B746F] dark:text-[#86948C]">
+                  <p className="mt-0.5 text-[11px] text-[#5A6E85] dark:text-[#8398B5]">
                     نص Tanzil v{quran?.manifest.version} الموثّق ببصمة SHA-256 — انقر على أي آية للتشغيل الفوري
                   </p>
                 </div>
@@ -1220,7 +1199,7 @@ export function RecitersPage({
                           if (rangeEnd < v) setBrowseRangeEnd(v);
                         }
                       }}
-                      className="h-8 w-16 rounded border border-[#D4CFC3] bg-transparent px-2 tabular-nums dark:border-[#2E3B36]"
+                      className="h-8 w-16 rounded border border-[#C5D0E0] bg-transparent px-2 tabular-nums dark:border-[#2B4469]"
                     />
                   </label>
                   <label className="flex items-center gap-1">
@@ -1238,7 +1217,7 @@ export function RecitersPage({
                           setBrowseRangeEnd(v);
                         }
                       }}
-                      className="h-8 w-16 rounded border border-[#D4CFC3] bg-transparent px-2 tabular-nums dark:border-[#2E3B36]"
+                      className="h-8 w-16 rounded border border-[#C5D0E0] bg-transparent px-2 tabular-nums dark:border-[#2B4469]"
                     />
                   </label>
                 </div>
@@ -1247,7 +1226,7 @@ export function RecitersPage({
               {surahVerified === true ? (
                 <div className="mt-4 max-h-[520px] space-y-3 overflow-y-auto pl-1">
                   {currentSurah.bismillah && rangeStart === 1 && (
-                    <p className="text-center font-editorial text-xl text-[#1E2421] dark:text-[#EDF1EE]">
+                    <p className="text-center font-editorial text-xl text-[#0D1B2E] dark:text-[#F1F5FA]">
                       {currentSurah.bismillah}
                     </p>
                   )}
@@ -1265,13 +1244,13 @@ export function RecitersPage({
                         }}
                         className={`w-full rounded-lg border px-4 py-3.5 text-right transition-colors cursor-pointer ${
                           playingThis || activeAyah === ayah.number
-                            ? 'border-[#1B5E4A] bg-[#F3F8F5] dark:border-[#4DA88A] dark:bg-[#192822]'
-                            : 'border-[#EAE7DF] hover:bg-[#FAF9F6] dark:border-[#25302C] dark:hover:bg-[#1E2724]'
+                            ? 'border-[#12694D] bg-[#F3F8F5] dark:border-[#5CC4A0] dark:bg-[#132540]'
+                            : 'border-[#E4EAF3] hover:bg-[#F0F4FA] dark:border-[#182942] dark:hover:bg-[#1E2724]'
                         }`}
                       >
-                        <p className="font-editorial text-xl leading-[2.1] text-[#1E2421] sm:text-2xl dark:text-[#EDF1EE]" dir="rtl">
+                        <p className="font-editorial text-xl leading-[2.1] text-[#0D1B2E] sm:text-2xl dark:text-[#F1F5FA]" dir="rtl">
                           {ayah.text}{' '}
-                          <span className="font-sans text-sm text-[#9C7A3C] tabular-nums dark:text-[#C5A059]">
+                          <span className="font-sans text-sm text-[#9A6E1B] tabular-nums dark:text-[#E0BC6D]">
                             ﴿{ayah.number}﴾
                           </span>
                         </p>
@@ -1280,48 +1259,48 @@ export function RecitersPage({
                   })}
                 </div>
               ) : (
-                <p className="py-10 text-center text-xs text-[#5A635E] dark:text-[#9BA8A1]">
+                <p className="py-10 text-center text-xs text-[#52667D] dark:text-[#94A9C4]">
                   {surahVerified === false ? 'أُوقف عرض الآيات لفشل التحقق الرقمي.' : 'جاري التحقق من بصمة السورة...'}
                 </p>
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-[#E5E2DA] bg-white p-6 dark:border-[#28332F] dark:bg-[#18201D]">
-              <div className="flex items-center justify-between gap-2 border-b border-[#E5E2DA] pb-3 dark:border-[#28332F]">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1E2421] dark:text-[#EDF1EE]">
-                  <WifiOff className="h-4 w-4 text-[#1B5E4A] dark:text-[#4DA88A]" aria-hidden="true" />
+            <div className="rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">
+              <div className="flex items-center justify-between gap-2 border-b border-[#DCE3EE] pb-3 dark:border-[#1F3350]">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                  <WifiOff className="h-4 w-4 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
                   <span>التنزيلات المحلية للاستماع بدون إنترنت</span>
                 </h3>
-                <span className="text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+                <span className="text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                   {formatBytesAr(reciterOfflineItems.reduce((acc, i) => acc + i.sizeBytes, 0))}
                 </span>
               </div>
 
               {reciterOfflineItems.length === 0 ? (
-                <p className="mt-4 text-sm leading-7 text-[#5A635E] dark:text-[#9BA8A1]">
+                <p className="mt-4 text-sm leading-7 text-[#52667D] dark:text-[#94A9C4]">
                   التنزيل اختياري تمامًا حفاظًا على مساحة جهازك. اضغط أيقونة التنزيل بجانب أي سورة من القائمة لحفظها محليًا في
                   متصفحك والاستماع إليها لاحقًا دون اتصال بالإنترنت.
                 </p>
               ) : (
-                <ul className="mt-4 divide-y divide-[#EAE7DF] dark:divide-[#25302C]">
+                <ul className="mt-4 divide-y divide-[#E4EAF3] dark:divide-[#182942]">
                   {reciterOfflineItems.map((item) => (
                     <li key={item.key} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                       <button
                         type="button"
                         onClick={() => void playFullSurah(item.surahNumber)}
-                        className="text-right cursor-pointer hover:text-[#1B5E4A] dark:hover:text-[#4DA88A]"
+                        className="text-right cursor-pointer hover:text-[#12694D] dark:hover:text-[#5CC4A0]"
                       >
                         <span className="font-medium">
                           {item.surahNumber}. {item.surahNameAr}
                         </span>
-                        <span className="mr-2 text-xs text-[#6B746F] tabular-nums">
+                        <span className="mr-2 text-xs text-[#5A6E85] tabular-nums">
                           {formatBytesAr(item.sizeBytes)}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteOffline(item.key)}
-                        className="p-1.5 text-[#6B746F] hover:text-red-600 cursor-pointer"
+                        className="p-1.5 text-[#5A6E85] hover:text-red-600 cursor-pointer"
                         aria-label={`حذف ${item.surahNameAr}`}
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -1331,7 +1310,7 @@ export function RecitersPage({
                 </ul>
               )}
 
-              <p className="mt-4 text-xs text-[#6B746F] tabular-nums dark:text-[#86948C]">
+              <p className="mt-4 text-xs text-[#5A6E85] tabular-nums dark:text-[#8398B5]">
                 إجمالي تخزين جميع القراء على هذا الجهاز: {formatBytesAr(totalOfflineBytes)}
                 {storageEst.quota !== null && ` من أصل حصة تقديرية ${formatBytesAr(storageEst.quota)}`}.
               </p>
@@ -1339,8 +1318,8 @@ export function RecitersPage({
           )}
 
           {/* Rights attribution card for this reciter */}
-          <div className="rounded-xl border border-[#E5E2DA] bg-white p-5 text-xs leading-7 text-[#4C5550] dark:border-[#28332F] dark:bg-[#18201D] dark:text-[#A3B0A9]">
-            <p className="font-semibold text-[#1E2421] dark:text-[#EDF1EE]">توثيق المصدر والحقوق</p>
+          <div className="rounded-xl border border-[#DCE3EE] bg-white p-5 text-xs leading-7 text-[#3E5168] dark:border-[#1F3350] dark:bg-[#0E1C31] dark:text-[#B8C7DB]">
+            <p className="font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">توثيق المصدر والحقوق</p>
             <p className="mt-1">{activeReciter.rightsNoteAr}</p>
           </div>
         </section>
