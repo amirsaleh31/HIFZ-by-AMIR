@@ -9,10 +9,13 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DhikrTasbihJourney } from '../components/dhikr/DhikrTasbihJourney';
 import { QuranAyahReference } from '../components/kids/QuranAyahReference';
 import { useAuth } from '../context/AuthContext';
+import type { AppRoute } from '../types/navigation';
 import { isAllowedOfficialUrl } from '../data/trustedIslamicSources';
 import { fetchContentReviewDecisions, type ContentReviewDecision } from '../lib/content-governance';
 import {
@@ -58,10 +61,15 @@ export function shouldTriggerInSessionReminder(params: {
   };
 }
 
-export function DhikrPage() {
+interface DhikrPageProps {
+  onNavigate?: (route: AppRoute) => void;
+}
+
+export function DhikrPage({ onNavigate }: DhikrPageProps) {
   const { user } = useAuth();
   const userId = user?.uid ?? null;
 
+  const [activeMode, setActiveMode] = useState<'tasbih' | 'adhkar'>('tasbih');
   const [category, setCategory] = useState<DhikrCategoryId>('morning');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, ContentReviewDecision>>({});
@@ -199,7 +207,48 @@ export function DhikrPage() {
   }, [progress, user]);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+      {/* Top Mode Switcher: Smart Dhikr Journey vs Verified Daily Adhkar */}
+      <div
+        role="tablist"
+        aria-label="أوضاع قسم الذكر"
+        className="flex flex-wrap gap-2 rounded-2xl border border-[#DCE3EE] bg-white p-2 dark:border-[#1F3350] dark:bg-[#0E1C31]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMode === 'tasbih'}
+          onClick={() => setActiveMode('tasbih')}
+          className={`flex-1 min-w-[180px] min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold cursor-pointer transition-colors ${
+            activeMode === 'tasbih'
+              ? 'bg-[#14120C] text-[#F3D88B] dark:bg-[#D4AF37] dark:text-[#14110A]'
+              : 'text-[#3E5168] hover:bg-[#F3F6FB] dark:text-[#B8C7DB] dark:hover:bg-[#142640]'
+          }`}
+        >
+          <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>رحلة الذكر والتسبيح الذكي</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMode === 'adhkar'}
+          onClick={() => setActiveMode('adhkar')}
+          className={`flex-1 min-w-[180px] min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold cursor-pointer transition-colors ${
+            activeMode === 'adhkar'
+              ? 'bg-[#102A43] text-white dark:bg-[#1E3A5F] dark:text-[#F1F5FA]'
+              : 'text-[#3E5168] hover:bg-[#F3F6FB] dark:text-[#B8C7DB] dark:hover:bg-[#142640]'
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>الأذكار المأثورة اليومية الموثقة</span>
+        </button>
+      </div>
+
+      {activeMode === 'tasbih' ? (
+        <DhikrTasbihJourney onNavigate={onNavigate} />
+      ) : (
+        <>
       <header className="max-w-3xl">
         <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A6E1B] dark:text-[#F0D89C]">
           <HeartHandshake className="h-4 w-4" aria-hidden="true" />
@@ -529,6 +578,8 @@ export function DhikrPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

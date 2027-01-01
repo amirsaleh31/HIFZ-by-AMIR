@@ -135,9 +135,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    void testConnection().then((res) => {
-      setDbOffline(res.offline);
-    });
+    let active = true;
+    const checkConnectivity = () => {
+      void testConnection().then((res) => {
+        if (active) setDbOffline(res.offline);
+      });
+    };
+    const handleOffline = () => {
+      if (active) setDbOffline(true);
+    };
+    checkConnectivity();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', checkConnectivity);
+      window.addEventListener('offline', handleOffline);
+    }
+    return () => {
+      active = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', checkConnectivity);
+        window.removeEventListener('offline', handleOffline);
+      }
+    };
   }, []);
 
   const loadUserDocs = useCallback(async (u: User, seq?: number) => {

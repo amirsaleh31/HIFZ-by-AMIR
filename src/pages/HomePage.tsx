@@ -268,6 +268,31 @@ export function HomePage({
           </div>
         </section>
 
+        {/* 3b. Prominent Royal Black & Gold Shortcut to Smart Dhikr Journey */}
+        <section aria-label="رحلة الذكر">
+          <button
+            type="button"
+            onClick={() => onNavigate('dhikr')}
+            className="group flex w-full flex-col gap-3 rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-l from-[#12100B] via-[#1C170E] to-[#0D0D10] p-5 text-right text-[#F7EFD8] cursor-pointer transition-colors hover:border-[#F0D58B] sm:flex-row sm:items-center sm:justify-between sm:p-6"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#D4AF37]">
+                رحلة الذكر — DHIKR JOURNEY
+              </p>
+              <h2 className="font-editorial text-xl font-bold text-white sm:text-2xl">
+                التسبيح الذكي وخزانة الهدايا
+              </h2>
+              <p className="text-xs leading-6 text-[#D2C9B4] sm:text-sm">
+                عداد مركزي هادئ، دوائر ذهبية للأذكار، أهداف شخصية، وصناديق هدايا غير مكررة.
+              </p>
+            </div>
+            <span className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-sm font-bold text-[#14110A] transition-colors group-hover:bg-[#E8CA6E]">
+              <span>ابدأ رحلة الذكر</span>
+              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </span>
+          </button>
+        </section>
+
         {/* 4. Clear Shortcuts to Top Services */}
         <section aria-label="أهم الخدمات" className="space-y-3.5">
           <h2 className="font-editorial text-xl font-bold text-[#0D1B2E] sm:text-2xl dark:text-[#F1F5FA]">

@@ -762,6 +762,84 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(progressId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
+    // ---- Smart Dhikr Journey Gift Catalog (Public non-PII catalog; Admin-only write/delete) ----
+    function isValidGiftActionUrl(url) {
+      return url is string && url.size() <= 400 && (
+        url == '' ||
+        url.matches('^#/[a-z][a-z0-9\\-_/]*$') ||
+        url.matches('^/[a-z][a-z0-9\\-_/]*$') ||
+        url.matches('^https://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(/.*)?$')
+      );
+    }
+
+    function isValidDhikrGift(data) {
+      return data.keys().hasAll(['titleAr', 'descriptionAr', 'type', 'categoryAr', 'sourceLabelAr', 'rightsStatus', 'actionUrl', 'actionLabelAr', 'active', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['titleAr', 'descriptionAr', 'type', 'tier', 'collectionNameAr', 'categoryAr', 'sourceLabelAr', 'rightsStatus', 'status', 'downloadKind', 'verifiedRefId', 'equipSlot', 'equipValue', 'isCustomizable', 'actionUrl', 'actionLabelAr', 'accentHex', 'wallpaperStyle', 'unlockThemeId', 'unlockTitleAr', 'active', 'updatedByUid', 'updatedAt']) &&
+        data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 120 &&
+        data.descriptionAr is string && data.descriptionAr.size() <= 400 &&
+        data.type in ['visual', 'knowledge', 'motivational', 'media'] &&
+        (!('tier' in data) || data.tier in ['daily', 'featured', 'rare', 'royal', 'exceptional']) &&
+        isOptString(data, 'collectionNameAr', 80) &&
+        data.categoryAr is string && data.categoryAr.size() >= 1 && data.categoryAr.size() <= 60 &&
+        data.sourceLabelAr is string && data.sourceLabelAr.size() >= 1 && data.sourceLabelAr.size() <= 120 &&
+        data.rightsStatus in ['original_generated', 'internal_platform', 'verified_public_source', 'needs_review'] &&
+        (!('status' in data) || data.status in ['published', 'hidden', 'in_review']) &&
+        isOptString(data, 'downloadKind', 40) &&
+        isOptString(data, 'verifiedRefId', 80) &&
+        (!('equipSlot' in data) || data.equipSlot in ['theme', 'counter_shape', 'counter_frame', 'tap_effect', 'cabinet_cover', 'milestone_style', 'profile_frame', 'journey_bg', 'card_style', 'title']) &&
+        isOptString(data, 'equipValue', 60) &&
+        (!('isCustomizable' in data) || data.isCustomizable is bool) &&
+        isValidGiftActionUrl(data.actionUrl) &&
+        data.actionLabelAr is string && data.actionLabelAr.size() >= 1 && data.actionLabelAr.size() <= 60 &&
+        (!('accentHex' in data) || (data.accentHex is string && data.accentHex.matches('^#[0-9a-fA-F]{6}$'))) &&
+        (!('wallpaperStyle' in data) || data.wallpaperStyle in ['royal-arch', 'emerald-star', 'dawn-geometry', 'sapphire-rings', 'imperial-mashrabiya', 'arabesque-medallion', 'andalusian-dome', 'kufic-lattice', 'star-rosette']) &&
+        (!('unlockThemeId' in data) || data.unlockThemeId in ['royal-gold', 'emerald-night', 'ivory-dawn', 'sapphire-calm', 'obsidian-rose']) &&
+        isOptString(data, 'unlockTitleAr', 40) &&
+        data.active is bool &&
+        data.updatedByUid is string && data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    match /dhikr_gifts_catalog/{giftId} {
+      // Public read of non-PII catalog entries (including hidden flags so clients honor admin hiding of built-ins).
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(giftId) &&
+        isValidDhikrGift(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(giftId);
+    }
+
+    // ---- Smart Dhikr Journey Personal Tasbih State (Owner-only verified CRUD) ----
+    function isValidDhikrTasbihState(data, uid) {
+      return data.keys().hasAll(['ownerId', 'totalLifetime', 'todayTotal', 'activeDateKey', 'currentCycle', 'cabinetCount', 'payloadJson', 'clientUpdatedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'totalLifetime', 'todayTotal', 'activeDateKey', 'currentCycle', 'cabinetCount', 'payloadJson', 'clientUpdatedAtMs', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == uid &&
+        data.totalLifetime is int && data.totalLifetime >= 0 &&
+        data.todayTotal is int && data.todayTotal >= 0 &&
+        data.activeDateKey is string && data.activeDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.currentCycle is int && data.currentCycle >= 1 && data.currentCycle <= 100000 &&
+        data.cabinetCount is int && data.cabinetCount >= 0 && data.cabinetCount <= 5000 &&
+        data.payloadJson is string && data.payloadJson.size() <= 190000 &&
+        data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /dhikr_tasbih_state/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidDhikrTasbihState(incoming(), uid) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidDhikrTasbihState(incoming(), uid) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().clientUpdatedAtMs >= existing().clientUpdatedAtMs &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+    }
+
     // ---- Library Bookmarks (Owner-only verified CRUD with clientUpdatedAtMs) ----
     function isValidLibraryBookmark(data, uid) {
       return data.keys().hasAll(['ownerId', 'bookId', 'status', 'clientUpdatedAtMs', 'createdAt', 'updatedAt']) &&

@@ -358,8 +358,8 @@ export const NAV_GROUPS: readonly NavGroupSpec[] = [
       {
         id: 'dhikr',
         route: 'dhikr',
-        labelAr: 'الأذكار والتسبيح',
-        descriptionAr: 'أذكار الصباح والمساء وعداد التسبيح اليومي.',
+        labelAr: 'رحلة الذكر والأذكار',
+        descriptionAr: 'التسبيح الذكي، الأهداف، خزانة الهدايا، والأذكار اليومية الموثقة.',
         icon: 'heart-handshake',
         visibility: 'all',
       },
@@ -872,8 +872,8 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
   },
   dhikr: {
     route: 'dhikr',
-    titleAr: 'الأذكار والتسبيح',
-    subtitleAr: 'ورد يومي هادئ بعداد واضح وتذكير داخل الجلسة.',
+    titleAr: 'رحلة الذكر والأذكار الموثقة',
+    subtitleAr: 'التسبيح الذكي، الأهداف الشخصية، خزانة الهدايا، والأذكار اليومية الموثقة.',
     groupLabelAr: 'العبادة',
     icon: 'heart-handshake',
     showPageHeader: true,

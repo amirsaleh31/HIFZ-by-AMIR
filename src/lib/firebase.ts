@@ -25,7 +25,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId,
@@ -55,17 +55,29 @@ export const FIREBASE_AUTH_DOMAIN = firebaseConfig.authDomain;
 export const ADMIN_EMAIL = 'amirsaleh3174520@gmail.com';
 
 export async function testConnection(): Promise<{ ok: boolean; offline: boolean }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, offline: true };
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return { ok: true, offline: false };
   } catch (error) {
-    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
-    const message = error instanceof Error ? error.message : String(error);
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code).toLowerCase()
+        : '';
+    const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
     // Permission denied on default-deny test doc confirms server reachability
-    if (code === 'permission-denied' || message.includes('Missing or insufficient permissions')) {
+    if (code === 'permission-denied' || message.includes('missing or insufficient permissions')) {
       return { ok: true, offline: false };
     }
-    if (code === 'unavailable' || message.includes('the client is offline')) {
+    if (
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      message.includes('the client is offline') ||
+      message.includes('could not reach cloud firestore backend') ||
+      message.includes("backend didn't respond")
+    ) {
       console.warn('Firestore backend temporarily unreachable; operating in offline mode until connection resumes.');
       return { ok: false, offline: true };
     }

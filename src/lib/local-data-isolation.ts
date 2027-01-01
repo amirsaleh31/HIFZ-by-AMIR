@@ -31,6 +31,8 @@ export interface DataRestoredEventDetail {
 export const USER_SCOPED_KEY_PREFIXES = [
   'hifz_dhikr_journey_v1:',
   'hifz_dhikr_notified_date_v1:',
+  'hifz_dhikr_tasbih_v1:',
+  'hifz_dhikr_tasbih_notified_v1:',
   'hifz_rewards_v1:',
   'hifz_library_state_v1:',
   'hifz_challenges_v1:',
@@ -55,6 +57,7 @@ export const USER_SCOPED_KEY_PREFIXES = [
  */
 export const BACKUP_ALLOWED_KEY_PREFIXES = [
   'hifz_dhikr_journey_v1:',
+  'hifz_dhikr_tasbih_v1:',
   'hifz_rewards_v1:',
   'hifz_library_state_v1:',
   'hifz_challenges_v1:',

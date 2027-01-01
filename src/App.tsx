@@ -358,7 +358,7 @@ function HifzShell() {
       case 'courses':
         return <CoursesHubPage onNavigate={navigate} />;
       case 'dhikr':
-        return <DhikrPage />;
+        return <DhikrPage onNavigate={navigate} />;
       case 'library':
         return <LibraryPage onNavigate={navigate} />;
       case 'challenges':

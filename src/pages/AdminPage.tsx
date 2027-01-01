@@ -2,6 +2,7 @@ import { collection, deleteDoc, doc, getDocs, limit, query, serverTimestamp, set
 import { CheckCircle2, Clock, History, Lock, ShieldAlert, UserPlus, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdhkarAutoPublishPanel } from '../components/admin/AdhkarAutoPublishPanel';
+import { DhikrGiftsAdminPanel } from '../components/admin/DhikrGiftsAdminPanel';
 import { useAuth } from '../context/AuthContext';
 import {
   buildGovernedCatalog,
@@ -638,6 +639,11 @@ export function AdminPage() {
           )}
         </div>
       </section>
+      )}
+
+      {/* Smart Dhikr Journey Gift Catalog Manager (Admin only) */}
+      {access.canManagePlatform && user?.uid && (
+        <DhikrGiftsAdminPanel adminUid={user.uid} />
       )}
 
       {/* Immutable Review History Audit Viewer */}
