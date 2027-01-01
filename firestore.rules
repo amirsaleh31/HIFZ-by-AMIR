@@ -774,7 +774,7 @@ service cloud.firestore {
 
     function isValidDhikrGift(data) {
       return data.keys().hasAll(['titleAr', 'descriptionAr', 'type', 'categoryAr', 'sourceLabelAr', 'rightsStatus', 'actionUrl', 'actionLabelAr', 'active', 'updatedByUid', 'updatedAt']) &&
-        data.keys().hasOnly(['titleAr', 'descriptionAr', 'type', 'tier', 'collectionNameAr', 'categoryAr', 'sourceLabelAr', 'rightsStatus', 'status', 'downloadKind', 'verifiedRefId', 'equipSlot', 'equipValue', 'isCustomizable', 'actionUrl', 'actionLabelAr', 'accentHex', 'wallpaperStyle', 'unlockThemeId', 'unlockTitleAr', 'active', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['titleAr', 'descriptionAr', 'type', 'tier', 'collectionNameAr', 'categoryAr', 'sourceLabelAr', 'rightsStatus', 'status', 'downloadKind', 'verifiedRefId', 'equipSlot', 'equipValue', 'isCustomizable', 'actionUrl', 'actionLabelAr', 'accentHex', 'wallpaperStyle', 'packStyles', 'unlockThemeId', 'unlockTitleAr', 'active', 'updatedByUid', 'updatedAt']) &&
         data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 120 &&
         data.descriptionAr is string && data.descriptionAr.size() <= 400 &&
         data.type in ['visual', 'knowledge', 'motivational', 'media'] &&
@@ -784,6 +784,8 @@ service cloud.firestore {
         data.sourceLabelAr is string && data.sourceLabelAr.size() >= 1 && data.sourceLabelAr.size() <= 120 &&
         data.rightsStatus in ['original_generated', 'internal_platform', 'verified_public_source', 'needs_review'] &&
         (!('status' in data) || data.status in ['published', 'hidden', 'in_review']) &&
+        !(data.rightsStatus == 'needs_review' && data.active == true) &&
+        !(data.rightsStatus == 'needs_review' && 'status' in data && data.status == 'published') &&
         isOptString(data, 'downloadKind', 40) &&
         isOptString(data, 'verifiedRefId', 80) &&
         (!('equipSlot' in data) || data.equipSlot in ['theme', 'counter_shape', 'counter_frame', 'tap_effect', 'cabinet_cover', 'milestone_style', 'profile_frame', 'journey_bg', 'card_style', 'title']) &&
@@ -793,6 +795,7 @@ service cloud.firestore {
         data.actionLabelAr is string && data.actionLabelAr.size() >= 1 && data.actionLabelAr.size() <= 60 &&
         (!('accentHex' in data) || (data.accentHex is string && data.accentHex.matches('^#[0-9a-fA-F]{6}$'))) &&
         (!('wallpaperStyle' in data) || data.wallpaperStyle in ['royal-arch', 'emerald-star', 'dawn-geometry', 'sapphire-rings', 'imperial-mashrabiya', 'arabesque-medallion', 'andalusian-dome', 'kufic-lattice', 'star-rosette']) &&
+        (!('packStyles' in data) || (data.packStyles is list && data.packStyles.size() <= 3)) &&
         (!('unlockThemeId' in data) || data.unlockThemeId in ['royal-gold', 'emerald-night', 'ivory-dawn', 'sapphire-calm', 'obsidian-rose']) &&
         isOptString(data, 'unlockTitleAr', 40) &&
         data.active is bool &&

@@ -3,23 +3,29 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_DHIKR_GIFTS_CATALOG,
   deleteDhikrGiftAdmin,
+  DHIKR_THEMES,
   fetchDhikrGiftsCatalog,
   GIFT_TYPE_LABELS_AR,
   isSafeGiftUrl,
+  loadLocalTasbihState,
   RIGHTS_STATUS_LABELS_AR,
   saveDhikrGiftAdmin,
   type DhikrGiftCatalogItem,
   type DhikrGiftRightsStatus,
   type DhikrGiftType,
+  type DhikrThemeId,
 } from '../../lib/dhikr-tasbih-engine';
 import {
+  ALL_WALLPAPER_STYLES,
   EQUIP_SLOT_LABELS_AR,
   TREASURE_TIERS,
   VAULT_STATUS_LABELS_AR,
+  WALLPAPER_STYLE_LABELS_AR,
   type TreasureTier,
   type VaultContentStatus,
   type VaultDownloadKind,
   type VaultEquipSlot,
+  type VaultWallpaperStyle,
 } from '../../lib/treasure-vault-assets';
 import {
   createDefaultMysteryBoxConfig,
@@ -31,7 +37,8 @@ import {
   type MysteryBoxNonRepeatPolicy,
 } from '../../lib/mystery-boxes';
 import { MysteryBoxArtwork } from '../dhikr/MysteryTreasureBoxes';
-import { loadLocalTasbihState } from '../../lib/dhikr-tasbih-engine';
+import { buildPreviewSvgForTreasure, svgToSafeUri } from '../dhikr/TreasureVaultCabinet';
+import { CollectibleMiniPreview } from '../dhikr/RoyalTasbihViews';
 
 const DOWNLOAD_KIND_LABELS_AR: Record<VaultDownloadKind, string> = {
   wallpaper_mobile: 'خلفية هاتف',
@@ -161,6 +168,26 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
     });
   }, [items, typeFilter, tierFilter, statusFilter]);
 
+  const adminLivePreviewSvg = useMemo(() => {
+    if (!form.titleAr.trim() && !form.wallpaperStyle && !form.verifiedRefId) return null;
+    return buildPreviewSvgForTreasure(
+      { ...form, id: editingId || form.id || 'preview_draft', titleAr: form.titleAr.trim() || 'معاينة التصميم' },
+      {
+        orientation:
+          form.downloadKind === 'wallpaper_desktop'
+            ? 'desktop'
+            : form.downloadKind === 'art_panel' || form.downloadKind === 'geometry_design'
+              ? 'square'
+              : 'mobile',
+        recipientName: 'معاينة المشرف',
+        includeName: false,
+        paletteId: 'royal-gold',
+        milestoneCount: 100,
+        activeTitleAr: form.unlockTitleAr || 'المثابر',
+      },
+    );
+  }, [form, editingId]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -177,6 +204,15 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
       return;
     }
 
+    const statusToSave: VaultContentStatus = form.status ?? (form.active ? 'published' : 'hidden');
+    if (form.rightsStatus === 'needs_review' && statusToSave === 'published') {
+      setFeedback({
+        ok: false,
+        text: 'لا يمكن نشر هدية بحالة حقوق «قيد المراجعة». اختر «قيد المراجعة» أو «مخفي» إلى أن تُعتمد بشريًا.',
+      });
+      return;
+    }
+
     const idToUse =
       editingId ||
       form.id.trim() ||
@@ -184,7 +220,6 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
 
     setSaving(true);
     try {
-      const statusToSave: VaultContentStatus = form.status ?? (form.active ? 'published' : 'hidden');
       const res = await saveDhikrGiftAdmin(adminUid, {
         ...form,
         id: idToUse,
@@ -207,6 +242,13 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
   const handleToggleActive = async (item: DhikrGiftCatalogItem) => {
     setFeedback(null);
     const nextActive = !item.active;
+    if (nextActive && item.rightsStatus === 'needs_review') {
+      setFeedback({
+        ok: false,
+        text: 'لا يمكن تفعيل نشر هدية حالتها «قيد المراجعة». حدّث حالة الحقوق بعد المراجعة البشرية أولًا.',
+      });
+      return;
+    }
     const res = await saveDhikrGiftAdmin(adminUid, {
       ...item,
       active: nextActive,
@@ -482,7 +524,10 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
           {/* Privacy-safe Local Distribution & Duplicate-Claim Audit Preview */}
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-[#E4EAF3] p-4 space-y-2 text-xs dark:border-[#182942]">
-              <h4 className="font-bold">سجل التوزيع (عرض محلي خاص بحسابك — {localAdminAudit.history.length})</h4>
+              <h4 className="font-bold">سجل التوزيع المحلي على هذا الجهاز فقط — حساب المشرف ({localAdminAudit.history.length})</h4>
+              <p className="text-[10px] text-[#52667D] dark:text-[#94A9C4]">
+                ملاحظة خصوصية: هذا العرض محلي فقط ولا يمثّل إحصاءات عامة لجميع مستخدمي المنصة.
+              </p>
               {localAdminAudit.history.length === 0 ? (
                 <p className="text-[#52667D] dark:text-[#94A9C4]">لا توجد عمليات فتح صناديق مسجلة على هذا الجهاز بعد.</p>
               ) : (
@@ -699,6 +744,87 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
           />
         </label>
 
+        <label className="block text-xs font-medium">
+          <span>نمط الزخرفة / الخلفية (wallpaperStyle)</span>
+          <select
+            value={form.wallpaperStyle ?? ''}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                wallpaperStyle: (e.target.value || undefined) as VaultWallpaperStyle | undefined,
+              })
+            }
+            className="mt-1 h-9 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
+          >
+            <option value="">بدون / افتراضي</option>
+            {ALL_WALLPAPER_STYLES.map((st) => (
+              <option key={st} value={st}>
+                {WALLPAPER_STYLE_LABELS_AR[st]} ({st})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block text-xs font-medium">
+          <span>الثيم المفتح (unlockThemeId)</span>
+          <select
+            value={form.unlockThemeId ?? ''}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                unlockThemeId: (e.target.value || undefined) as DhikrThemeId | undefined,
+              })
+            }
+            className="mt-1 h-9 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
+          >
+            <option value="">لا يفتح ثيمًا</option>
+            {Object.values(DHIKR_THEMES).map((t) => (
+              <option key={t.id} value={t.id}>{t.nameAr}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block text-xs font-medium">
+          <span>اللقب التحفيزي (unlockTitleAr)</span>
+          <input
+            type="text"
+            maxLength={40}
+            value={form.unlockTitleAr ?? ''}
+            onChange={(e) => setForm({ ...form, unlockTitleAr: e.target.value || undefined })}
+            placeholder="مثال: رفيق السكينة"
+            className="mt-1 h-9 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
+          />
+        </label>
+
+        {form.downloadKind === 'wallpaper_pack' && (
+          <div className="sm:col-span-2 lg:col-span-3 rounded-lg border border-[#DCE3EE] bg-white p-3 space-y-2 text-xs dark:border-[#243B5A] dark:bg-[#0E1C31]">
+            <p className="font-semibold">أنماط الباقة (اختر حتى 3 تصاميم — packStyles):</p>
+            <div className="flex flex-wrap gap-2">
+              {ALL_WALLPAPER_STYLES.map((st) => {
+                const selected = (form.packStyles ?? []).includes(st);
+                return (
+                  <label key={st} className="inline-flex items-center gap-1.5 cursor-pointer rounded border border-[#C5D0E0] px-2 py-1 text-[11px] dark:border-[#2B4469]">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => {
+                        const cur = new Set(form.packStyles ?? []);
+                        if (cur.has(st)) cur.delete(st);
+                        else if (cur.size < 3) cur.add(st);
+                        setForm({ ...form, packStyles: Array.from(cur) });
+                      }}
+                    />
+                    <span>{WALLPAPER_STYLE_LABELS_AR[st]}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-[#52667D] dark:text-[#94A9C4]">
+              المحدد: {(form.packStyles ?? []).length} / 3 — يتطلب نشر القواعد المحدثة لحفظ packStyles سحابيًا.
+            </p>
+          </div>
+        )}
+
         <label className="block text-xs font-medium sm:col-span-2">
           <span>وصف مختصر</span>
           <input
@@ -729,6 +855,26 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
             <span>{saving ? 'جارٍ الحفظ...' : 'حفظ الكنز'}</span>
           </button>
         </div>
+
+        {(adminLivePreviewSvg || (form.equipSlot && form.equipValue)) && (
+          <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#D4AF37]/35 bg-[#0F0D09] p-4 text-center space-y-2">
+            <p className="text-[11px] font-semibold text-[#F4D98D]">معاينة حية قبل الحفظ / النشر</p>
+            {form.equipSlot && form.equipValue && (
+              <CollectibleMiniPreview
+                slot={form.equipSlot}
+                value={form.equipValue}
+                accentHex={form.accentHex ?? '#D4AF37'}
+              />
+            )}
+            {adminLivePreviewSvg && (
+              <img
+                src={svgToSafeUri(adminLivePreviewSvg)}
+                alt="معاينة التصميم قبل الحفظ"
+                className="mx-auto max-h-[220px] w-auto rounded-lg border border-[#D4AF37]/25"
+              />
+            )}
+          </div>
+        )}
       </form>
 
       {feedback && (

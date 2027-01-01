@@ -4,7 +4,11 @@ import type {
   TasbihGoldGlowLevel,
   TasbihVisualMode,
 } from '../../lib/dhikr-tasbih-engine';
-import type { VaultEquippedLoadout } from '../../lib/treasure-vault-assets';
+import {
+  CUSTOM_PALETTE_PRESETS,
+  type VaultEquipSlot,
+  type VaultEquippedLoadout,
+} from '../../lib/treasure-vault-assets';
 
 export interface TasbihVisualModeMeta {
   id: TasbihVisualMode;
@@ -45,6 +49,242 @@ export const GOLD_GLOW_LABELS_AR: Record<TasbihGoldGlowLevel, string> = {
   balanced: 'متوازن',
   radiant: 'مضيء',
 };
+
+/**
+ * Compact live visual preview for every equipable collectible slot inside
+ * TreasurePreviewModal, MysteryTreasureBoxes reveal, and cabinet cards.
+ */
+export function CollectibleMiniPreview({
+  slot,
+  value,
+  accentHex = '#D4AF37',
+}: {
+  slot: VaultEquipSlot;
+  value: string;
+  accentHex?: string;
+}) {
+  if (slot === 'theme') {
+    const themeMap: Record<string, { from: string; to: string; accent: string; label: string }> = {
+      'royal-gold': { from: '#1C160C', to: '#09090B', accent: '#D4AF37', label: 'الذهب الملكي' },
+      'emerald-night': { from: '#0B241D', to: '#050F0C', accent: '#5CC4A0', label: 'الزمرد الليلي' },
+      'ivory-dawn': { from: '#FBF6EA', to: '#E6D8B8', accent: '#9B7420', label: 'فجر العاج' },
+      'sapphire-calm': { from: '#0B1B34', to: '#060E1C', accent: '#7DA8E8', label: 'الياقوتي المطمئن' },
+      'obsidian-rose': { from: '#25171C', to: '#110B0E', accent: '#E0A48A', label: 'السبج والذهب الوردي' },
+    };
+    const t = themeMap[value] ?? themeMap['royal-gold'];
+    return (
+      <div
+        className="mx-auto flex h-28 w-full max-w-xs items-center justify-between rounded-2xl border px-5"
+        style={{
+          background: `linear-gradient(135deg, ${t.from}, ${t.to})`,
+          borderColor: `${t.accent}88`,
+        }}
+      >
+        <div className="space-y-1 text-right">
+          <span className="block text-[10px] font-semibold" style={{ color: t.accent }}>
+            معاينة الثيم
+          </span>
+          <span
+            className="block font-editorial text-lg font-bold"
+            style={{ color: value === 'ivory-dawn' ? '#1A160E' : '#F8F2E2' }}
+          >
+            {t.label}
+          </span>
+        </div>
+        <span
+          className="h-12 w-12 rounded-full border-2"
+          style={{ borderColor: t.accent, background: `${t.accent}24` }}
+        />
+      </div>
+    );
+  }
+
+  if (slot === 'counter_shape') {
+    const shapeCls =
+      value === 'octagonal-medallion'
+        ? 'rounded-2xl'
+        : value === 'mihrab-arch'
+          ? 'rounded-t-[999px] rounded-b-xl'
+          : value === 'scalloped-rosette'
+            ? 'rounded-[28px]'
+            : 'rounded-full';
+    const clipStyle: React.CSSProperties | undefined =
+      value === 'octagonal-medallion'
+        ? { clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)' }
+        : undefined;
+    return (
+      <div className="mx-auto flex h-28 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/25 bg-[#0A0A0D]">
+        <div
+          className={`flex h-20 w-20 items-center justify-center border-2 bg-gradient-to-b from-[#201A10] to-[#0B0A08] font-editorial text-xl font-bold text-[#FBF2DA] ${shapeCls}`}
+          style={{ borderColor: accentHex, ...clipStyle }}
+        >
+          ٣٣
+        </div>
+      </div>
+    );
+  }
+
+  if (slot === 'counter_frame') {
+    return (
+      <div className="mx-auto flex h-28 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/25 bg-[#0A0A0D]">
+        <svg viewBox="0 0 120 120" className="h-24 w-24" aria-hidden="true">
+          <circle cx="60" cy="60" r="42" fill="#14110B" stroke={accentHex} strokeWidth="2" opacity="0.85" />
+          {value === 'double-filigree' && (
+            <circle cx="60" cy="60" r="52" fill="none" stroke={accentHex} strokeWidth="1.6" strokeDasharray="5 5" opacity="0.9" />
+          )}
+          {value === 'royal-bezel' && (
+            <>
+              <circle cx="60" cy="60" r="52" fill="none" stroke={accentHex} strokeWidth="2.5" opacity="0.45" />
+              <circle cx="60" cy="60" r="47" fill="none" stroke="#F4D98D" strokeWidth="1" opacity="0.85" />
+            </>
+          )}
+          {value === 'star-crown' &&
+            Array.from({ length: 8 }).map((_, idx) => {
+              const ang = (idx * Math.PI) / 4;
+              return (
+                <circle
+                  key={idx}
+                  cx={60 + 52 * Math.cos(ang)}
+                  cy={60 + 52 * Math.sin(ang)}
+                  r="3.2"
+                  fill="#F4D98D"
+                />
+              );
+            })}
+          <text x="60" y="66" textAnchor="middle" fill="#FBF2DA" fontSize="18" fontWeight="700">
+            ٣٣
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (slot === 'tap_effect') {
+    const ringCls =
+      value === 'gold-ripple'
+        ? 'ring-8 ring-[#D4AF37]/40'
+        : value === 'halo-shimmer'
+          ? 'ring-4 ring-[#F4D98D]/75 shadow-[0_0_26px_rgba(244,217,141,0.55)]'
+          : 'ring-4 ring-[#D4AF37]/30';
+    return (
+      <div className="mx-auto flex h-28 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/25 bg-[#0A0A0D]">
+        <div
+          className={`flex h-16 w-16 items-center justify-center rounded-full border border-[#D4AF37]/80 bg-[#1B160D] text-xs font-bold text-[#FBF2DA] ${ringCls}`}
+        >
+          نبض
+        </div>
+      </div>
+    );
+  }
+
+  if (slot === 'cabinet_cover') {
+    const coverStyle =
+      value === 'velvet-night'
+        ? 'from-[#23141E] to-[#0B090C] border-[#E0A48A]/55'
+        : value === 'emerald-archive'
+          ? 'from-[#0D2A22] to-[#06100D] border-[#5CC4A0]/55'
+          : 'from-[#1D180E] to-[#09090B] border-[#D4AF37]/55';
+    return (
+      <div className={`mx-auto flex h-24 w-full max-w-xs items-center justify-between rounded-2xl border bg-gradient-to-l px-5 text-white ${coverStyle}`}>
+        <div className="text-right">
+          <p className="text-[10px] text-[#E5C97B]">غلاف الخزانة</p>
+          <p className="font-editorial text-lg font-bold">كنوزي الشخصية</p>
+        </div>
+        <span className="font-mono text-xs text-[#E5C97B]">VAULT</span>
+      </div>
+    );
+  }
+
+  if (slot === 'card_style') {
+    const preset =
+      CUSTOM_PALETTE_PRESETS.find((p) => p.requiredCardStyle === value) ??
+      CUSTOM_PALETTE_PRESETS[0];
+    return (
+      <div
+        className="mx-auto flex h-24 w-full max-w-xs items-center justify-between rounded-2xl border px-5"
+        style={{
+          background: `linear-gradient(135deg, ${preset.bgStart}, ${preset.bgEnd})`,
+          borderColor: `${preset.accent}88`,
+        }}
+      >
+        <div className="text-right">
+          <p className="text-[10px]" style={{ color: preset.accent }}>
+            لوحة بطاقات وشهادات
+          </p>
+          <p className="font-editorial text-base font-bold" style={{ color: preset.textHex }}>
+            {preset.labelAr}
+          </p>
+        </div>
+        <span className="h-8 w-8 rounded-lg border" style={{ backgroundColor: preset.accent, borderColor: preset.textHex }} />
+      </div>
+    );
+  }
+
+  if (slot === 'milestone_style') {
+    return (
+      <div className="mx-auto flex h-24 w-full max-w-xs items-center justify-center gap-3 rounded-2xl border border-[#D4AF37]/25 bg-[#0F0D09] px-4">
+        {value === 'royal-seals' ? (
+          [33, 100, 300].map((num) => (
+            <span
+              key={num}
+              className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#D4AF37] bg-[#1D170C] font-editorial text-sm font-bold text-[#F4D98D]"
+            >
+              {num}
+            </span>
+          ))
+        ) : (
+          <div className="flex w-full flex-col gap-2 text-right text-[11px] text-[#E5DFCF]">
+            <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#D4AF37]" /> محطة ٣٣ تسبيحة</div>
+            <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#5CC4A0]" /> محطة ١٠٠ تسبيحة</div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (slot === 'profile_frame') {
+    const cls =
+      value === 'emerald-seal'
+        ? 'border-[#5CC4A0] ring-2 ring-[#5CC4A0]/35'
+        : 'border-[#D4AF37] ring-2 ring-[#D4AF37]/35';
+    return (
+      <div className="mx-auto flex h-24 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/25 bg-[#0F0D09] px-4">
+        <div className={`rounded-xl border-2 px-5 py-2 text-center text-white ${cls}`}>
+          <p className="font-editorial text-base font-bold">اسمك الشخصي</p>
+          <p className="text-[10px] text-[#E5C97B]">اللقب التحفيزي</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (slot === 'journey_bg') {
+    return (
+      <div
+        className="mx-auto flex h-24 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/25 text-xs font-semibold text-[#F4D98D]"
+        style={
+          value === 'subtle-mashrabiya'
+            ? {
+                backgroundColor: '#0D0C0A',
+                backgroundImage:
+                  'repeating-linear-gradient(45deg, rgba(212,175,55,0.12) 0px, rgba(212,175,55,0.12) 1px, transparent 1px, transparent 18px), repeating-linear-gradient(-45deg, rgba(212,175,55,0.12) 0px, rgba(212,175,55,0.12) 1px, transparent 1px, transparent 18px)',
+              }
+            : {
+                background: 'radial-gradient(circle at 50% 0%, rgba(212,175,55,0.28), #0C0B09 70%)',
+              }
+        }
+      >
+        {value === 'subtle-mashrabiya' ? 'نقش مشربية خافت' : 'إضاءة محرابية ناعمة'}
+      </div>
+    );
+  }
+
+  // Title preview
+  return (
+    <div className="mx-auto flex h-20 w-full max-w-xs items-center justify-center rounded-2xl border border-[#D4AF37]/35 bg-[#16130C] px-4">
+      <p className="font-editorial text-xl font-bold text-[#F4D98D]">{value}</p>
+    </div>
+  );
+}
 
 interface RoyalTasbihStageProps {
   visualMode: TasbihVisualMode;
@@ -101,6 +341,37 @@ function getNumberSizeClass(size: TasbihCounterSize): string {
   return 'text-6xl sm:text-[70px]';
 }
 
+function getCounterShapeClass(shape: string): string {
+  if (shape === 'octagonal-medallion') return 'rounded-[36px]';
+  if (shape === 'mihrab-arch') return 'rounded-t-[999px] rounded-b-[28px]';
+  if (shape === 'scalloped-rosette') return 'rounded-[46px]';
+  return 'rounded-full';
+}
+
+function getCounterClipStyle(shape: string): React.CSSProperties | undefined {
+  if (shape === 'octagonal-medallion') {
+    return { clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)' };
+  }
+  return undefined;
+}
+
+function getTapEffectClass(effect: string, effectivePulse: boolean): string {
+  if (!effectivePulse) return 'hover:border-[#F2D583]';
+  if (effect === 'gold-ripple') return 'scale-[0.965] ring-8 ring-[#D4AF37]/42';
+  if (effect === 'halo-shimmer') return 'scale-[0.975] ring-4 ring-[#F4D98D]/70 shadow-[0_0_46px_rgba(244,217,141,0.45)]';
+  return 'scale-[0.97] ring-4 ring-[#D4AF37]/32';
+}
+
+function getFrameOverlayClass(frame: string): string {
+  if (frame === 'royal-bezel') {
+    return 'ring-2 ring-[#D4AF37]/45 shadow-[0_0_32px_rgba(212,175,55,0.22)]';
+  }
+  if (frame === 'double-filigree') {
+    return 'ring-1 ring-dashed ring-[#F3D88B]/55 ring-offset-2 ring-offset-transparent';
+  }
+  return '';
+}
+
 export function RoyalTasbihStage({
   visualMode,
   phraseTextAr,
@@ -147,27 +418,10 @@ export function RoyalTasbihStage({
     ? `الهدف اليومي: ${todayTotal.toLocaleString('ar-EG')} / ${dailyGoal.toLocaleString('ar-EG')} (${dailyPct}%)`
     : `دورة المسبحة: ${litBeads.toLocaleString('ar-EG')} / ${TOTAL_BEADS.toLocaleString('ar-EG')}`;
 
-  const counterShapeClass =
-    equipped.counter_shape === 'octagonal-medallion'
-      ? 'rounded-[36px]'
-      : equipped.counter_shape === 'mihrab-arch'
-        ? 'rounded-t-[999px] rounded-b-[28px]'
-        : equipped.counter_shape === 'scalloped-rosette'
-          ? 'rounded-[46px]'
-          : 'rounded-full';
-
-  const counterClipStyle: React.CSSProperties | undefined =
-    equipped.counter_shape === 'octagonal-medallion'
-      ? { clipPath: 'polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)' }
-      : undefined;
-
-  const tapRingClass = effectivePulse
-    ? equipped.tap_effect === 'gold-ripple'
-      ? 'scale-[0.965] ring-8 ring-[#D4AF37]/40'
-      : equipped.tap_effect === 'halo-shimmer'
-        ? 'scale-[0.975] ring-4 ring-[#F4D98D]/65'
-        : 'scale-[0.97] ring-4 ring-[#D4AF37]/30'
-    : 'hover:border-[#F2D583]';
+  const counterShapeClass = getCounterShapeClass(equipped.counter_shape);
+  const counterClipStyle = getCounterClipStyle(equipped.counter_shape);
+  const tapRingClass = getTapEffectClass(equipped.tap_effect, effectivePulse);
+  const frameOverlayClass = getFrameOverlayClass(equipped.counter_frame);
 
   // ---- Mode 1: ROYAL CIRCULAR TASBIH (Default) ----
   const circularBeads = useMemo(
@@ -225,12 +479,24 @@ export function RoyalTasbihStage({
 
     return (
       <div className="mx-auto w-full select-none space-y-3 text-center">
-        <div className={`relative mx-auto aspect-square w-full ${stageWidthClass}`}>
+        <div
+          className={`relative mx-auto aspect-square w-full ${stageWidthClass}`}
+          data-tasbih-mode="royal-watch"
+          data-counter-shape={equipped.counter_shape}
+          data-counter-frame={equipped.counter_frame}
+          data-tap-effect={equipped.tap_effect}
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-4 rounded-full bg-[radial-gradient(circle,rgba(212,175,55,0.28),transparent_68%)] blur-xl transition-opacity duration-300"
             style={{ opacity: glow.haloOpacity }}
           />
+          {equipped.counter_frame === 'royal-bezel' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0.5 rounded-full border border-[#D4AF37]/40 shadow-[0_0_32px_rgba(212,175,55,0.24)]"
+            />
+          )}
           <svg
             viewBox="0 0 320 320"
             aria-hidden="true"
@@ -248,6 +514,34 @@ export function RoyalTasbihStage({
                 <stop offset="100%" stopColor="#060607" />
               </radialGradient>
             </defs>
+
+            {/* Equipped Counter Frame Overlays */}
+            {equipped.counter_frame === 'double-filigree' && (
+              <circle
+                cx="160"
+                cy="160"
+                r="156"
+                fill="none"
+                stroke={accentHex}
+                strokeWidth="1.4"
+                strokeDasharray="6 6"
+                opacity="0.72"
+              />
+            )}
+            {equipped.counter_frame === 'star-crown' &&
+              Array.from({ length: 8 }).map((_, idx) => {
+                const ang = (idx * Math.PI) / 4;
+                return (
+                  <circle
+                    key={idx}
+                    cx={160 + 155 * Math.cos(ang)}
+                    cy={160 + 155 * Math.sin(ang)}
+                    r="3.2"
+                    fill={accentHex}
+                    opacity="0.92"
+                  />
+                );
+              })}
 
             {/* Luxury Watch Outer Bezel */}
             <circle cx="160" cy="160" r="150" fill="none" stroke="url(#hifzWatchBezel)" strokeWidth="2.5" opacity="0.85" />
@@ -304,11 +598,11 @@ export function RoyalTasbihStage({
           <button
             type="button"
             onClick={onTap}
-            style={{ boxShadow: glow.dropShadow, touchAction: 'manipulation' }}
+            style={{ ...counterClipStyle, boxShadow: glow.dropShadow, touchAction: 'manipulation' }}
             aria-label={`عداد الساعة الملكية — إضافة تسبيحة: ${phraseTextAr}`}
-            className={`absolute inset-[13%] flex flex-col items-center justify-center rounded-full border border-[#D4AF37]/30 bg-transparent px-4 text-[#FBF2DA] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/60 ${
-              allowMotion ? 'transition-transform duration-150' : ''
-            } ${tapRingClass}`}
+            className={`absolute inset-[14%] flex flex-col items-center justify-center border border-[#D4AF37]/40 bg-[#0D0C08]/65 px-4 text-[#FBF2DA] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/60 ${
+              allowMotion ? 'transition-all duration-150' : ''
+            } ${counterShapeClass} ${tapRingClass}`}
           >
             <span className="max-w-[85%] truncate text-[11px] font-medium text-[#E5C97B]">
               {phraseCategoryAr}
@@ -336,7 +630,13 @@ export function RoyalTasbihStage({
 
   if (visualMode === 'royal-3d-beads') {
     return (
-      <div className="mx-auto w-full max-w-lg select-none space-y-4 text-center">
+      <div
+        className="mx-auto w-full max-w-lg select-none space-y-4 text-center"
+        data-tasbih-mode="royal-3d-beads"
+        data-counter-shape={equipped.counter_shape}
+        data-counter-frame={equipped.counter_frame}
+        data-tap-effect={equipped.tap_effect}
+      >
         <button
           type="button"
           onClick={onTap}
@@ -348,7 +648,7 @@ export function RoyalTasbihStage({
           aria-label={`المسبحة ثلاثية الأبعاد — إضافة تسبيحة: ${phraseTextAr}`}
           className={`relative flex min-h-[300px] w-full flex-col items-center justify-between overflow-hidden rounded-3xl border border-[#D4AF37]/50 bg-gradient-to-b from-[#17130C] via-[#0E0C08] to-[#070709] px-4 py-6 text-[#FBF2DA] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/60 sm:min-h-[330px] sm:px-6 ${
             allowMotion ? 'transition-all duration-150' : ''
-          } ${effectivePulse ? 'scale-[0.99] border-[#F4D98D]' : 'hover:border-[#E7C86B]'}`}
+          } ${frameOverlayClass} ${tapRingClass}`}
         >
           {/* Ambient golden reflection */}
           <div
@@ -357,17 +657,30 @@ export function RoyalTasbihStage({
             style={{ opacity: glow.haloOpacity }}
           />
 
-          {/* Top counter header */}
-          <div className="relative z-10 space-y-1">
+          {/* Star-crown corner gems for 3D mode */}
+          {equipped.counter_frame === 'star-crown' && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-3 flex items-start justify-between">
+              <span className="h-2.5 w-2.5 rotate-45 bg-[#F4D98D] opacity-85" />
+              <span className="h-2.5 w-2.5 rotate-45 bg-[#F4D98D] opacity-85" />
+            </div>
+          )}
+
+          {/* Top counter header shaped with equipped `counter_shape` */}
+          <div className="relative z-10 flex flex-col items-center space-y-1">
             <p className="text-[11px] font-medium text-[#E5C97B]">
               {phraseCategoryAr} · المسبحة ثلاثية الأبعاد
             </p>
-            <p
-              aria-live="polite"
-              className={`font-editorial font-bold leading-none tabular-nums text-white ${numberSizeClass}`}
+            <div
+              style={{ ...counterClipStyle, borderColor: `${accentHex}88` }}
+              className={`mt-1 flex min-w-[116px] items-center justify-center border bg-black/35 px-6 py-2 ${counterShapeClass}`}
             >
-              {todayItemCount.toLocaleString('ar-EG')}
-            </p>
+              <span
+                aria-live="polite"
+                className={`font-editorial font-bold leading-none tabular-nums text-white ${numberSizeClass}`}
+              >
+                {todayItemCount.toLocaleString('ar-EG')}
+              </span>
+            </div>
           </div>
 
           {/* 3D Perspective Strand & Sculpted Beads (pure CSS/SVG simulation) */}
@@ -424,7 +737,6 @@ export function RoyalTasbihStage({
                       : '0 8px 16px rgba(0,0,0,0.55), inset 0 -3px 8px rgba(0,0,0,0.4)',
                   }}
                 >
-                  {/* Specular highlight glint */}
                   <span
                     className="absolute left-[22%] top-[18%] h-[22%] w-[28%] rounded-full bg-white/50 blur-[1px]"
                   />
@@ -461,7 +773,13 @@ export function RoyalTasbihStage({
 
   return (
     <div className="mx-auto w-full select-none space-y-3 text-center">
-      <div className={`relative mx-auto aspect-square w-full ${stageWidthClass}`}>
+      <div
+        className={`relative mx-auto aspect-square w-full ${stageWidthClass}`}
+        data-tasbih-mode="royal-circular"
+        data-counter-shape={equipped.counter_shape}
+        data-counter-frame={equipped.counter_frame}
+        data-tap-effect={equipped.tap_effect}
+      >
         {/* Soft Golden Ambient Halo */}
         <div
           aria-hidden="true"

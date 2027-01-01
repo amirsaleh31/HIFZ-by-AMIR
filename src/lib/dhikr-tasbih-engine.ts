@@ -13,7 +13,9 @@ import {
 import type { User } from 'firebase/auth';
 import { db } from './firebase';
 import {
+  ALL_WALLPAPER_STYLES,
   DEFAULT_VAULT_EQUIPPED,
+  isCardPaletteUnlocked,
   type GiftCustomSnapshot,
   type TreasureTier,
   type VaultContentStatus,
@@ -1712,10 +1714,15 @@ export function saveGiftCustomization(
   snapshot: GiftCustomSnapshot,
   now: Date = new Date(),
 ): DhikrTasbihState {
+  const unlockedCardStyles = state.settings.unlockedCollectibles?.card_style ?? [];
+  const requestedPalette = snapshot.paletteId || 'royal-gold';
+  const safePaletteId = isCardPaletteUnlocked(unlockedCardStyles, requestedPalette)
+    ? requestedPalette
+    : 'royal-gold';
   const cleanSnapshot: GiftCustomSnapshot = {
     includeName: Boolean(snapshot.includeName),
     customName: snapshot.customName.trim().slice(0, 42),
-    paletteId: snapshot.paletteId || 'royal-gold',
+    paletteId: safePaletteId,
     customAccentHex:
       snapshot.customAccentHex && /^#[0-9a-fA-F]{6}$/.test(snapshot.customAccentHex)
         ? snapshot.customAccentHex
@@ -2071,18 +2078,21 @@ export async function syncDhikrTasbihWithCloud(
         payloadJson: string;
         clientUpdatedAtMs: number;
       }>;
-      if (remote.payloadJson && (remote.clientUpdatedAtMs ?? 0) > localState.clientUpdatedAtMs) {
+      if (remote.payloadJson) {
         try {
           const parsed = sanitizeTasbihState(JSON.parse(remote.payloadJson));
-          // Keep whichever lifetime total is greater AND union mystery box history so no claimed reward or lock is lost
+          const remoteIsNewer = (remote.clientUpdatedAtMs ?? 0) > localState.clientUpdatedAtMs;
+          // Prefer whichever snapshot has greater progress (or newer timestamp on equal totals)
           const base =
-            parsed.totalLifetime >= localState.totalLifetime
+            parsed.totalLifetime > localState.totalLifetime ||
+            (parsed.totalLifetime === localState.totalLifetime && remoteIsNewer)
               ? parsed
               : {
                   ...localState,
-                  clientUpdatedAtMs: Date.now(),
+                  clientUpdatedAtMs: Math.max(localState.clientUpdatedAtMs, Date.now()),
                 };
           const other = base === parsed ? localState : parsed;
+          // Union mysteryBoxHistory by rewardId so no claimed reward is ever dropped
           const historyMap = new Map<string, MysteryBoxHistoryEntry>();
           for (const entry of [...(base.mysteryBoxHistory ?? []), ...(other.mysteryBoxHistory ?? [])]) {
             if (!historyMap.has(entry.rewardId)) historyMap.set(entry.rewardId, entry);
@@ -2090,21 +2100,32 @@ export async function syncDhikrTasbihWithCloud(
           const mergedHistory = Array.from(historyMap.values())
             .sort((a, b) => b.addedToCabinetAtIso.localeCompare(a.addedToCabinetAtIso))
             .slice(0, 500);
+          // Union cabinet items by claimId so no claimed treasure is lost on offline-to-online merge
+          const cabinetMap = new Map<string, ClaimedDhikrGift>();
+          for (const c of [...base.cabinet, ...other.cabinet]) {
+            if (!cabinetMap.has(c.claimId)) cabinetMap.set(c.claimId, c);
+          }
+          const mergedCabinet = Array.from(cabinetMap.values()).sort((a, b) =>
+            b.claimedAtIso.localeCompare(a.claimedAtIso),
+          );
           const claimedRewardIds = new Set(mergedHistory.map((h) => h.rewardId));
           const claimedBoxIds = new Set(mergedHistory.map((h) => h.boxId));
-          // Never drop a locally locked pre-drawn gift when syncing after coming back online
-          const mergedPending = base.pendingBoxes
-            .filter((b) => !claimedBoxIds.has(b.id) && !claimedRewardIds.has(`mrew_${b.milestoneCount}_${b.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`))
-            .map((b) => {
-              const localBox = localState.pendingBoxes.find((lb) => lb.id === b.id);
-              if (!b.preDrawnGiftId && localBox?.preDrawnGiftId) {
-                return localBox;
-              }
-              return b;
-            });
+          // Merge pendingBoxes and never drop a locally locked pre-drawn gift
+          const pendingMap = new Map<string, PendingGiftBox>();
+          for (const b of [...base.pendingBoxes, ...other.pendingBoxes]) {
+            if (claimedBoxIds.has(b.id)) continue;
+            if (claimedRewardIds.has(`mrew_${b.milestoneCount}_${b.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`)) {
+              continue;
+            }
+            const existing = pendingMap.get(b.id);
+            if (!existing || (!existing.preDrawnGiftId && b.preDrawnGiftId)) {
+              pendingMap.set(b.id, b);
+            }
+          }
           merged = {
             ...base,
-            pendingBoxes: mergedPending,
+            cabinet: mergedCabinet,
+            pendingBoxes: Array.from(pendingMap.values()),
             mysteryBoxHistory: mergedHistory,
           };
         } catch {
@@ -2206,9 +2227,18 @@ export async function fetchDhikrGiftsCatalog(): Promise<{
           actionLabelAr: typeof data.actionLabelAr === 'string' ? data.actionLabelAr : 'فتح الهدية',
           accentHex: typeof data.accentHex === 'string' ? data.accentHex : undefined,
           wallpaperStyle:
-            typeof data.wallpaperStyle === 'string'
+            typeof data.wallpaperStyle === 'string' &&
+            ALL_WALLPAPER_STYLES.includes(data.wallpaperStyle as VaultWallpaperStyle)
               ? (data.wallpaperStyle as VaultWallpaperStyle)
               : undefined,
+          packStyles: Array.isArray(data.packStyles)
+            ? data.packStyles
+                .filter(
+                  (s): s is VaultWallpaperStyle =>
+                    typeof s === 'string' && ALL_WALLPAPER_STYLES.includes(s as VaultWallpaperStyle),
+                )
+                .slice(0, 3)
+            : undefined,
           unlockThemeId:
             typeof data.unlockThemeId === 'string' && data.unlockThemeId in DHIKR_THEMES
               ? (data.unlockThemeId as DhikrThemeId)
@@ -2253,6 +2283,13 @@ export async function saveDhikrGiftAdmin(
         ? 'published'
         : 'hidden';
 
+  if (gift.rightsStatus === 'needs_review' && status === 'published') {
+    return {
+      ok: false,
+      errorAr: 'لا يمكن نشر هدية حالتها «قيد المراجعة القانونية/الشرعية» قبل إتمام المراجعة البشرية وتحديث حالة الحقوق.',
+    };
+  }
+
   const payload: Record<string, unknown> = {
     titleAr: gift.titleAr.trim().slice(0, 120),
     descriptionAr: gift.descriptionAr.trim().slice(0, 400),
@@ -2276,6 +2313,12 @@ export async function saveDhikrGiftAdmin(
   if (gift.downloadKind) payload.downloadKind = gift.downloadKind;
   if (gift.verifiedRefId) payload.verifiedRefId = gift.verifiedRefId.slice(0, 80);
   if (gift.wallpaperStyle) payload.wallpaperStyle = gift.wallpaperStyle;
+  if (Array.isArray(gift.packStyles) && gift.packStyles.length > 0) {
+    const validPack = gift.packStyles
+      .filter((s): s is VaultWallpaperStyle => ALL_WALLPAPER_STYLES.includes(s))
+      .slice(0, 3);
+    if (validPack.length > 0) payload.packStyles = validPack;
+  }
   if (gift.unlockThemeId) payload.unlockThemeId = gift.unlockThemeId;
   if (gift.unlockTitleAr) payload.unlockTitleAr = gift.unlockTitleAr.slice(0, 40);
 

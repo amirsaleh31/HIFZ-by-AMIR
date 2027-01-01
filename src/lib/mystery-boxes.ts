@@ -148,6 +148,16 @@ export interface MysteryBoxDuplicateAttempt {
   attemptedAtIso: string;
 }
 
+function buildAuditNonce(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    c.getRandomValues(buf);
+    return buf[0].toString(36).slice(0, 6);
+  }
+  return (Date.now() & 0xfffff).toString(36);
+}
+
 export function createDefaultMysteryBoxConfig(): MysteryBoxAdminConfig {
   const boxNamesAr = {} as Record<MysteryBoxDesignId, string>;
   const boxSubtitlesAr = {} as Record<MysteryBoxDesignId, string>;
@@ -431,7 +441,7 @@ export function lockMysteryBoxSelection(
         pendingBoxes: state.pendingBoxes.filter((b) => b.id !== boxId),
         mysteryBoxDuplicateAttempts: [
           {
-            id: `dup_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            id: `dup_${now.getTime().toString(36)}_${buildAuditNonce()}`,
             boxId,
             rewardId,
             reasonAr: 'محاولة إعادة فتح صندوق تم صرف مكافأته مسبقًا.',
@@ -558,7 +568,7 @@ export function commitMysteryBoxGiftToCabinet(
         ...state,
         mysteryBoxDuplicateAttempts: [
           {
-            id: `dup_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            id: `dup_${now.getTime().toString(36)}_${buildAuditNonce()}`,
             boxId,
             rewardId: alreadyInHistory?.rewardId ?? boxId,
             reasonAr,
@@ -585,7 +595,7 @@ export function commitMysteryBoxGiftToCabinet(
         pendingBoxes: state.pendingBoxes.filter((b) => b.id !== boxId),
         mysteryBoxDuplicateAttempts: [
           {
-            id: `dup_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            id: `dup_${now.getTime().toString(36)}_${buildAuditNonce()}`,
             boxId,
             rewardId,
             reasonAr: 'تم منع صرف مكافأة مكررة لنفس معرف المكافأة الفريد.',

@@ -1,5 +1,6 @@
 import {
   Check,
+  ExternalLink,
   FastForward,
   Lock,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GIFT_TYPE_LABELS_AR,
+  isSafeGiftUrl,
   playSoftTasbihChime,
   type DhikrGiftCatalogItem,
   type DhikrTasbihState,
@@ -35,6 +37,7 @@ import {
   getTreasureTypeIcon,
   svgToSafeUri,
 } from './TreasureVaultCabinet';
+import { CollectibleMiniPreview } from './RoyalTasbihViews';
 
 /**
  * Pure SVG emblem renderer for each of the 5 equal-odds luxury boxes.
@@ -841,6 +844,16 @@ export function MysteryTreasureBoxes({
                 </span>
               </div>
 
+              {lockedGift.equipSlot && lockedGift.equipValue && (
+                <div className="rounded-xl border border-[#D4AF37]/25 bg-black/40 p-3">
+                  <CollectibleMiniPreview
+                    slot={lockedGift.equipSlot}
+                    value={lockedGift.equipValue}
+                    accentHex={lockedGift.accentHex ?? '#D4AF37'}
+                  />
+                </div>
+              )}
+
               {revealedPreviewSvg && (
                 <div className="rounded-xl border border-[#D4AF37]/25 bg-black/45 p-3 text-center">
                   <img
@@ -867,9 +880,20 @@ export function MysteryTreasureBoxes({
               )}
 
               {libraryBook && (
-                <div className="rounded-xl border border-[#7DA8E8]/30 bg-[#0E1B2E] p-4 text-right space-y-1">
+                <div className="rounded-xl border border-[#7DA8E8]/30 bg-[#0E1B2E] p-4 text-right space-y-1.5">
                   <p className="text-sm font-bold text-white">{libraryBook.titleAr}</p>
                   <p className="text-xs text-[#C8D7EC]">{libraryBook.sourceNameAr}</p>
+                  {isSafeGiftUrl(libraryBook.officialUrl) && (
+                    <a
+                      href={libraryBook.officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9FC1F2] underline underline-offset-4 hover:text-white"
+                    >
+                      <span>فتح المصدر الرسمي</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               )}
 
