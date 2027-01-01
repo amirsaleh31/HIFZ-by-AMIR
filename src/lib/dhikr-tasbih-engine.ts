@@ -23,6 +23,11 @@ import {
   type VaultWallpaperStyle,
 } from './treasure-vault-assets';
 import { TREASURE_VAULT_CATALOG } from './treasure-vault-catalog';
+import type {
+  MysteryBoxDesignId,
+  MysteryBoxDuplicateAttempt,
+  MysteryBoxHistoryEntry,
+} from './mystery-boxes';
 
 export const DHIKR_TASBIH_STORAGE_PREFIX = 'hifz_dhikr_tasbih_v1:';
 export const DHIKR_TASBIH_NOTIFIED_PREFIX = 'hifz_dhikr_tasbih_notified_v1:';
@@ -124,6 +129,14 @@ export interface PendingGiftBox {
   status: 'closed' | 'opened';
   offeredGiftIds: string[];
   cycleAtOpen?: number;
+  selectedBoxDesignId?: MysteryBoxDesignId;
+  selectionConfirmedAtIso?: string;
+  preDrawnGiftId?: string;
+  preDrawnCycle?: number;
+  preDrawnWasRepeat?: boolean;
+  revealStartedAtIso?: string;
+  giftRevealedAtIso?: string;
+  addedToCabinet?: boolean;
 }
 
 export interface ClaimedDhikrGift {
@@ -156,6 +169,9 @@ export interface ClaimedDhikrGift {
   lastUsedAtIso?: string;
   customSnapshot?: GiftCustomSnapshot;
   wasPreviouslyOwned?: boolean;
+  boxDesignId?: MysteryBoxDesignId;
+  boxNameAr?: string;
+  rewardId?: string;
 }
 
 export interface DhikrTasbihSettings {
@@ -195,6 +211,8 @@ export interface DhikrTasbihState {
   challenges: DhikrPersonalChallenge[];
   pendingBoxes: PendingGiftBox[];
   cabinet: ClaimedDhikrGift[];
+  mysteryBoxHistory?: MysteryBoxHistoryEntry[];
+  mysteryBoxDuplicateAttempts?: MysteryBoxDuplicateAttempt[];
   currentCycle: number;
   claimedIdsInCycle: string[];
   lastOfferedIds: string[];
@@ -505,6 +523,8 @@ export function createDefaultTasbihState(now: Date = new Date()): DhikrTasbihSta
     challenges: [],
     pendingBoxes: [],
     cabinet: [],
+    mysteryBoxHistory: [],
+    mysteryBoxDuplicateAttempts: [],
     currentCycle: 1,
     claimedIdsInCycle: [],
     lastOfferedIds: [],
@@ -653,6 +673,29 @@ export function sanitizeTasbihState(raw: unknown, now: Date = new Date()): Dhikr
     challenges: Array.isArray(src.challenges) ? src.challenges.slice(0, 20) : [],
     pendingBoxes: Array.isArray(src.pendingBoxes) ? src.pendingBoxes.slice(0, 30) : [],
     cabinet: Array.isArray(src.cabinet) ? src.cabinet.slice(0, 500) : [],
+    mysteryBoxHistory: Array.isArray(src.mysteryBoxHistory)
+      ? src.mysteryBoxHistory
+          .filter(
+            (h): h is MysteryBoxHistoryEntry =>
+              Boolean(
+                h &&
+                  typeof h.historyId === 'string' &&
+                  typeof h.boxId === 'string' &&
+                  typeof h.rewardId === 'string' &&
+                  typeof h.giftId === 'string' &&
+                  typeof h.giftTitleAr === 'string',
+              ),
+          )
+          .slice(0, 500)
+      : [],
+    mysteryBoxDuplicateAttempts: Array.isArray(src.mysteryBoxDuplicateAttempts)
+      ? src.mysteryBoxDuplicateAttempts
+          .filter(
+            (d): d is MysteryBoxDuplicateAttempt =>
+              Boolean(d && typeof d.id === 'string' && typeof d.boxId === 'string' && typeof d.reasonAr === 'string'),
+          )
+          .slice(0, 50)
+      : [],
     currentCycle: Math.max(1, clampSafeInt(src.currentCycle ?? 1, 1, 100_000)),
     claimedIdsInCycle: Array.isArray(src.claimedIdsInCycle)
       ? Array.from(new Set(src.claimedIdsInCycle.filter((id) => typeof id === 'string')))
@@ -1174,6 +1217,8 @@ export function resetAllTasbihProgress(
     goalConfig: state.goalConfig,
     settings: state.settings,
     cabinet: options.preserveCabinet !== false ? state.cabinet : [],
+    mysteryBoxHistory: options.preserveCabinet !== false ? (state.mysteryBoxHistory ?? []) : [],
+    mysteryBoxDuplicateAttempts: options.preserveCabinet !== false ? (state.mysteryBoxDuplicateAttempts ?? []) : [],
     currentCycle: options.preserveCabinet !== false ? state.currentCycle : 1,
     claimedIdsInCycle: options.preserveCabinet !== false ? state.claimedIdsInCycle : [],
     clientUpdatedAtMs: now.getTime(),
@@ -2029,14 +2074,39 @@ export async function syncDhikrTasbihWithCloud(
       if (remote.payloadJson && (remote.clientUpdatedAtMs ?? 0) > localState.clientUpdatedAtMs) {
         try {
           const parsed = sanitizeTasbihState(JSON.parse(remote.payloadJson));
-          // Keep whichever lifetime total is greater so no taps are ever lost
-          merged =
+          // Keep whichever lifetime total is greater AND union mystery box history so no claimed reward or lock is lost
+          const base =
             parsed.totalLifetime >= localState.totalLifetime
               ? parsed
               : {
                   ...localState,
                   clientUpdatedAtMs: Date.now(),
                 };
+          const other = base === parsed ? localState : parsed;
+          const historyMap = new Map<string, MysteryBoxHistoryEntry>();
+          for (const entry of [...(base.mysteryBoxHistory ?? []), ...(other.mysteryBoxHistory ?? [])]) {
+            if (!historyMap.has(entry.rewardId)) historyMap.set(entry.rewardId, entry);
+          }
+          const mergedHistory = Array.from(historyMap.values())
+            .sort((a, b) => b.addedToCabinetAtIso.localeCompare(a.addedToCabinetAtIso))
+            .slice(0, 500);
+          const claimedRewardIds = new Set(mergedHistory.map((h) => h.rewardId));
+          const claimedBoxIds = new Set(mergedHistory.map((h) => h.boxId));
+          // Never drop a locally locked pre-drawn gift when syncing after coming back online
+          const mergedPending = base.pendingBoxes
+            .filter((b) => !claimedBoxIds.has(b.id) && !claimedRewardIds.has(`mrew_${b.milestoneCount}_${b.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}`))
+            .map((b) => {
+              const localBox = localState.pendingBoxes.find((lb) => lb.id === b.id);
+              if (!b.preDrawnGiftId && localBox?.preDrawnGiftId) {
+                return localBox;
+              }
+              return b;
+            });
+          merged = {
+            ...base,
+            pendingBoxes: mergedPending,
+            mysteryBoxHistory: mergedHistory,
+          };
         } catch {
           merged = localState;
         }

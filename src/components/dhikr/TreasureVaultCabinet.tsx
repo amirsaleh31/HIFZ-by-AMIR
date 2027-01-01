@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Eye,
   Headphones,
+  History,
   Image as ImageIcon,
   Palette,
   RotateCcw,
@@ -509,7 +510,9 @@ export function TreasureVaultCabinet({
   const [typeFilter, setTypeFilter] = useState<'all' | DhikrGiftType>('all');
   const [tierFilter, setTierFilter] = useState<'all' | TreasureTier>('all');
   const [usageFilter, setUsageFilter] = useState<'all' | 'unused' | 'equipped' | 'used' | 'previous_cycle'>('all');
+  const [activeView, setActiveView] = useState<'vault' | 'box_history'>('vault');
   const [previewItem, setPreviewItem] = useState<ClaimedDhikrGift | null>(null);
+  const boxHistory = state.mysteryBoxHistory ?? [];
 
   const cover = state.settings.equipped?.cabinet_cover ?? 'classic-vault';
   const coverClass =
@@ -558,10 +561,14 @@ export function TreasureVaultCabinet({
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs sm:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs sm:grid-cols-5">
           <div>
             <p className="text-[#BDB49F]">إجمالي الكنوز</p>
             <p className="mt-0.5 font-editorial text-2xl font-bold tabular-nums text-white">{state.cabinet.length}</p>
+          </div>
+          <div>
+            <p className="text-[#BDB49F]">صناديق مفتوحة</p>
+            <p className="mt-0.5 font-editorial text-2xl font-bold tabular-nums text-[#F4D98D]">{boxHistory.length}</p>
           </div>
           <div>
             <p className="text-[#BDB49F]">مفعّلة حاليًا</p>
@@ -577,6 +584,94 @@ export function TreasureVaultCabinet({
           </div>
         </div>
       </div>
+
+      {/* Vault vs. MY MYSTERY BOX HISTORY Switcher */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#E5D7B1] bg-white p-1.5 dark:border-[#2A251A] dark:bg-[#121216]">
+        <button
+          type="button"
+          onClick={() => setActiveView('vault')}
+          className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer transition-colors ${
+            activeView === 'vault'
+              ? 'bg-[#16130C] text-[#F3D88B] dark:bg-[#D4AF37] dark:text-[#14110A]'
+              : 'text-[#574E3E] hover:bg-[#FAF4E5] dark:text-[#BFB5A0] dark:hover:bg-[#1A1710]'
+          }`}
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          <span className="whitespace-nowrap">خزانة كنوزي ({state.cabinet.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveView('box_history')}
+          className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer transition-colors ${
+            activeView === 'box_history'
+              ? 'bg-[#16130C] text-[#F3D88B] dark:bg-[#D4AF37] dark:text-[#14110A]'
+              : 'text-[#574E3E] hover:bg-[#FAF4E5] dark:text-[#BFB5A0] dark:hover:bg-[#1A1710]'
+          }`}
+        >
+          <History className="h-4 w-4" aria-hidden="true" />
+          <span className="whitespace-nowrap">سجل الصناديق ({boxHistory.length})</span>
+        </button>
+      </div>
+
+      {activeView === 'box_history' && (
+        <section className="rounded-2xl border border-[#E5D7B1] bg-white p-5 space-y-4 dark:border-[#2A251A] dark:bg-[#121216]">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFE6CE] pb-3 dark:border-[#242018]">
+            <div>
+              <h4 className="font-editorial text-xl font-bold">
+                سجل الصناديق · MY MYSTERY BOX HISTORY
+              </h4>
+              <p className="mt-1 text-xs text-[#625947] dark:text-[#B5AC98]">
+                يعرض كل صندوق تم فتحه مع معرف مكافأة فريد يمنع صرف نفس المكافأة مرتين.
+              </p>
+            </div>
+            <p className="text-xs font-semibold text-[#8C6A1D] tabular-nums dark:text-[#D4AF37]">
+              إجمالي الصناديق المفتوحة: {boxHistory.length.toLocaleString('ar-EG')}
+            </p>
+          </div>
+
+          {boxHistory.length === 0 ? (
+            <div className="py-8 text-center space-y-2 text-xs text-[#625947] dark:text-[#B5AC98]">
+              <History className="mx-auto h-9 w-9 text-[#B8A677]" aria-hidden="true" />
+              <p className="font-semibold">لم تفتح أي صندوق من صناديق الكنوز الغامضة بعد.</p>
+              <p>عند وصولك لأول محطة واختيار صندوقك، سيظهر هنا تلقائيًا بالتاريخ والهدية والمحطة.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#EFE6CE] dark:divide-[#242018]">
+              {boxHistory.map((entry) => {
+                const tierMeta = TREASURE_TIERS[entry.giftTier] ?? TREASURE_TIERS.daily;
+                return (
+                  <div
+                    key={entry.historyId}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="font-editorial text-base font-bold">{entry.giftTitleAr}</p>
+                      <p className="text-[#625947] dark:text-[#B5AC98] tabular-nums">
+                        الصندوق المختار: <strong className="text-[#1A160D] dark:text-[#F3E8C8]">{entry.boxNameAr}</strong>
+                        <span aria-hidden="true"> · </span>
+                        محطة {entry.milestoneCount.toLocaleString('ar-EG')} تسبيحة
+                        <span aria-hidden="true"> · </span>
+                        دورة {entry.cycleNumber}
+                        {entry.wasPreviouslyOwned ? ' · تكرار معلن' : ' · جديدة'}
+                      </p>
+                      <p className="text-[11px] text-[#7D7461] dark:text-[#9F9684] tabular-nums">
+                        {tierMeta.labelAr} · {GIFT_TYPE_LABELS_AR[entry.giftType]} · تاريخ الفتح:{' '}
+                        {new Date(entry.openedAtIso).toLocaleString('ar-EG')}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[10px] text-[#7A715F] dark:text-[#9F9684]">
+                      {entry.rewardId.slice(0, 18)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeView === 'vault' && (
+        <>
 
       {/* Search & Classification Bar */}
       <div className="rounded-2xl border border-[#E5D7B1] bg-white p-4 space-y-3 dark:border-[#2A251A] dark:bg-[#121216]">
@@ -675,12 +770,19 @@ export function TreasureVaultCabinet({
                     </span>
                     <span className="text-[#756C59] tabular-nums dark:text-[#A49B87]">
                       دورة {item.cycleNumber} · {item.wasPreviouslyOwned ? 'مقتنى سابقًا' : 'جديد'}
-                      {isUnused ? ' · لم يُستخدم' : equipped ? ' · مفعّل' : ''}
+                      {equipped
+                        ? ' · مفعّلة'
+                        : isUnused
+                          ? ' · متاحة'
+                          : item.downloadKind && item.downloadKind !== 'collectible'
+                            ? ' · تم تنزيلها/استخدامها'
+                            : ' · سبق استخدامها'}
                     </span>
                   </div>
                   <h4 className="font-editorial text-xl font-bold">{item.giftTitleAr}</h4>
                   <p className="text-xs leading-6 text-[#5E5646] dark:text-[#B9B09C]">{item.giftDescriptionAr}</p>
                   <p className="text-[11px] text-[#7D7461] dark:text-[#9F9684]">
+                    {item.boxNameAr ? `الصندوق: ${item.boxNameAr} · ` : ''}
                     {item.collectionNameAr ? `${item.collectionNameAr} · ` : ''}
                     تاريخ الاكتساب: {new Date(item.claimedAtIso).toLocaleDateString('ar-EG')}
                   </p>
@@ -735,6 +837,8 @@ export function TreasureVaultCabinet({
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {previewItem && (

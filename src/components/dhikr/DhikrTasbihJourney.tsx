@@ -58,6 +58,7 @@ import {
   GOAL_PRESETS,
   isDuplicateTasbihTapEvent,
   isGiftPreviouslyOwned,
+  isGiftPublishedAndActive,
   isSafeGiftUrl,
   loadLocalTasbihState,
   moveTasbihItem,
@@ -97,6 +98,16 @@ import {
   RoyalTasbihStage,
   TASBIH_VISUAL_MODES,
 } from './RoyalTasbihViews';
+import {
+  commitMysteryBoxGiftToCabinet,
+  createDefaultMysteryBoxConfig,
+  fetchMysteryBoxConfig,
+  lockMysteryBoxSelection,
+  markMysteryBoxRevealed,
+  type MysteryBoxAdminConfig,
+  type MysteryBoxDesignId,
+} from '../../lib/mystery-boxes';
+import { MysteryTreasureBoxes } from './MysteryTreasureBoxes';
 import {
   getTreasureTypeIcon,
   TreasurePreviewModal,
@@ -163,6 +174,7 @@ export function DhikrTasbihJourney({ onNavigate }: DhikrTasbihJourneyProps) {
   const [state, setState] = useState<DhikrTasbihState>(() => loadLocalTasbihState(userId));
   const [catalog, setCatalog] = useState<DhikrGiftCatalogItem[]>([...DEFAULT_DHIKR_GIFTS_CATALOG]);
   const [catalogSource, setCatalogSource] = useState<'cloud_merged' | 'local_fallback'>('local_fallback');
+  const [mysteryConfig, setMysteryConfig] = useState<MysteryBoxAdminConfig>(() => createDefaultMysteryBoxConfig());
 
   const [tapPulse, setTapPulse] = useState(false);
   const pulseTimerRef = useRef<number | null>(null);
@@ -232,11 +244,14 @@ export function DhikrTasbihJourney({ onNavigate }: DhikrTasbihJourneyProps) {
     return () => window.removeEventListener('hifz:data-restored', onRestored);
   }, [userId]);
 
-  // Load merged gift catalog from Firestore (falls back cleanly to 16 curated free gifts)
+  // Load merged gift catalog & mystery boxes config from Firestore (graceful local fallback)
   useEffect(() => {
     void fetchDhikrGiftsCatalog().then((res) => {
       setCatalog(res.items);
       setCatalogSource(res.source);
+    });
+    void fetchMysteryBoxConfig().then((res) => {
+      setMysteryConfig(res.config);
     });
   }, []);
 
@@ -517,6 +532,69 @@ export function DhikrTasbihJourney({ onNavigate }: DhikrTasbihJourneyProps) {
       setOfferedChoices(reopened.choices);
     }
     showToast(`بدأت الدورة رقم ${next.currentCycle} مع حفظ كامل سجل خزانتك السابقة.`);
+  };
+
+  const handleLockAndDrawMysteryBox = (boxId: string, designId: MysteryBoxDesignId) => {
+    const res = lockMysteryBoxSelection(
+      state,
+      boxId,
+      designId,
+      catalog,
+      mysteryConfig,
+      isGiftPublishedAndActive,
+    );
+    if (res.state !== state) {
+      persist(res.state);
+    }
+    if (!res.drawnGift) {
+      return {
+        ok: false,
+        drawnGift: null,
+        alreadyLocked: res.alreadyLocked,
+        cycleCompleted: res.cycleCompleted,
+        isRepeat: res.isRepeat,
+        errorAr: res.errorAr,
+      };
+    }
+    return {
+      ok: true,
+      drawnGift: res.drawnGift,
+      alreadyLocked: res.alreadyLocked,
+      cycleCompleted: res.cycleCompleted,
+      isRepeat: res.isRepeat,
+    };
+  };
+
+  const handleMarkMysteryBoxRevealed = useCallback(
+    (boxId: string) => {
+      setState((prev) => {
+        const next = markMysteryBoxRevealed(prev, boxId);
+        if (next !== prev) {
+          saveLocalTasbihState(next, userId);
+        }
+        return next;
+      });
+    },
+    [userId],
+  );
+
+  const handleCommitMysteryBoxGift = (boxId: string) => {
+    const res = commitMysteryBoxGiftToCabinet(
+      state,
+      boxId,
+      catalog,
+      mysteryConfig,
+      isGiftPublishedAndActive,
+      isSafeGiftUrl,
+    );
+    persist(res.state);
+    if (!res.claimed) {
+      showToast(res.errorAr ?? 'تم منع تكرار صرف هذه المكافأة.');
+      return { ok: false, errorAr: res.errorAr };
+    }
+    setActiveBoxId(res.state.pendingBoxes[0]?.id ?? null);
+    showToast(`حُفظت «${res.claimed.giftTitleAr}» في خزانة «كنوزي» وسجل الصناديق.`);
+    return { ok: true, giftTitleAr: res.claimed.giftTitleAr };
   };
 
   const handleConfirmAction = () => {
@@ -1662,20 +1740,44 @@ export function DhikrTasbihJourney({ onNavigate }: DhikrTasbihJourneyProps) {
           </div>
         )}
 
-        {/* ================= 6. TREASURE CHEST (HIFZ TREASURE VAULT) ================= */}
+        {/* ================= 6. FIVE MYSTERY TREASURE BOXES (with graceful fallback to classic chest) ================= */}
         {screen === 'gift-box' && (
-          <TreasureVaultChest
-            milestoneCount={activeBox?.milestoneCount ?? nextMilestone.target}
-            pendingCount={state.pendingBoxes.length}
-            previewTier={cycleStats.choices[0]?.tier ?? 'royal'}
-            soundEnabled={state.settings.soundEnabled}
-            skipAnimationDefault={Boolean(state.settings.skipBoxAnimation)}
-            nextMilestoneRemaining={nextMilestone.remaining}
-            nextMilestoneTarget={nextMilestone.target}
-            onToggleSkipAnimation={(skip) => persist(updateTasbihSettings(state, { skipBoxAnimation: skip }))}
-            onOpenComplete={() => activeBox && handleOpenBoxNow(activeBox.id)}
-            onGoCounter={() => setScreen('counter')}
-          />
+          mysteryConfig.enabled ? (
+            <MysteryTreasureBoxes
+              state={state}
+              activeBox={activeBox}
+              catalog={catalog}
+              config={mysteryConfig}
+              defaultRecipientName={defaultCertName}
+              soundEnabled={state.settings.soundEnabled}
+              skipAnimationDefault={Boolean(state.settings.skipBoxAnimation)}
+              reduceMotion={Boolean(state.settings.reduceMotion) || osReducedMotion}
+              nextMilestoneRemaining={nextMilestone.remaining}
+              nextMilestoneTarget={nextMilestone.target}
+              onToggleSound={(enabled) => persist(updateTasbihSettings(state, { soundEnabled: enabled }))}
+              onToggleSkipAnimation={(skip) => persist(updateTasbihSettings(state, { skipBoxAnimation: skip }))}
+              onToggleReduceMotion={(reduce) => persist(updateTasbihSettings(state, { reduceMotion: reduce }))}
+              onLockAndDraw={handleLockAndDrawMysteryBox}
+              onMarkRevealed={handleMarkMysteryBoxRevealed}
+              onAddGiftToCabinet={handleCommitMysteryBoxGift}
+              onStartNewCycle={handleStartNewCycle}
+              onGoCabinet={() => setScreen('cabinet')}
+              onGoCounter={() => setScreen('counter')}
+            />
+          ) : (
+            <TreasureVaultChest
+              milestoneCount={activeBox?.milestoneCount ?? nextMilestone.target}
+              pendingCount={state.pendingBoxes.length}
+              previewTier={cycleStats.choices[0]?.tier ?? 'royal'}
+              soundEnabled={state.settings.soundEnabled}
+              skipAnimationDefault={Boolean(state.settings.skipBoxAnimation)}
+              nextMilestoneRemaining={nextMilestone.remaining}
+              nextMilestoneTarget={nextMilestone.target}
+              onToggleSkipAnimation={(skip) => persist(updateTasbihSettings(state, { skipBoxAnimation: skip }))}
+              onOpenComplete={() => activeBox && handleOpenBoxNow(activeBox.id)}
+              onGoCounter={() => setScreen('counter')}
+            />
+          )
         )}
 
         {/* ================= 7. GIFT PICK WITH FULL PRE-PICK PREVIEW ================= */}

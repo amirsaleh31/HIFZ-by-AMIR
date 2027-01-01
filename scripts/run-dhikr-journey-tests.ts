@@ -70,6 +70,17 @@ import {
   getTreasureCatalogCounts,
   TREASURE_VAULT_CATALOG,
 } from '../src/lib/treasure-vault-catalog';
+import {
+  buildMysteryRewardId,
+  commitMysteryBoxGiftToCabinet,
+  createDefaultMysteryBoxConfig,
+  DEFAULT_MYSTERY_BOX_DESIGNS,
+  getEligibleGiftsForMysteryBox,
+  lockMysteryBoxSelection,
+  markMysteryBoxRevealed,
+  sanitizeMysteryBoxConfig,
+  selectFairRandomIndex,
+} from '../src/lib/mystery-boxes';
 
 function main() {
   const fixedNow = new Date('2027-01-15T10:00:00.000Z');
@@ -516,7 +527,157 @@ function main() {
   assert.equal(shouldFallbackToCircularTasbih({ hardwareConcurrency: 2 }).shouldFallback, true);
   assert.equal(shouldFallbackToCircularTasbih({ hardwareConcurrency: 8, reduceMotionSetting: false, osPrefersReducedMotion: false }).shouldFallback, false);
 
-  console.log('✓ All Smart Dhikr Journey, HIFZ Treasure Vault (52 treasures) & Royal Tasbih (3 modes) tests passed.');
+  // 21. HIFZ Mystery Treasure Boxes — exact 5 distinct royal boxes
+  assert.equal(DEFAULT_MYSTERY_BOX_DESIGNS.length, 5, 'Must define exactly 5 mystery box designs');
+  assert.deepEqual(
+    DEFAULT_MYSTERY_BOX_DESIGNS.map((b) => b.englishName),
+    [
+      'Royal Gold Box',
+      'Golden Treasure Box',
+      'Mystery Night Box',
+      'Imperial Treasure Box',
+      'Legendary Secret Box',
+    ],
+  );
+  assert.equal(new Set(DEFAULT_MYSTERY_BOX_DESIGNS.map((b) => b.id)).size, 5, 'All 5 box IDs must be unique');
+
+  // 22. Fair random index stays bounded and independent of box design
+  for (let i = 0; i < 40; i++) {
+    const idx = selectFairRandomIndex(52);
+    assert.ok(idx >= 0 && idx < 52, 'Fair random index must stay within pool bounds');
+  }
+
+  // 23. Pre-reveal lock prevents re-rolling or changing box design on reload
+  const mConfig = createDefaultMysteryBoxConfig();
+  let mbState = createDefaultTasbihState(fixedNow);
+  mbState = {
+    ...mbState,
+    pendingBoxes: [
+      {
+        id: 'mb_box_1',
+        milestoneCount: 20,
+        unlockedAtIso: fixedNow.toISOString(),
+        status: 'closed',
+        offeredGiftIds: [],
+      },
+    ],
+  };
+  const lock1 = lockMysteryBoxSelection(
+    mbState,
+    'mb_box_1',
+    'mystery-night-box',
+    TREASURE_VAULT_CATALOG,
+    mConfig,
+    isGiftPublishedAndActive,
+    fixedNow,
+    () => 3,
+  );
+  assert.ok(lock1.drawnGift && lock1.lockedBox, 'Lock must pre-draw a gift before reveal');
+  assert.equal(lock1.lockedBox.selectedBoxDesignId, 'mystery-night-box');
+  assert.equal(lock1.lockedBox.preDrawnGiftId, lock1.drawnGift.id);
+
+  // Simulate page reload serialization + attempt re-roll with a different box design & different random seed
+  const reloadedState = sanitizeTasbihState(JSON.parse(JSON.stringify(lock1.state)), fixedNow);
+  const lock2 = lockMysteryBoxSelection(
+    reloadedState,
+    'mb_box_1',
+    'legendary-secret-box',
+    TREASURE_VAULT_CATALOG,
+    mConfig,
+    isGiftPublishedAndActive,
+    fixedNow,
+    () => 19,
+  );
+  assert.equal(lock2.alreadyLocked, true, 'Reloaded locked box must report alreadyLocked');
+  assert.equal(lock2.drawnGift?.id, lock1.drawnGift.id, 'Reloaded locked box must NEVER re-roll');
+  assert.equal(lock2.lockedBox?.selectedBoxDesignId, 'mystery-night-box', 'Locked box design must NOT change');
+
+  // 24. Reveal marker + idempotent atomic claim + duplicate block audit entry
+  const revealedState = markMysteryBoxRevealed(reloadedState, 'mb_box_1', fixedNow);
+  assert.ok(revealedState.pendingBoxes[0].giftRevealedAtIso, 'Reveal timestamp must be recorded');
+  const mbClaim1 = commitMysteryBoxGiftToCabinet(
+    revealedState,
+    'mb_box_1',
+    TREASURE_VAULT_CATALOG,
+    mConfig,
+    isGiftPublishedAndActive,
+    isSafeGiftUrl,
+    fixedNow,
+  );
+  assert.ok(mbClaim1.claimed && mbClaim1.historyEntry, 'First claim must add gift to cabinet & history');
+  assert.equal(mbClaim1.duplicateBlocked, false);
+  assert.equal(mbClaim1.state.cabinet.length, 1);
+  assert.equal(mbClaim1.state.mysteryBoxHistory?.length, 1);
+  assert.equal(mbClaim1.state.cabinet[0].boxNameAr, 'صندوق ليل الغموض');
+  assert.equal(mbClaim1.state.cabinet[0].rewardId, buildMysteryRewardId({ id: 'mb_box_1', milestoneCount: 20 }));
+
+  // Second claim attempt for same boxId must be blocked & audited without duplicating cabinet
+  const mbClaim2 = commitMysteryBoxGiftToCabinet(
+    mbClaim1.state,
+    'mb_box_1',
+    TREASURE_VAULT_CATALOG,
+    mConfig,
+    isGiftPublishedAndActive,
+    isSafeGiftUrl,
+    fixedNow,
+  );
+  assert.equal(mbClaim2.claimed, null, 'Duplicate claim must return null');
+  assert.equal(mbClaim2.duplicateBlocked, true, 'Duplicate claim must set duplicateBlocked');
+  assert.equal(mbClaim2.state.cabinet.length, 1, 'Cabinet must still contain exactly 1 copy');
+  assert.equal(mbClaim2.state.mysteryBoxHistory?.length, 1, 'History must still contain exactly 1 entry');
+  assert.equal((mbClaim2.state.mysteryBoxDuplicateAttempts ?? []).length, 1, 'Duplicate attempt must be logged');
+
+  // 25. Reset with preserveCabinet: true preserves mystery box history too
+  const afterReset = resetAllTasbihProgress(mbClaim2.state, { preserveCabinet: true }, fixedNow);
+  assert.equal(afterReset.cabinet.length, 1);
+  assert.equal(afterReset.mysteryBoxHistory?.length, 1);
+
+  // 26. Non-repeat cycle policy (strict_cycle vs allow_repeat_marked) & milestone whitelist/exclusions
+  const tinyCatalog = TREASURE_VAULT_CATALOG.slice(0, 2);
+  let exhaustedState = createDefaultTasbihState(fixedNow);
+  exhaustedState = { ...exhaustedState, claimedIdsInCycle: tinyCatalog.map((g) => g.id) };
+  const strictPool = getEligibleGiftsForMysteryBox(
+    exhaustedState,
+    tinyCatalog,
+    20,
+    { ...mConfig, nonRepeatPolicy: 'strict_cycle' },
+    isGiftPublishedAndActive,
+  );
+  assert.equal(strictPool.pool.length, 0, 'strict_cycle must return empty pool when cycle exhausted');
+  assert.equal(strictPool.cycleCompleted, true);
+  const repeatPool = getEligibleGiftsForMysteryBox(
+    exhaustedState,
+    tinyCatalog,
+    20,
+    { ...mConfig, nonRepeatPolicy: 'allow_repeat_marked' },
+    isGiftPublishedAndActive,
+  );
+  assert.equal(repeatPool.pool.length, 2, 'allow_repeat_marked must allow transparent repeats');
+  assert.equal(repeatPool.isRepeatFallback, true);
+
+  const whitelistedConfig = sanitizeMysteryBoxConfig({
+    ...mConfig,
+    eligibleGiftIdsByMilestone: { '50': [tinyCatalog[0].id] },
+    excludedGiftIds: [tinyCatalog[1].id],
+  });
+  const wlPool = getEligibleGiftsForMysteryBox(
+    createDefaultTasbihState(fixedNow),
+    tinyCatalog,
+    50,
+    whitelistedConfig,
+    isGiftPublishedAndActive,
+  );
+  assert.deepEqual(wlPool.pool.map((g) => g.id), [tinyCatalog[0].id]);
+
+  // 27. Firestore rules contract for dhikr_mystery_boxes_config (admin-only write, public get)
+  assert.ok(rulesSrc.includes('match /dhikr_mystery_boxes_config/{docId}'), 'firestore.rules must define dhikr_mystery_boxes_config');
+  assert.ok(rulesSrc.includes('isValidMysteryBoxConfig(incoming())'), 'Mystery box config must validate strict schema');
+  assert.ok(rulesSrc.includes('allow create, update: if isAdmin() && docId == \'settings\''), 'Only admins can update mystery box config');
+
+  // 28. Confirm legacy 52-treasure catalog untouched
+  assert.equal(TREASURE_VAULT_CATALOG.length, 52, 'All 52 existing treasures must remain untouched');
+
+  console.log('✓ All Smart Dhikr Journey, HIFZ Treasure Vault (52 treasures), Royal Tasbih (3 modes) & Five Mystery Treasure Boxes tests passed.');
 }
 
 main();

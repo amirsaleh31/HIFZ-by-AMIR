@@ -809,6 +809,40 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(giftId);
     }
 
+    // ---- HIFZ Mystery Treasure Boxes Config (Public read, strict admin-only write) ----
+    function isValidMysteryBoxNamesMap(m) {
+      return m is map &&
+        m.keys().hasAll(['royal-gold-box', 'golden-treasure-box', 'mystery-night-box', 'imperial-treasure-box', 'legendary-secret-box']) &&
+        m.keys().hasOnly(['royal-gold-box', 'golden-treasure-box', 'mystery-night-box', 'imperial-treasure-box', 'legendary-secret-box']) &&
+        m['royal-gold-box'] is string && m['royal-gold-box'].size() >= 2 && m['royal-gold-box'].size() <= 100 &&
+        m['golden-treasure-box'] is string && m['golden-treasure-box'].size() >= 2 && m['golden-treasure-box'].size() <= 100 &&
+        m['mystery-night-box'] is string && m['mystery-night-box'].size() >= 2 && m['mystery-night-box'].size() <= 100 &&
+        m['imperial-treasure-box'] is string && m['imperial-treasure-box'].size() >= 2 && m['imperial-treasure-box'].size() <= 100 &&
+        m['legendary-secret-box'] is string && m['legendary-secret-box'].size() >= 2 && m['legendary-secret-box'].size() <= 100;
+    }
+
+    function isValidMysteryBoxConfig(data) {
+      return data.keys().hasAll(['enabled', 'nonRepeatPolicy', 'boxNamesAr', 'boxSubtitlesAr', 'eligibleGiftIdsByMilestoneJson', 'excludedGiftIds', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'nonRepeatPolicy', 'boxNamesAr', 'boxSubtitlesAr', 'eligibleGiftIdsByMilestoneJson', 'excludedGiftIds', 'updatedByUid', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.nonRepeatPolicy in ['strict_cycle', 'allow_repeat_marked'] &&
+        isValidMysteryBoxNamesMap(data.boxNamesAr) &&
+        isValidMysteryBoxNamesMap(data.boxSubtitlesAr) &&
+        data.eligibleGiftIdsByMilestoneJson is string && data.eligibleGiftIdsByMilestoneJson.size() <= 20000 &&
+        data.excludedGiftIds is list && data.excludedGiftIds.size() <= 200 &&
+        data.updatedByUid is string && data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    match /dhikr_mystery_boxes_config/{docId} {
+      allow get: if docId == 'settings';
+      allow list: if false;
+      allow create, update: if isAdmin() && docId == 'settings' &&
+        isValidMysteryBoxConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && docId == 'settings';
+    }
+
     // ---- Smart Dhikr Journey Personal Tasbih State (Owner-only verified CRUD) ----
     function isValidDhikrTasbihState(data, uid) {
       return data.keys().hasAll(['ownerId', 'totalLifetime', 'todayTotal', 'activeDateKey', 'currentCycle', 'cabinetCount', 'payloadJson', 'clientUpdatedAtMs', 'updatedAt']) &&

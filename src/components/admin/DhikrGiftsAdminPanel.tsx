@@ -21,6 +21,17 @@ import {
   type VaultDownloadKind,
   type VaultEquipSlot,
 } from '../../lib/treasure-vault-assets';
+import {
+  createDefaultMysteryBoxConfig,
+  DEFAULT_MYSTERY_BOX_DESIGNS,
+  fetchMysteryBoxConfig,
+  getResolvedMysteryBoxes,
+  saveMysteryBoxConfigAdmin,
+  type MysteryBoxAdminConfig,
+  type MysteryBoxNonRepeatPolicy,
+} from '../../lib/mystery-boxes';
+import { MysteryBoxArtwork } from '../dhikr/MysteryTreasureBoxes';
+import { loadLocalTasbihState } from '../../lib/dhikr-tasbih-engine';
 
 const DOWNLOAD_KIND_LABELS_AR: Record<VaultDownloadKind, string> = {
   wallpaper_mobile: 'خلفية هاتف',
@@ -71,13 +82,29 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mysteryConfig, setMysteryConfig] = useState<MysteryBoxAdminConfig>(() => createDefaultMysteryBoxConfig());
+  const [mysterySource, setMysterySource] = useState<'cloud' | 'local_fallback'>('local_fallback');
+  const [mysterySaving, setMysterySaving] = useState(false);
+  const [mysteryFeedback, setMysteryFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [milestoneTargetInput, setMilestoneTargetInput] = useState('20');
+  const [adminTab, setAdminTab] = useState<'catalog' | 'mystery_boxes'>('catalog');
+
+  const localAdminAudit = useMemo(() => {
+    const st = loadLocalTasbihState(adminUid);
+    return {
+      history: st.mysteryBoxHistory ?? [],
+      duplicates: st.mysteryBoxDuplicateAttempts ?? [],
+    };
+  }, [adminUid]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchDhikrGiftsCatalog();
+      const [res, mRes] = await Promise.all([fetchDhikrGiftsCatalog(), fetchMysteryBoxConfig()]);
       setItems(res.items);
       setCatalogSource(res.source);
+      setMysteryConfig(mRes.config);
+      setMysterySource(mRes.source);
     } finally {
       setLoading(false);
     }
@@ -86,6 +113,43 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  const handleSaveMysteryConfig = async () => {
+    setMysteryFeedback(null);
+    setMysterySaving(true);
+    try {
+      const res = await saveMysteryBoxConfigAdmin(adminUid, mysteryConfig);
+      if (!res.ok) {
+        setMysteryFeedback({ ok: false, text: res.errorAr ?? 'تعذر حفظ إعدادات الصناديق.' });
+        return;
+      }
+      setMysterySource('cloud');
+      setMysteryFeedback({ ok: true, text: 'تم حفظ إعدادات الصناديق الغامضة في السحابة بنجاح.' });
+    } finally {
+      setMysterySaving(false);
+    }
+  };
+
+  const toggleMilestoneGift = (milestoneKey: string, giftId: string) => {
+    setMysteryConfig((prev) => {
+      const current = new Set(prev.eligibleGiftIdsByMilestone[milestoneKey] ?? []);
+      if (current.has(giftId)) current.delete(giftId);
+      else current.add(giftId);
+      const nextMap = { ...prev.eligibleGiftIdsByMilestone };
+      if (current.size === 0) delete nextMap[milestoneKey];
+      else nextMap[milestoneKey] = Array.from(current);
+      return { ...prev, eligibleGiftIdsByMilestone: nextMap };
+    });
+  };
+
+  const toggleExcludedGift = (giftId: string) => {
+    setMysteryConfig((prev) => {
+      const set = new Set(prev.excludedGiftIds);
+      if (set.has(giftId)) set.delete(giftId);
+      else set.add(giftId);
+      return { ...prev, excludedGiftIds: Array.from(set) };
+    });
+  };
 
   const filteredItems = useMemo(() => {
     return items.filter((g) => {
@@ -203,6 +267,254 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
         </button>
       </div>
 
+      {/* Tab switcher: Treasure Catalog vs Mystery Boxes */}
+      <div className="mt-4 flex flex-wrap gap-2 border-b border-[#E4EAF3] pb-3 dark:border-[#182942]">
+        <button
+          type="button"
+          onClick={() => setAdminTab('catalog')}
+          className={`min-h-[38px] rounded-lg px-4 text-xs font-bold cursor-pointer ${
+            adminTab === 'catalog'
+              ? 'bg-[#102A43] text-white dark:bg-[#D4AF37] dark:text-[#14110A]'
+              : 'border border-[#C5D0E0] text-[#52667D] dark:border-[#2B4469] dark:text-[#94A9C4]'
+          }`}
+        >
+          كتالوج الكنوز ({items.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('mystery_boxes')}
+          className={`min-h-[38px] rounded-lg px-4 text-xs font-bold cursor-pointer ${
+            adminTab === 'mystery_boxes'
+              ? 'bg-[#102A43] text-white dark:bg-[#D4AF37] dark:text-[#14110A]'
+              : 'border border-[#C5D0E0] text-[#52667D] dark:border-[#2B4469] dark:text-[#94A9C4]'
+          }`}
+        >
+          إدارة الصناديق الغامضة (5 صناديق)
+        </button>
+      </div>
+
+      {adminTab === 'mystery_boxes' && (
+        <div className="mt-5 space-y-6">
+          <div className="grid gap-4 rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 sm:grid-cols-2 dark:border-[#182942] dark:bg-[#0B1728]">
+            <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mysteryConfig.enabled}
+                onChange={(e) => setMysteryConfig({ ...mysteryConfig, enabled: e.target.checked })}
+                className="h-4 w-4 accent-[#9A6E1B]"
+              />
+              <span>تفعيل نظام الصناديق الخمسة الغامضة (عند الإيقاف يعود النظام للصندوق الكلاسيكي)</span>
+            </label>
+
+            <label className="block text-xs font-medium">
+              <span>سياسة عدم التكرار</span>
+              <select
+                value={mysteryConfig.nonRepeatPolicy}
+                onChange={(e) =>
+                  setMysteryConfig({
+                    ...mysteryConfig,
+                    nonRepeatPolicy: e.target.value as MysteryBoxNonRepeatPolicy,
+                  })
+                }
+                className="mt-1 h-9 w-full rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs dark:border-[#2B4469] dark:bg-[#0E1C31]"
+              >
+                <option value="strict_cycle">منع التكرار تمامًا ضمن الدورة الواحدة (موصى به)</option>
+                <option value="allow_repeat_marked">السماح بتكرار معلن بوضوح بعد نفاد الهدايا الجديدة</option>
+              </select>
+            </label>
+          </div>
+
+          {/* 5 Mystery Boxes Live Preview & Label Editor */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
+              معاينة وتحرير الصناديق الخمسة (متساوية الفرص دائمًا)
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {getResolvedMysteryBoxes(mysteryConfig).map((box) => {
+                const base = DEFAULT_MYSTERY_BOX_DESIGNS.find((d) => d.id === box.id)!;
+                return (
+                  <div
+                    key={box.id}
+                    className="rounded-xl border border-[#D4AF37]/35 bg-[#0F0D09] p-3 text-[#F7EFD8] space-y-2"
+                  >
+                    <MysteryBoxArtwork box={box} state="sealed" compact effectsEnabled={false} />
+                    <p className="text-[10px] font-mono text-[#BFB59F] text-center">{base.englishName}</p>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={mysteryConfig.boxNamesAr[box.id] ?? box.arabicName}
+                      onChange={(e) =>
+                        setMysteryConfig({
+                          ...mysteryConfig,
+                          boxNamesAr: { ...mysteryConfig.boxNamesAr, [box.id]: e.target.value },
+                        })
+                      }
+                      aria-label={`الاسم العربي لـ ${base.englishName}`}
+                      className="h-8 w-full rounded-lg border border-white/15 bg-black/40 px-2 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={mysteryConfig.boxSubtitlesAr[box.id] ?? box.subtitleAr}
+                      onChange={(e) =>
+                        setMysteryConfig({
+                          ...mysteryConfig,
+                          boxSubtitlesAr: { ...mysteryConfig.boxSubtitlesAr, [box.id]: e.target.value },
+                        })
+                      }
+                      aria-label={`وصف ${base.englishName}`}
+                      className="h-8 w-full rounded-lg border border-white/15 bg-black/40 px-2 text-[11px] text-[#E5DFCF]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Per-milestone eligibility & global exclusions */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-[#E4EAF3] p-4 space-y-3 dark:border-[#182942]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold">الهدايا المؤهلة لمحطة محددة</h4>
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <span>رقم المحطة:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000000}
+                    value={milestoneTargetInput}
+                    onChange={(e) => setMilestoneTargetInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 7))}
+                    className="h-8 w-24 rounded-lg border border-[#C5D0E0] bg-white px-2 text-xs tabular-nums dark:border-[#2B4469] dark:bg-[#0E1C31]"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-[#52667D] dark:text-[#94A9C4]">
+                ترك القائمة فارغة يعني أن جميع الهدايا النشطة والمنشورة مؤهلة بالتساوي. المحدد حاليًا للمحطة{' '}
+                {milestoneTargetInput || '—'}:{' '}
+                {(mysteryConfig.eligibleGiftIdsByMilestone[milestoneTargetInput] ?? []).length}
+              </p>
+              <div className="max-h-48 divide-y divide-[#E4EAF3] overflow-y-auto rounded-lg border border-[#E4EAF3] dark:divide-[#182942] dark:border-[#182942]">
+                {items.map((g) => {
+                  const checked = (mysteryConfig.eligibleGiftIdsByMilestone[milestoneTargetInput] ?? []).includes(g.id);
+                  return (
+                    <label
+                      key={g.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#102037]"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!milestoneTargetInput}
+                          onChange={() => milestoneTargetInput && toggleMilestoneGift(milestoneTargetInput, g.id)}
+                        />
+                        <span className="truncate font-medium">{g.titleAr}</span>
+                      </span>
+                      <span className="text-[#52667D] shrink-0 dark:text-[#94A9C4]">
+                        {TREASURE_TIERS[g.tier ?? 'daily']?.labelAr}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#E4EAF3] p-4 space-y-3 dark:border-[#182942]">
+              <h4 className="text-xs font-bold">
+                استبعاد هدايا من السحب العشوائي ({mysteryConfig.excludedGiftIds.length})
+              </h4>
+              <p className="text-[11px] text-[#52667D] dark:text-[#94A9C4]">
+                الاستبعاد يمنع ظهور الهدية في السحوبات القادمة فقط، ولا يحذفها من خزائن المستخدمين الذين حصلوا عليها سابقًا.
+              </p>
+              <div className="max-h-48 divide-y divide-[#E4EAF3] overflow-y-auto rounded-lg border border-[#E4EAF3] dark:divide-[#182942] dark:border-[#182942]">
+                {items.map((g) => {
+                  const excluded = mysteryConfig.excludedGiftIds.includes(g.id);
+                  return (
+                    <label
+                      key={g.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#102037]"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={excluded}
+                          onChange={() => toggleExcludedGift(g.id)}
+                        />
+                        <span className="truncate font-medium">{g.titleAr}</span>
+                      </span>
+                      <span className="text-[#52667D] shrink-0 dark:text-[#94A9C4]">
+                        {excluded ? 'مستبعدة' : 'مؤهلة'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 dark:border-[#182942] dark:bg-[#0B1728]">
+            <p className="text-[11px] text-[#52667D] dark:text-[#94A9C4]">
+              المصدر الحالي: {mysterySource === 'cloud' ? 'Firestore (متزامن)' : 'الإعداد الافتراضي / المحلي (بانتظار نشر قواعد dhikr_mystery_boxes_config)'}.
+            </p>
+            <button
+              type="button"
+              disabled={mysterySaving}
+              onClick={() => void handleSaveMysteryConfig()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#12694D] px-5 text-xs font-bold text-white cursor-pointer hover:bg-[#0D523C] disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{mysterySaving ? 'جارٍ الحفظ...' : 'حفظ إعدادات الصناديق'}</span>
+            </button>
+          </div>
+
+          {mysteryFeedback && (
+            <p
+              className={`rounded-lg border px-4 py-2.5 text-xs ${
+                mysteryFeedback.ok
+                  ? 'border-[#12694D]/30 bg-[#EAF4EF] text-[#0D523C] dark:border-[#5CC4A0]/30 dark:bg-[#172822] dark:text-[#A7DEC9]'
+                  : 'border-red-300/70 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200'
+              }`}
+            >
+              {mysteryFeedback.text}
+            </p>
+          )}
+
+          {/* Privacy-safe Local Distribution & Duplicate-Claim Audit Preview */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-[#E4EAF3] p-4 space-y-2 text-xs dark:border-[#182942]">
+              <h4 className="font-bold">سجل التوزيع (عرض محلي خاص بحسابك — {localAdminAudit.history.length})</h4>
+              {localAdminAudit.history.length === 0 ? (
+                <p className="text-[#52667D] dark:text-[#94A9C4]">لا توجد عمليات فتح صناديق مسجلة على هذا الجهاز بعد.</p>
+              ) : (
+                <div className="max-h-40 divide-y divide-[#E4EAF3] overflow-y-auto dark:divide-[#182942]">
+                  {localAdminAudit.history.slice(0, 15).map((h) => (
+                    <div key={h.historyId} className="py-2 text-[11px]">
+                      <strong>{h.giftTitleAr}</strong> · {h.boxNameAr} · محطة {h.milestoneCount}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="rounded-xl border border-[#E4EAF3] p-4 space-y-2 text-xs dark:border-[#182942]">
+              <h4 className="font-bold">محاولات الصرف المكرر الممنوعة ({localAdminAudit.duplicates.length})</h4>
+              {localAdminAudit.duplicates.length === 0 ? (
+                <p className="text-[#52667D] dark:text-[#94A9C4]">لم تُرصد أي محاولات صرف مكرر على هذا الجهاز.</p>
+              ) : (
+                <div className="max-h-40 divide-y divide-[#E4EAF3] overflow-y-auto dark:divide-[#182942]">
+                  {localAdminAudit.duplicates.slice(0, 15).map((d) => (
+                    <div key={d.id} className="py-2 text-[11px]">
+                      <span className="font-mono">{d.boxId}</span> — {d.reasonAr}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {adminTab === 'catalog' && (
+        <>
       {/* Add / Edit Form */}
       <form onSubmit={handleSave} className="mt-5 grid gap-3 rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 sm:grid-cols-2 lg:grid-cols-3 dark:border-[#182942] dark:bg-[#0B1728]">
         <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-2">
@@ -527,6 +839,8 @@ export function DhikrGiftsAdminPanel({ adminUid }: DhikrGiftsAdminPanelProps) {
           );
         })}
       </div>
+        </>
+      )}
     </section>
   );
 }
