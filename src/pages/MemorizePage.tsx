@@ -1,11 +1,7 @@
 import {
   addDoc,
   collection,
-  getDocs,
-  limit,
-  query,
   serverTimestamp,
-  where,
 } from 'firebase/firestore';
 import {
   ChevronLeft,
@@ -417,23 +413,8 @@ export function MemorizePage({
         updatedAt: serverTimestamp(),
       });
 
-      // Unlock first-memorization badge genuinely if not yet unlocked
-      const achQuery = query(
-        collection(db, 'achievements'),
-        where('ownerId', '==', user.uid),
-        where('badgeKey', '==', 'first_session'),
-        limit(1),
-      );
-      const achSnap = await getDocs(achQuery);
-      if (achSnap.empty) {
-        await addDoc(collection(db, 'achievements'), {
-          ownerId: user.uid,
-          badgeKey: 'first_session',
-          titleAr: 'أول جلسة حفظ موثقة',
-          unlockedAt: serverTimestamp(),
-        });
-      }
-
+      // Official cloud achievements are server/admin-issued only (prevent client badge forgery).
+      // Real memorization & revision records above remain fully saved.
       setSaveMsg({
         type: 'ok',
         text: `تم تسجيل الجلسة (${currentSurah.name} · الآيات ${startAyah}–${endAyah}) وجدولة المراجعة التالية بعد ${formatDayCount(sm2.intervalDays)}.`,

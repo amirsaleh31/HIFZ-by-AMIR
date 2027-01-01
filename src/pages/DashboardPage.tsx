@@ -1,6 +1,7 @@
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { CloudUpload, Copy, Printer, RefreshCw, Share2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { HifzIntelligencePanel } from '../components/dashboard/HifzIntelligencePanel';
 import { useAuth } from '../context/AuthContext';
 import {
   buildRealAnalyticsSummary,
@@ -40,7 +41,13 @@ interface DashboardStats {
 
 type ChartWindow = 'weekly' | 'monthly';
 
-export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) => void }) {
+export function DashboardPage({
+  onNavigate,
+  onOpenMemorize,
+}: {
+  onNavigate: (route: AppRoute) => void;
+  onOpenMemorize?: (surah: number, ayah: number) => void;
+}) {
   const { user, profile, authReady, isAdmin, staffRole } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [cloudInput, setCloudInput] = useState<CloudAnalyticsInput | undefined>(undefined);
@@ -534,6 +541,15 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: AppRoute) =>
               </div>
             </div>
           </section>
+
+          {/* HIFZ Intelligence, Rescue Plan, 114-Surah Map & Verbatim Quiz */}
+          <HifzIntelligencePanel
+            store={guestStore}
+            cloudInput={cloudInput}
+            dueRevisions={stats.dueRevisions}
+            onNavigate={onNavigate}
+            onOpenMemorize={onOpenMemorize}
+          />
 
           {/* Weekly / Monthly SVG Activity Chart (Zero paid libraries) */}
           <section className="mt-8 rounded-xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]">

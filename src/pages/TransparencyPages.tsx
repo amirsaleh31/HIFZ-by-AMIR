@@ -1,19 +1,143 @@
-import { ExternalLink } from 'lucide-react';
+import { CheckCircle2, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { CONTENT_SOURCES, ROADMAP_PHASES } from '../data/platformContent';
+import { getAllDhikrWithResolution } from '../lib/dhikr-journey';
+import { loadVerifiedQuran } from '../lib/quran-loader';
 
 export function SourcesPage() {
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    ok: boolean;
+    messageAr: string;
+    sha256?: string;
+  } | null>(null);
+
+  const dhikrAudit = useMemo(() => {
+    const all = getAllDhikrWithResolution({});
+    const visible = all.filter((x) => x.publish.visible).length;
+    const held = all.length - visible;
+    const quranic = all.filter((x) => x.publish.visible && x.verification?.status === 'auto_published_quran').length;
+    const hadith = all.filter((x) => x.publish.visible && x.verification?.status === 'auto_published_hadith').length;
+    return { total: all.length, visible, held, quranic, hadith };
+  }, []);
+
+  const handleRunLiveCheck = async () => {
+    setVerifying(true);
+    setVerifyResult(null);
+    try {
+      const state = await loadVerifiedQuran();
+      setVerifyResult({
+        ok: true,
+        sha256: state.verifiedBundleSha256,
+        messageAr: `تم التحقق الفعلي من ${state.bundle.surahs.length} سورة و${state.manifest.totalAyahs} آية ومطابقة بصمة SHA-256 بنجاح.`,
+      });
+    } catch (err) {
+      setVerifyResult({
+        ok: false,
+        messageAr: err instanceof Error ? err.message : 'تعذّر إتمام الفحص حاليًا.',
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <div className="max-w-3xl">
         <p className="text-xs font-medium text-[#52667D] dark:text-[#94A9C4]">المصادر والشفافية العلمية</p>
         <h1 className="mt-2 pt-1 font-editorial text-3xl font-bold leading-[1.5] text-[#0D1B2E] sm:text-4xl dark:text-[#F1F5FA]">
-          مصادر القرآن الكريم وآلية التحقق
+          مصادر القرآن الكريم ومعيار الثقة والجودة
         </h1>
         <p className="mt-3 text-sm leading-8 text-[#3E5168] dark:text-[#B8C7DB]">
           تلتزم منصة HIFZ by AMIR – حِفْظ بواسطة أمير بعدم استخدام Gemini أو أي نموذج ذكاء اصطناعي لإنشاء نص القرآن أو تعديله أو تشكيله أو
           إكماله. تعتمد المنصة المصادر الموثقة الموضحة أدناه فقط، برواية حفص عن عاصم.
         </p>
       </div>
+
+      {/* Live Trust Standard & Quality Center */}
+      <section
+        aria-labelledby="trust-center-heading"
+        className="mt-8 rounded-2xl border border-[#DCE3EE] bg-white p-6 dark:border-[#1F3350] dark:bg-[#0E1C31]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
+            <h2 id="trust-center-heading" className="text-lg font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+              معيار الثقة ومركز الجودة (فحص مباشر)
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={() => void handleRunLiveCheck()}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#0F2744] px-4 text-xs font-semibold text-white cursor-pointer disabled:opacity-60 dark:bg-[#D8AD54] dark:text-[#07111F]"
+          >
+            {verifying ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{verifying ? 'جارٍ الفحص...' : 'تشغيل فحص سلامة المصحف الآن'}</span>
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div className="rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 dark:border-[#1B2E4B] dark:bg-[#0B1728]">
+            <p className="text-[#5A6E85] dark:text-[#8DA3BF]">الأذكار المعروضة تلقائيًا</p>
+            <p className="mt-1.5 font-editorial text-2xl font-bold tabular-nums text-[#12694D] dark:text-[#7FD6B8]">
+              {dhikrAudit.visible} / {dhikrAudit.total}
+            </p>
+            <p className="mt-1 text-[11px] text-[#5A6E85] dark:text-[#8DA3BF]">
+              {dhikrAudit.quranic} قرآنية · {dhikrAudit.hadith} حديث ثابت
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 dark:border-[#1B2E4B] dark:bg-[#0B1728]">
+            <p className="text-[#5A6E85] dark:text-[#8DA3BF]">أذكار موقوفة للمراجعة البشرية</p>
+            <p className="mt-1.5 font-editorial text-2xl font-bold tabular-nums text-[#9A6E1B] dark:text-[#E0BC6D]">
+              {dhikrAudit.held}
+            </p>
+            <p className="mt-1 text-[11px] text-[#5A6E85] dark:text-[#8DA3BF]">
+              لا تُنشر قبل توثيق السند والحكم
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 dark:border-[#1B2E4B] dark:bg-[#0B1728]">
+            <p className="text-[#5A6E85] dark:text-[#8DA3BF]">التكلفة والإعلانات</p>
+            <p className="mt-1.5 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
+              مجاني 100%
+            </p>
+            <p className="mt-1 text-[11px] text-[#5A6E85] dark:text-[#8DA3BF]">
+              بلا اشتراكات أو إعلانات أو تتبّع بيع بيانات
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E4EAF3] bg-[#F8FAFC] p-4 dark:border-[#1B2E4B] dark:bg-[#0B1728]">
+            <p className="text-[#5A6E85] dark:text-[#8DA3BF]">ما يتطلب اعتمادًا خارجيًا</p>
+            <p className="mt-1.5 font-editorial text-lg font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">
+              مراجعة شرعية بشرية
+            </p>
+            <p className="mt-1 text-[11px] text-[#5A6E85] dark:text-[#8DA3BF]">
+              + اختبار أجهزة فعلية قبل الإطلاق العام
+            </p>
+          </div>
+        </div>
+
+        {verifyResult && (
+          <div
+            role="status"
+            className={`mt-4 rounded-xl border p-3.5 text-xs ${
+              verifyResult.ok
+                ? 'border-[#12694D]/30 bg-[#E9F5F0] text-[#0D523C] dark:border-[#5CC4A0]/40 dark:bg-[#112F29] dark:text-[#9BE2C8]'
+                : 'border-[#B42318]/30 bg-[#FEF3F2] text-[#912018] dark:border-[#F97066]/40 dark:bg-[#2D1816] dark:text-[#FDA29B]'
+            }`}
+          >
+            <p className="font-semibold">{verifyResult.messageAr}</p>
+            {verifyResult.sha256 && (
+              <p className="mt-1 break-all font-mono text-[11px] opacity-85">
+                SHA-256: {verifyResult.sha256}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
 
       <div className="mt-10 space-y-5">
         {CONTENT_SOURCES.map((source) => (
@@ -63,7 +187,7 @@ export function SourcesPage() {
           <li>• <strong>الحديث النبوي:</strong> لا تُنشأ أحاديث ولا تُنسب دون مصدر؛ وتُعرض الدرجة كما يوردها المصدر فقط، أو يُنبَّه أنها غير متاحة للتحقق الآلي.</li>
           <li>• <strong>قصص الأنبياء والأطفال:</strong> لا تجسيد للأنبياء ولا حوارات مخترعة ولا عرض للإسرائيليات على أنها حقائق مؤكدة.</li>
           <li>• <strong>التفسير والأحكام:</strong> نسبة التفسير لمصدره الأصلي وعدم عرض مسائل الخلاف الفقهي المعتبر على أنها إجماع.</li>
-          <li>• <strong>نظام الحماية (٣ حالات):</strong> كل عنصر تعليمي ديني يحمل حالة <em>قيد المراجعة</em> أو <em>معتمد</em> أو <em>مرفوض</em>، ولا يظهر للمستخدمين إلا المحتوى <strong>المعتمد بشريًا</strong>؛ والذكاء الاصطناعي ممنوع من تعديل هذه الحالة تلقائيًا.</li>
+          <li>• <strong>نظام الحماية (٣ حالات):</strong> كل عنصر تعليمي ديني يحمل حالة <em>قيد المراجعة</em> أو <em>معتمد</em> أو <em>مرفوض</em>، ولا يظهر للمستخدمين إلا المحتوى <strong>المعتمد بشريًا</strong> أو الموثّق ضمن سياسة النشر التلقائي المنضبطة للأذكار؛ والذكاء الاصطناعي ممنوع من تعديل هذه الحالة تلقائيًا.</li>
         </ul>
       </section>
     </div>

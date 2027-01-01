@@ -145,3 +145,54 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Accessibility & Comfort Modes (no !important overrides) */
+html.hifz-font-large {
+  font-size: 112.5%;
+}
+
+html.hifz-font-xlarge {
+  font-size: 125%;
+}
+
+html.hifz-high-contrast {
+  --hifz-border: #64748B;
+  --hifz-border-strong: #334155;
+  --hifz-ink-secondary: #1E293B;
+  --hifz-ink-muted: #334155;
+}
+
+html.dark.hifz-high-contrast {
+  --hifz-border: #64748B;
+  --hifz-border-strong: #94A3B8;
+  --hifz-ink-secondary: #E2E8F0;
+  --hifz-ink-muted: #CBD5E1;
+}
+
+html.hifz-elder-mode button,
+html.hifz-elder-mode a,
+html.hifz-elder-mode select,
+html.hifz-elder-mode input {
+  min-height: 46px;
+}
+
+html.hifz-calm-focus .hifz-geometric-subtle {
+  background-image: none;
+}
+
+.hifz-skip-link {
+  position: fixed;
+  top: -100px;
+  right: 16px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background-color: #0F2744;
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.hifz-skip-link:focus {
+  top: 12px;
+}

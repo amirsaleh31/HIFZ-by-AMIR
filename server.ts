@@ -4,12 +4,17 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { handleAskReligionRequest } from './src/server/ask-religion-core.js';
 import { handleAssistantRequest } from './src/server/assistant-core.js';
+import { parseTrustProxyHops, resolveTrustedClientIp } from './src/server/client-ip.js';
 import { handleQuranStatusRequest } from './src/server/quran-status-core.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
+const TRUST_PROXY_HOPS = parseTrustProxyHops(process.env.TRUST_PROXY);
 
 const app = express();
+if (TRUST_PROXY_HOPS > 0) {
+  app.set('trust proxy', TRUST_PROXY_HOPS);
+}
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/quran/status', (req, res) => {
@@ -21,9 +26,15 @@ app.get('/api/quran/status', (req, res) => {
 });
 
 app.post('/api/assistant', async (req, res) => {
+  const { ip: clientIp } = resolveTrustedClientIp({
+    forwardedForHeader: req.headers['x-forwarded-for'],
+    remoteAddress: req.socket.remoteAddress,
+    trustProxyHops: TRUST_PROXY_HOPS,
+  });
   const result = await handleAssistantRequest({
     method: req.method,
     body: req.body,
+    clientIp,
   });
   for (const [k, v] of Object.entries(result.headers)) {
     res.setHeader(k, v);
@@ -36,7 +47,11 @@ app.post('/api/assistant', async (req, res) => {
 // (completely isolated from /api/assistant and /api/quran/status)
 // ---------------------------------------------------------------------------
 app.all('/api/ask-religion', async (req, res) => {
-  const clientIp = (req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || 'anon').trim();
+  const { ip: clientIp } = resolveTrustedClientIp({
+    forwardedForHeader: req.headers['x-forwarded-for'],
+    remoteAddress: req.socket.remoteAddress,
+    trustProxyHops: TRUST_PROXY_HOPS,
+  });
   const result = await handleAskReligionRequest({
     method: req.method,
     body: req.body,

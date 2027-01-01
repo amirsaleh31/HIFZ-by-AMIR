@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db } from './firebase';
 import { isOfflineOrUnavailableError } from './firestore-errors';
@@ -672,23 +672,8 @@ export async function syncGuestDataToCloud(user: User): Promise<{
       syncedDifficultWords += 1;
     }
 
-    if (syncedSessions > 0 || syncedRecitations > 0) {
-      const achQ = query(
-        collection(db, 'achievements'),
-        where('ownerId', '==', user.uid),
-        where('badgeKey', '==', 'guest_synced'),
-        limit(1),
-      );
-      const achSnap = await getDocs(achQ);
-      if (achSnap.empty) {
-        await addDoc(collection(db, 'achievements'), {
-          ownerId: user.uid,
-          badgeKey: 'guest_synced',
-          titleAr: 'مزامنة رحلة الزائر',
-          unlockedAt: serverTimestamp(),
-        });
-      }
-    }
+    // Official cloud achievements are server/admin-issued only (clients cannot mint badges).
+    // All real guest memorization, revision, recitation, and difficult-word records remain synced above.
 
     // Clear only synced queue items while keeping guest history display clean & safe
     const finalStore: GuestStoreState = {

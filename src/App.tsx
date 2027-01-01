@@ -9,7 +9,15 @@ import { MiniAudioPlayer, shouldShowMiniPlayer } from './components/layout/MiniA
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { SidebarNav } from './components/layout/SidebarNav';
 import { AudioPlayerProvider, useAudioPlayer } from './context/AudioPlayerContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import {
+  applyAccessibilityPrefsToDocument,
+  loadAccessibilityPrefs,
+} from './lib/accessibility-prefs';
+import {
+  DATA_RESTORED_EVENT,
+  type DataRestoredEventDetail,
+} from './lib/local-data-isolation';
 import { mushafCacheManager } from './lib/mushaf-cache-manager';
 import { loadVerifiedMushafMeta } from './lib/mushaf-meta';
 import { loadLocalMushafProgress } from './lib/mushaf-storage';
@@ -128,6 +136,9 @@ function HifzShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(getInitialSidebarCollapsed);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [dataRestoreNonce, setDataRestoreNonce] = useState(0);
+  const [restoreBannerAr, setRestoreBannerAr] = useState<string | null>(null);
+  const { user } = useAuth();
   const { hasActiveTrack, activeReciter } = useAudioPlayer();
   const showMiniPlayer = shouldShowMiniPlayer(
     hasActiveTrack,
@@ -135,6 +146,27 @@ function HifzShell() {
     route,
     reciterRouteId,
   );
+
+  useEffect(() => {
+    applyAccessibilityPrefsToDocument(loadAccessibilityPrefs(user?.uid ?? null));
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const onDataRestored = (ev: Event) => {
+      const detail = (ev as CustomEvent<DataRestoredEventDetail>).detail;
+      setIsDark(getInitialTheme());
+      setSidebarCollapsed(getInitialSidebarCollapsed());
+      applyAccessibilityPrefsToDocument(loadAccessibilityPrefs(user?.uid ?? null));
+      setDataRestoreNonce((n) => n + 1);
+      if (detail && detail.appliedCount > 0) {
+        setRestoreBannerAr(
+          `تمت استعادة ${detail.appliedCount} سجل وتحديث جميع الشاشات تلقائيًا دون الحاجة لإعادة تحميل الصفحة.`,
+        );
+      }
+    };
+    window.addEventListener(DATA_RESTORED_EVENT, onDataRestored);
+    return () => window.removeEventListener(DATA_RESTORED_EVENT, onDataRestored);
+  }, [user?.uid]);
 
   useEffect(() => {
     try {
@@ -306,7 +338,7 @@ function HifzShell() {
       case 'assistant':
         return <AssistantPage onNavigate={navigate} />;
       case 'dashboard':
-        return <DashboardPage onNavigate={navigate} />;
+        return <DashboardPage onNavigate={navigate} onOpenMemorize={openMemorizeAt} />;
       case 'admin':
         return <AdminPage />;
       case 'auth':
@@ -373,6 +405,9 @@ function HifzShell() {
 
   return (
     <div className="flex min-h-screen bg-[#F5F7FB] text-[#0D1B2E] transition-colors duration-200 dark:bg-[#07111F] dark:text-[#F1F5FA]">
+      <a href="#main-content" className="hifz-skip-link">
+        تخطّي إلى المحتوى الرئيسي
+      </a>
       <SplashScreen />
       <SidebarNav
         currentRoute={route}
@@ -396,7 +431,22 @@ function HifzShell() {
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
         />
         <PageHeaderBar route={route} onNavigate={navigate} />
-        <main className="min-w-0 flex-1">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">
+          {restoreBannerAr && (
+            <div
+              role="status"
+              className="mx-auto mt-3 flex max-w-5xl items-center justify-between gap-3 rounded-xl border border-[#12694D]/35 bg-[#E9F5F0] px-4 py-2.5 text-xs text-[#0D523C] dark:border-[#5CC4A0]/45 dark:bg-[#112F29] dark:text-[#9BE2C8]"
+            >
+              <span>{restoreBannerAr}</span>
+              <button
+                type="button"
+                onClick={() => setRestoreBannerAr(null)}
+                className="shrink-0 rounded-md px-2 py-1 font-semibold hover:bg-[#12694D]/10 cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          )}
           <Suspense
             fallback={
               <div className="mx-auto max-w-4xl px-4 py-16 text-center text-sm text-[#5A6E85] dark:text-[#8DA3BF]" role="status">
@@ -404,7 +454,7 @@ function HifzShell() {
               </div>
             }
           >
-            {renderPage()}
+            <div key={`hifz-view-${dataRestoreNonce}`}>{renderPage()}</div>
           </Suspense>
         </main>
         <Footer onNavigate={navigate} />

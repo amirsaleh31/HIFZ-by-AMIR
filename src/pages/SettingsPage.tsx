@@ -14,6 +14,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DataFreedomAndAccessibilityPanel } from '../components/settings/DataFreedomAndAccessibilityPanel';
 import { useAudioPlayer } from '../context/AudioPlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { LiveAudioMonitor, type AudioMonitorSnapshot } from '../lib/audio-monitor';
@@ -1072,6 +1073,9 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             )}
           </div>
         </section>
+
+        {/* Sections 6 & 7: Accessibility, Elder/Focus Modes & JSON Data Freedom Backup */}
+        <DataFreedomAndAccessibilityPanel userId={userId} />
       </div>
     </div>
   );

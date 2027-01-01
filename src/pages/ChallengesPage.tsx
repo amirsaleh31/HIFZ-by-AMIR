@@ -52,6 +52,7 @@ import {
   listAccessibleStudyGroups,
   lookupPrivateGroupByIdAndCode,
   reviewAssignmentSubmission,
+  rotateGroupInviteCode,
   submitAssignmentUpdate,
   type StudyGroupAssignmentRecord,
   type StudyGroupMemberRecord,
@@ -95,6 +96,7 @@ export function ChallengesPage({ onNavigate }: ChallengesPageProps) {
   const [assignments, setAssignments] = useState<StudyGroupAssignmentRecord[]>([]);
   const [submissions, setSubmissions] = useState<Record<string, StudyGroupSubmissionRecord[]>>({});
   const [groupFeedback, setGroupFeedback] = useState<string | null>(null);
+  const [rotatingInvite, setRotatingInvite] = useState(false);
 
   // Create group form
   const [newGroupName, setNewGroupName] = useState('');
@@ -414,6 +416,24 @@ export function ChallengesPage({ onNavigate }: ChallengesPageProps) {
       setGroupFeedback('تم نسخ معرّف المجموعة ورمز الدعوة.');
     } catch {
       setGroupFeedback(`المعرّف: ${group.id} · الرمز: ${group.inviteCode}`);
+    }
+  };
+
+  const handleRotateInvite = async (group: StudyGroupRecord) => {
+    setRotatingInvite(true);
+    setGroupFeedback(null);
+    try {
+      const res = await rotateGroupInviteCode({ user, role: currentRole, group });
+      if (!res.ok || !res.inviteCode) {
+        setGroupFeedback(res.errorAr ?? 'تعذر تدوير رمز الدعوة حاليًا.');
+        return;
+      }
+      setGroups((prev) =>
+        prev.map((g) => (g.id === group.id ? { ...g, inviteCode: res.inviteCode! } : g)),
+      );
+      setGroupFeedback(`تم تدوير رمز الدعوة بنجاح إلى: ${res.inviteCode} — وأُبطلت صلاحية الرمز السابق.`);
+    } finally {
+      setRotatingInvite(false);
     }
   };
 
@@ -903,14 +923,30 @@ export function ChallengesPage({ onNavigate }: ChallengesPageProps) {
               </div>
               <div className="flex flex-wrap gap-2">
                 {isTeacherOfActive && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyInvite(activeGroup)}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs cursor-pointer dark:border-[#2B4469] dark:bg-[#0E1C31]"
-                  >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>نسخ الدعوة ({activeGroup.inviteCode})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInvite(activeGroup)}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#C5D0E0] bg-white px-3 text-xs cursor-pointer dark:border-[#2B4469] dark:bg-[#0E1C31]"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>نسخ الدعوة ({activeGroup.inviteCode})</span>
+                    </button>
+                    {activeGroup.visibility === 'private_invite' && (
+                      <button
+                        type="button"
+                        disabled={rotatingInvite}
+                        onClick={() => void handleRotateInvite(activeGroup)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#9A6E1B]/45 bg-[#FAF7F2] px-3 text-xs font-medium text-[#7A5410] cursor-pointer disabled:opacity-60 dark:border-[#E0BC6D]/40 dark:bg-[#1E1C17] dark:text-[#E0BC6D]"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${rotatingInvite ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{rotatingInvite ? 'جارٍ التدوير...' : 'تدوير رمز الدعوة'}</span>
+                      </button>
+                    )}
+                  </>
                 )}
                 {!isMemberOfActive && activeGroup.visibility === 'moderated_open' && (
                   <button

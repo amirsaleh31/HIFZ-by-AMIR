@@ -29,6 +29,7 @@ import {
   type DhikrCategoryId,
   type DhikrDailyProgress,
 } from '../lib/dhikr-journey';
+import { getScopedNotifiedDateKey } from '../lib/local-data-isolation';
 import { syncDhikrProgressWithCloud } from '../lib/platform-sync';
 
 export function shouldTriggerInSessionReminder(params: {
@@ -56,8 +57,6 @@ export function shouldTriggerInSessionReminder(params: {
     dateKey,
   };
 }
-
-const NOTIFIED_DATE_KEY = 'hifz_dhikr_notified_date_v1';
 
 export function DhikrPage() {
   const { user } = useAuth();
@@ -93,10 +92,11 @@ export function DhikrPage() {
 
   useEffect(() => {
     if (!progress.reminderEnabled || notifPermission !== 'granted') return;
+    const notifiedDateKey = getScopedNotifiedDateKey(userId);
     const checkNow = () => {
       let lastKey: string | null = null;
       try {
-        lastKey = localStorage.getItem(NOTIFIED_DATE_KEY);
+        lastKey = localStorage.getItem(notifiedDateKey);
       } catch {
         // ignore storage errors
       }
@@ -108,7 +108,7 @@ export function DhikrPage() {
       });
       if (!res.shouldFire) return;
       try {
-        localStorage.setItem(NOTIFIED_DATE_KEY, res.dateKey);
+        localStorage.setItem(notifiedDateKey, res.dateKey);
       } catch {
         // ignore storage errors
       }
@@ -125,7 +125,7 @@ export function DhikrPage() {
     checkNow();
     const timer = window.setInterval(checkNow, 30_000);
     return () => window.clearInterval(timer);
-  }, [progress.reminderEnabled, progress.reminderTime, notifPermission]);
+  }, [progress.reminderEnabled, progress.reminderTime, notifPermission, userId]);
 
   const handleRequestNotifPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {

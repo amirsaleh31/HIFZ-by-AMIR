@@ -225,8 +225,17 @@ export function AdminPage() {
       setReviewMsg(`تم تحديث حالة «${item.title}» إلى «${REVIEW_STATUS_LABELS_AR[status]}» وحفظ القرار البشري.`);
       void fetchContentReviewHistory(30).then(setHistoryRows);
     } catch (error) {
-      setReviewMsg('تعذر حفظ قرار المراجعة الآن. تأكد من الاتصال وصلاحية الحساب الموثق.');
-      handleFirestoreError(error, OperationType.WRITE, `content_reviews/${item.id}`);
+      const errText = error instanceof Error && error.message.trim() ? error.message.trim() : '';
+      setReviewMsg(
+        errText.includes('ممنوع') || errText.includes('مفقود')
+          ? errText
+          : 'تعذر حفظ قرار المراجعة وسجل التدقيق معًا. لم يُعتمد أي تغيير جزئي.',
+      );
+      console.error('Review decision save failed:', {
+        itemId: item.id,
+        status,
+        reason: errText.slice(0, 180) || 'unknown',
+      });
     } finally {
       setSavingId(null);
     }

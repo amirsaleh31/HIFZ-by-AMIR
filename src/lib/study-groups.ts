@@ -1,19 +1,23 @@
 import type { User } from 'firebase/auth';
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { isOfflineOrUnavailableError } from './firestore-errors';
+import { getScopedStorageKey } from './local-data-isolation';
 import type { PlatformRole } from './rbac';
 
 export const STUDY_GROUP_LIMITS = {
@@ -109,21 +113,26 @@ export function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
 }
 
-export function generateInviteCode(seed = ''): string {
+export function generateInviteCode(_seed = ''): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  const source = `${seed}${Date.now()}${Math.random()}`;
-  let h = 2166136261;
-  for (let i = 0; i < source.length; i++) {
-    h ^= source.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+  const len = STUDY_GROUP_LIMITS.inviteCodeLen;
+  const maxByte = Math.floor(256 / alphabet.length) * alphabet.length; // unbiased rejection threshold (256 % 32 === 0)
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    let out = '';
+    const buf = new Uint8Array(len * 2);
+    while (out.length < len) {
+      cryptoApi.getRandomValues(buf);
+      for (let i = 0; i < buf.length && out.length < len; i++) {
+        const val = buf[i];
+        if (val < maxByte) {
+          out += alphabet[val % alphabet.length];
+        }
+      }
+    }
+    return out;
   }
-  for (let i = 0; i < STUDY_GROUP_LIMITS.inviteCodeLen; i++) {
-    const idx = Math.abs(h ^ (i * 2654435761)) % alphabet.length;
-    out += alphabet[idx];
-    h = Math.imul(h ^ idx, 16777619);
-  }
-  return out;
+  throw new Error('بيئة التشغيل الحالية لا تدعم التوليد العشوائي الآمن لرمز الدعوة.');
 }
 
 export function validateCreateGroupInput(input: {
@@ -206,10 +215,10 @@ function emptyLocalBundle(): LocalStudyGroupsBundle {
   };
 }
 
-export function loadLocalStudyGroupsBundle(): LocalStudyGroupsBundle {
+export function loadLocalStudyGroupsBundle(uid?: string | null): LocalStudyGroupsBundle {
   if (typeof window === 'undefined') return emptyLocalBundle();
   try {
-    const raw = window.localStorage.getItem(LOCAL_GROUPS_KEY);
+    const raw = window.localStorage.getItem(getScopedStorageKey(LOCAL_GROUPS_KEY, uid));
     if (!raw) return emptyLocalBundle();
     const parsed = JSON.parse(raw) as Partial<LocalStudyGroupsBundle>;
     return {
@@ -230,10 +239,10 @@ export function loadLocalStudyGroupsBundle(): LocalStudyGroupsBundle {
   }
 }
 
-export function saveLocalStudyGroupsBundle(bundle: LocalStudyGroupsBundle): void {
+export function saveLocalStudyGroupsBundle(bundle: LocalStudyGroupsBundle, uid?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(LOCAL_GROUPS_KEY, JSON.stringify(bundle));
+    window.localStorage.setItem(getScopedStorageKey(LOCAL_GROUPS_KEY, uid), JSON.stringify(bundle));
   } catch {
     // ignore storage quota errors
   }
@@ -290,7 +299,8 @@ export async function listAccessibleStudyGroups(
           teacherUid: String(x.teacherUid || ''),
           teacherDisplayName: String(x.teacherDisplayName || 'معلم'),
           visibility: x.visibility === 'moderated_open' ? 'moderated_open' : 'private_invite',
-          inviteCode: String(x.inviteCode || ''),
+          // Secret inviteCode lives ONLY in teacher/admin-only `private/access` (never on public doc)
+          inviteCode: '',
           maxMembers: Number(x.maxMembers || 25),
           memberCount: Number(x.memberCount || 1),
           active: x.active !== false,
@@ -391,36 +401,50 @@ export async function createStudyGroup(params: {
 
   if (canUseCloud(params.user)) {
     try {
-      await setDoc(doc(db, 'study_groups', groupId), {
+      const batch = writeBatch(db);
+      // Public/listable group doc intentionally omits `inviteCode`
+      batch.set(doc(db, 'study_groups', groupId), {
         nameAr: record.nameAr,
         descriptionAr: record.descriptionAr,
         rulesAr: record.rulesAr,
         teacherUid: params.user.uid,
         teacherDisplayName: safeTeacherName,
         visibility: record.visibility,
-        inviteCode: record.inviteCode,
         maxMembers: record.maxMembers,
         memberCount: 1,
         active: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await setDoc(doc(db, 'study_groups', groupId, 'members', params.user.uid), {
+      // Secret invite code stored strictly in teacher/admin-only `private/access`
+      batch.set(doc(db, 'study_groups', groupId, 'private', 'access'), {
+        teacherUid: params.user.uid,
+        inviteCode: record.inviteCode,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'study_groups', groupId, 'members', params.user.uid), {
         groupId,
         memberUid: params.user.uid,
         displayName: safeTeacherName,
         role: 'teacher',
         joinedAt: serverTimestamp(),
       });
+      await batch.commit();
       const cloudRecord: StudyGroupRecord = { ...record, source: 'cloud' };
       const bundle = loadLocalStudyGroupsBundle();
       bundle.groups = [cloudRecord, ...bundle.groups.filter((g) => g.id !== groupId)];
       bundle.membersByGroup[groupId] = [teacherMember];
       saveLocalStudyGroupsBundle(bundle);
       return { ok: true, group: cloudRecord, source: 'cloud' };
-    } catch {
-      persistLocal();
-      return { ok: true, group: record, source: 'local' };
+    } catch (err) {
+      // Never mask cloud permission/rule failures as a successful save
+      return {
+        ok: false,
+        source: 'cloud',
+        errorAr: isOfflineOrUnavailableError(err)
+          ? 'تعذر الوصول إلى السحابة حاليًا لإنشاء المجموعة. حاول مجددًا عند توفر الاتصال.'
+          : 'تعذر إنشاء المجموعة على السحابة. تحقق من صلاحية المعلم وتوثيق البريد وقواعد الأمان.',
+      };
     }
   }
 
@@ -474,18 +498,32 @@ export async function joinStudyGroup(params: {
 
   if (canUseCloud(params.user) && params.group.source === 'cloud') {
     try {
-      await setDoc(doc(db, 'study_groups', params.group.id, 'members', uid), {
+      const batch = writeBatch(db);
+      const cleanCode = (params.inviteCode ?? '').trim().toUpperCase();
+      if (params.group.visibility === 'private_invite' && cleanCode.length >= 6) {
+        batch.set(doc(db, 'study_groups', params.group.id, 'join_proofs', uid), {
+          groupId: params.group.id,
+          memberUid: uid,
+          inviteCode: cleanCode,
+          createdAt: serverTimestamp(),
+        });
+      }
+      batch.set(doc(db, 'study_groups', params.group.id, 'members', uid), {
         groupId: params.group.id,
         memberUid: uid,
         displayName: safeName,
         role: 'member',
-        inviteCode: (params.inviteCode ?? '').trim().toUpperCase(),
         joinedAt: serverTimestamp(),
       });
+      batch.update(doc(db, 'study_groups', params.group.id), {
+        memberCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
       persistLocal();
       return { ok: true, source: 'cloud' };
     } catch {
-      return { ok: false, errorAr: 'تعذر الانضمام السحابي الآن. تحقق من صلاحيات المجموعة أو الاتصال.' };
+      return { ok: false, errorAr: 'تعذر الانضمام السحابي الآن. تحقق من السعة أو صلاحيات المجموعة أو الاتصال.' };
     }
   }
 
@@ -521,7 +559,22 @@ export async function leaveOrRemoveMember(params: {
 
   if (canUseCloud(params.user) && params.group.source === 'cloud') {
     try {
-      await deleteDoc(doc(db, 'study_groups', params.group.id, 'members', params.targetMemberUid));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'study_groups', params.group.id, 'members', params.targetMemberUid));
+      batch.delete(doc(db, 'study_groups', params.group.id, 'join_proofs', params.targetMemberUid));
+      if (isSelf) {
+        batch.update(doc(db, 'study_groups', params.group.id), {
+          memberCount: increment(-1),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(doc(db, 'study_groups', params.group.id), {
+          memberCount: increment(-1),
+          lastRemovedUid: params.targetMemberUid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
       removeLocal();
       return { ok: true };
     } catch {
@@ -531,6 +584,39 @@ export async function leaveOrRemoveMember(params: {
 
   removeLocal();
   return { ok: true };
+}
+
+/**
+ * Allows the group's owning teacher (or super_admin) to rotate the secret invite code
+ * in teacher-only `private/access`, immediately invalidating previous codes and proofs.
+ */
+export async function rotateGroupInviteCode(params: {
+  user: User | null;
+  role: PlatformRole;
+  group: StudyGroupRecord;
+}): Promise<{ ok: boolean; inviteCode?: string; errorAr?: string }> {
+  const uid = params.user?.uid ?? 'guest';
+  if (uid !== params.group.teacherUid && params.role !== 'super_admin') {
+    return { ok: false, errorAr: 'تدوير رمز الدعوة محصور بمعلم المجموعة أو مالك المنصة فقط.' };
+  }
+  const newCode = generateInviteCode(params.group.nameAr);
+  if (canUseCloud(params.user) && params.group.source === 'cloud') {
+    try {
+      await updateDoc(doc(db, 'study_groups', params.group.id, 'private', 'access'), {
+        teacherUid: params.group.teacherUid,
+        inviteCode: newCode,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      return { ok: false, errorAr: 'تعذر تدوير رمز الدعوة على السحابة حاليًا.' };
+    }
+  }
+  const bundle = loadLocalStudyGroupsBundle();
+  bundle.groups = bundle.groups.map((g) =>
+    g.id === params.group.id ? { ...g, inviteCode: newCode, updatedAtIso: new Date().toISOString() } : g,
+  );
+  saveLocalStudyGroupsBundle(bundle);
+  return { ok: true, inviteCode: newCode };
 }
 
 export async function fetchGroupDetails(params: {
@@ -716,9 +802,13 @@ export async function createGroupAssignment(params: {
       });
       persistLocal();
       return { ok: true, assignment };
-    } catch {
-      persistLocal();
-      return { ok: true, assignment };
+    } catch (err) {
+      return {
+        ok: false,
+        errorAr: isOfflineOrUnavailableError(err)
+          ? 'تعذر حفظ الواجب لعدم توفر الاتصال بالسحابة حاليًا.'
+          : 'رفضت السحابة إنشاء الواجب. تحقق من صلاحية معلم المجموعة.',
+      };
     }
   }
 
@@ -781,9 +871,13 @@ export async function submitAssignmentUpdate(params: {
       }
       persistLocal();
       return { ok: true, submission: sub };
-    } catch {
-      persistLocal();
-      return { ok: true, submission: sub };
+    } catch (err) {
+      return {
+        ok: false,
+        errorAr: isOfflineOrUnavailableError(err)
+          ? 'تعذر تسليم الواجب لعدم توفر الاتصال بالسحابة حاليًا.'
+          : 'تعذر حفظ تسليم الواجب على السحابة. تحقق من عضويتك وصلاحياتك.',
+      };
     }
   }
 
@@ -854,9 +948,14 @@ export async function reviewAssignmentSubmission(params: {
       });
       persistLocal();
       return { ok: true, submission: updated, source: 'cloud' };
-    } catch {
-      persistLocal();
-      return { ok: true, submission: updated, source: 'local' };
+    } catch (err) {
+      return {
+        ok: false,
+        source: 'cloud',
+        errorAr: isOfflineOrUnavailableError(err)
+          ? 'تعذر حفظ الملاحظة لعدم توفر الاتصال بالسحابة حاليًا.'
+          : 'تعذر تحديث حالة المراجعة على السحابة. تحقق من صلاحية المعلم.',
+      };
     }
   }
 
@@ -864,11 +963,16 @@ export async function reviewAssignmentSubmission(params: {
   return { ok: true, submission: updated, source: 'local' };
 }
 
+/**
+ * Looks up a local-only study group by ID and invite code.
+ * Cloud `private_invite` groups never expose `inviteCode` on public documents;
+ * use `joinPrivateCloudGroupByIdAndCode` so Firestore verifies the invite code server-side.
+ */
 export async function lookupPrivateGroupByIdAndCode(params: {
   user: User | null;
   groupId: string;
   inviteCode: string;
-}): Promise<{ ok: boolean; group?: StudyGroupRecord; errorAr?: string }> {
+}): Promise<{ ok: boolean; group?: StudyGroupRecord; requiresDirectCloudJoin?: boolean; errorAr?: string }> {
   const cleanId = sanitizeId(params.groupId.trim());
   const cleanCode = params.inviteCode.trim().toUpperCase();
   if (!cleanId || cleanCode.length < 6) {
@@ -876,7 +980,7 @@ export async function lookupPrivateGroupByIdAndCode(params: {
   }
   const bundle = loadLocalStudyGroupsBundle();
   const localHit = bundle.groups.find((g) => g.id === cleanId);
-  if (localHit) {
+  if (localHit && localHit.source !== 'cloud') {
     if (!matchesInviteCode(localHit.inviteCode, cleanCode)) {
       return { ok: false, errorAr: 'رمز الدعوة لا يطابق هذه المجموعة.' };
     }
@@ -885,37 +989,13 @@ export async function lookupPrivateGroupByIdAndCode(params: {
   if (!canUseCloud(params.user)) {
     return { ok: false, errorAr: 'لم يُعثر على المجموعة محليًا. سجّل دخولك للبحث السحابي.' };
   }
-  try {
-    const snap = await getDoc(doc(db, 'study_groups', cleanId));
-    if (!snap.exists()) {
-      return { ok: false, errorAr: 'لم يُعثر على مجموعة بهذا المعرّف.' };
-    }
-    const x = snap.data();
-    if (!matchesInviteCode(String(x.inviteCode || ''), cleanCode)) {
-      return { ok: false, errorAr: 'رمز الدعوة غير صحيح.' };
-    }
-    return {
-      ok: true,
-      group: {
-        id: snap.id,
-        nameAr: String(x.nameAr || ''),
-        descriptionAr: String(x.descriptionAr || ''),
-        rulesAr: String(x.rulesAr || ''),
-        teacherUid: String(x.teacherUid || ''),
-        teacherDisplayName: String(x.teacherDisplayName || 'معلم'),
-        visibility: x.visibility === 'moderated_open' ? 'moderated_open' : 'private_invite',
-        inviteCode: String(x.inviteCode || ''),
-        maxMembers: Number(x.maxMembers || 25),
-        memberCount: Number(x.memberCount || 1),
-        active: x.active !== false,
-        createdAtIso: '',
-        updatedAtIso: '',
-        source: 'cloud',
-      },
-    };
-  } catch {
-    return { ok: false, errorAr: 'المجموعة خاصة؛ سيتم التحقق من رمز الدعوة عبر الخادم عند الانضمام المباشر.' };
-  }
+  // Cloud private_invite groups keep inviteCode strictly inside teacher-only `private/access`.
+  // Never attempt to read `inviteCode` from public `study_groups/{groupId}`.
+  return {
+    ok: false,
+    requiresDirectCloudJoin: true,
+    errorAr: 'يتم التحقق من رمز الدعوة عبر الخادم مباشرة عند الانضمام دون كشف بيانات المجموعة.',
+  };
 }
 
 /**
@@ -940,14 +1020,27 @@ export async function joinPrivateCloudGroupByIdAndCode(params: {
 
   const safeName = (params.displayName || 'متعلم').trim().slice(0, STUDY_GROUP_LIMITS.maxDisplayNameLen);
   try {
-    await setDoc(doc(db, 'study_groups', cleanId, 'members', params.user.uid), {
+    const batch = writeBatch(db);
+    // Proof doc is self/teacher/admin-only and validated against `private/access`
+    batch.set(doc(db, 'study_groups', cleanId, 'join_proofs', params.user.uid), {
+      groupId: cleanId,
+      memberUid: params.user.uid,
+      inviteCode: cleanCode,
+      createdAt: serverTimestamp(),
+    });
+    // Public member doc stores zero inviteCode secret
+    batch.set(doc(db, 'study_groups', cleanId, 'members', params.user.uid), {
       groupId: cleanId,
       memberUid: params.user.uid,
       displayName: safeName,
       role: 'member',
-      inviteCode: cleanCode,
       joinedAt: serverTimestamp(),
     });
+    batch.update(doc(db, 'study_groups', cleanId), {
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
     const snap = await getDoc(doc(db, 'study_groups', cleanId));
     if (!snap.exists()) {
       return { ok: false, errorAr: 'تم التحقق لكن تعذر قراءة بيانات المجموعة حاليًا.' };
@@ -961,7 +1054,7 @@ export async function joinPrivateCloudGroupByIdAndCode(params: {
       teacherUid: String(x.teacherUid || ''),
       teacherDisplayName: String(x.teacherDisplayName || 'معلم'),
       visibility: x.visibility === 'moderated_open' ? 'moderated_open' : 'private_invite',
-      inviteCode: String(x.inviteCode || ''),
+      inviteCode: '',
       maxMembers: Number(x.maxMembers || 25),
       memberCount: Number(x.memberCount || 1),
       active: x.active !== false,
@@ -991,7 +1084,125 @@ export async function joinPrivateCloudGroupByIdAndCode(params: {
   } catch {
     return {
       ok: false,
-      errorAr: 'تعذر الانضمام إلى المجموعة الخاصة. تحقق من صحة المعرّف ورمز الدعوة وتوثيق بريدك.',
+      errorAr: 'تعذر الانضمام إلى المجموعة الخاصة. تحقق من صحة المعرّف ورمز الدعوة وسعة المجموعة وتوثيق بريدك.',
     };
+  }
+}
+
+/**
+ * Deletes a teacher-owned study group together with ALL paginated child collections
+ * (`submissions` -> `assignments` -> `join_proofs` -> `private/access` -> `members` + group doc in atomic batch).
+ * Surfaces errors rather than silently hiding incomplete deletions.
+ */
+export async function deleteStudyGroupWithChildren(groupId: string): Promise<void> {
+  const cleanId = sanitizeId(groupId);
+  if (!cleanId) return;
+
+  // 1. Delete all assignments and their submissions (paginated beyond 100)
+  for (let page = 0; page < 20; page++) {
+    const assignmentsSnap = await getDocs(
+      query(collection(db, 'study_groups', cleanId, 'assignments'), limit(100)),
+    );
+    if (assignmentsSnap.empty) break;
+    for (const assignDoc of assignmentsSnap.docs) {
+      for (let subPage = 0; subPage < 20; subPage++) {
+        const subsSnap = await getDocs(
+          query(collection(db, 'study_groups', cleanId, 'assignments', assignDoc.id, 'submissions'), limit(100)),
+        );
+        if (subsSnap.empty) break;
+        const subBatch = writeBatch(db);
+        for (const subDoc of subsSnap.docs) {
+          subBatch.delete(doc(db, 'study_groups', cleanId, 'assignments', assignDoc.id, 'submissions', subDoc.id));
+        }
+        await subBatch.commit();
+        if (subsSnap.size < 100) break;
+      }
+      await deleteDoc(doc(db, 'study_groups', cleanId, 'assignments', assignDoc.id));
+    }
+    if (assignmentsSnap.size < 100) break;
+  }
+
+  // 2. Delete private access doc if present (ignore only missing doc)
+  try {
+    await deleteDoc(doc(db, 'study_groups', cleanId, 'private', 'access'));
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code).toLowerCase()
+        : '';
+    if (code !== 'not-found') {
+      throw err;
+    }
+  }
+
+  // 3. Delete members, join_proofs, and parent group doc atomically (max 50 members per group rule)
+  const membersSnap = await getDocs(query(collection(db, 'study_groups', cleanId, 'members'), limit(100)));
+  const finalBatch = writeBatch(db);
+  for (const memberDoc of membersSnap.docs) {
+    finalBatch.delete(doc(db, 'study_groups', cleanId, 'join_proofs', memberDoc.id));
+    finalBatch.delete(doc(db, 'study_groups', cleanId, 'members', memberDoc.id));
+  }
+  finalBatch.delete(doc(db, 'study_groups', cleanId));
+  await finalBatch.commit();
+}
+
+/**
+ * Removes a student's own cloud memberships, join proofs, and local-known submissions
+ * across ALL devices using a `collectionGroup('members')` query (falling back to local list).
+ * Each cloud membership delete atomically decrements `memberCount` by 1.
+ */
+export async function cleanupStudentGroupRecords(studentUid: string): Promise<void> {
+  if (!studentUid) return;
+  const processedGroups = new Set<string>();
+  const bundle = loadLocalStudyGroupsBundle(studentUid);
+
+  // 1. Cross-device cloud discovery via collectionGroup
+  try {
+    const memberGroupsSnap = await getDocs(
+      query(collectionGroup(db, 'members'), where('memberUid', '==', studentUid), limit(50)),
+    );
+    for (const mDoc of memberGroupsSnap.docs) {
+      const data = mDoc.data();
+      if (data.role !== 'member') continue;
+      const groupId = sanitizeId(String(data.groupId || mDoc.ref.parent.parent?.id || ''));
+      if (!groupId || processedGroups.has(groupId)) continue;
+      processedGroups.add(groupId);
+
+      // Delete own submission in any local-known assignments for this group
+      const assignments = bundle.assignmentsByGroup[groupId] ?? [];
+      for (const a of assignments) {
+        await deleteDoc(doc(db, 'study_groups', groupId, 'assignments', a.id, 'submissions', studentUid)).catch(() => {});
+      }
+
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'study_groups', groupId, 'members', studentUid));
+      batch.delete(doc(db, 'study_groups', groupId, 'join_proofs', studentUid));
+      batch.update(doc(db, 'study_groups', groupId), {
+        memberCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit().catch(() => {});
+    }
+  } catch {
+    // Fallback to local-known memberships if offline or rules not yet deployed
+  }
+
+  // 2. Fallback for any local-known cloud groups not returned by collectionGroup
+  for (const group of bundle.groups) {
+    if (group.source !== 'cloud' || group.teacherUid === studentUid || processedGroups.has(group.id)) continue;
+    const isMember = (bundle.membersByGroup[group.id] ?? []).some((m) => m.memberUid === studentUid);
+    if (!isMember) continue;
+    const assignments = bundle.assignmentsByGroup[group.id] ?? [];
+    for (const a of assignments) {
+      await deleteDoc(doc(db, 'study_groups', group.id, 'assignments', a.id, 'submissions', studentUid)).catch(() => {});
+    }
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'study_groups', group.id, 'members', studentUid));
+    batch.delete(doc(db, 'study_groups', group.id, 'join_proofs', studentUid));
+    batch.update(doc(db, 'study_groups', group.id), {
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit().catch(() => {});
   }
 }

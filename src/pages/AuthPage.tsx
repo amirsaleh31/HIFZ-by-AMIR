@@ -12,6 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { HifzLogo } from '../components/common/HifzLogo';
 import { useAuth } from '../context/AuthContext';
+import { clearUserLocalData } from '../lib/local-data-isolation';
 import { getAuthErrorInfo, type AuthErrorInfo } from '../lib/auth-errors';
 import {
   computePasswordStrength,
@@ -426,13 +427,20 @@ export function AuthPage({ onNavigate }: AuthPageProps) {
     setFeedback(null);
     setGoogleFeedback(null);
     setGoogleErrorInfo(null);
+    const signingOutUid = auth.currentUser?.uid ?? null;
     try {
       await signOut(auth);
+      if (signingOutUid) {
+        clearUserLocalData(signingOutUid);
+      }
       setMode('login');
       setPassword('');
       setConfirmPassword('');
       setFieldErrors({});
-      setFeedback({ type: 'ok', text: 'تم تسجيل الخروج من حسابك بنجاح.' });
+      setFeedback({
+        type: 'ok',
+        text: 'تم تسجيل الخروج وتنظيف بيانات جلستك المحلية الخاصة بأمان دون المساس بحسابات أخرى.',
+      });
     } catch (err) {
       const info = getAuthErrorInfo(err, 'email');
       setFeedback({ type: 'err', text: info.message });

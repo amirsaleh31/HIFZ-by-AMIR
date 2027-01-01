@@ -71,6 +71,7 @@ export const ASK_GEMINI_TIMEOUT_MS = 14_000;
 export const ASK_CIRCUIT_COOLDOWN_MS = 5 * 60_000;
 const ASK_RATE_LIMIT = 10;
 const ASK_RATE_WINDOW_MS = 60_000;
+const ASK_DAILY_CAP = Math.max(10, Number(process.env.ASK_DAILY_CAP || 120));
 const ASK_CACHE_TTL_MS = 15 * 60_000;
 
 const ASK_MODEL_NAME = 'gemini-helium';
@@ -79,14 +80,22 @@ let cachedServerQuran: ServerQuranCache | null = null;
 let askCircuitOpenUntil = 0;
 let askDedicatedAi: GoogleGenAI | null = null;
 let askDedicatedKeyHash = '';
+let askDailyDayKey = '';
+let askDailyCount = 0;
 
 const askRateMap = new Map<string, number[]>();
 const askResponseCache = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
+
+function getAskUtcDayKey(nowMs: number): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
 
 export function resetAskServerStateForTests(): void {
   askCircuitOpenUntil = 0;
   askRateMap.clear();
   askResponseCache.clear();
+  askDailyDayKey = '';
+  askDailyCount = 0;
   askDedicatedAi = null;
   askDedicatedKeyHash = '';
 }
@@ -267,21 +276,30 @@ export function getVerifiedServerQuran(): ServerQuranCache | null {
   }
 }
 
-function checkAskRateLimit(ip: string): boolean {
+function checkAskRateLimit(ip: string): { ok: boolean; reason?: 'per_ip_minute' | 'daily_budget' } {
   const now = Date.now();
+  const dayKey = getAskUtcDayKey(now);
+  if (askDailyDayKey !== dayKey) {
+    askDailyDayKey = dayKey;
+    askDailyCount = 0;
+  }
+  if (askDailyCount >= ASK_DAILY_CAP) {
+    return { ok: false, reason: 'daily_budget' };
+  }
   const list = (askRateMap.get(ip) ?? []).filter((t) => now - t < ASK_RATE_WINDOW_MS);
   if (list.length >= ASK_RATE_LIMIT) {
     askRateMap.set(ip, list);
-    return false;
+    return { ok: false, reason: 'per_ip_minute' };
   }
   list.push(now);
   askRateMap.set(ip, list);
+  askDailyCount += 1;
   if (askRateMap.size > 500) {
     for (const [k, v] of askRateMap) {
       if (v.every((t) => now - t >= ASK_RATE_WINDOW_MS)) askRateMap.delete(k);
     }
   }
-  return true;
+  return { ok: true };
 }
 
 /**
@@ -532,7 +550,10 @@ export async function handleAskReligionRequest(
   }
 
   const clientIp = (input.clientIp || 'anon').trim() || 'anon';
-  if (!checkAskRateLimit(clientIp)) {
+  const rate = checkAskRateLimit(clientIp);
+  if (!rate.ok) {
+    const isDaily = rate.reason === 'daily_budget';
+    const retryAfterSeconds = isDaily ? 3600 : 60;
     logAskEvent({
       level: 'warn',
       requestId,
@@ -540,14 +561,22 @@ export async function handleAskReligionRequest(
       httpStatus: 429,
       envConfigured: true,
       errorType: 'rate_limit',
+      detail: isDaily ? 'daily_budget_reached' : 'per_ip_minute',
     });
     return {
       status: 429,
-      headers: { ...JSON_CONTENT_HEADER, 'Retry-After': '60' },
+      headers: {
+        ...JSON_CONTENT_HEADER,
+        'Retry-After': String(retryAfterSeconds),
+        'X-RateLimit-Scope': 'process-memory-only',
+      },
       body: {
-        error: 'تم بلوغ الحد المؤقت للأسئلة في الدقيقة الواحدة؛ يرجى الانتظار قليلًا ثم إعادة المحاولة.',
-        code: 'client_rate_limited',
-        retryAfterSeconds: 60,
+        error: isDaily
+          ? 'تم بلوغ السقف اليومي المؤقت لطلبات البحث الخارجي على هذا الخادم؛ يمكنك الاعتماد على الأدلة المحلية الموثقة.'
+          : 'تم بلوغ الحد المؤقت للأسئلة في الدقيقة الواحدة؛ يرجى الانتظار قليلًا ثم إعادة المحاولة.',
+        code: isDaily ? 'daily_budget_reached' : 'client_rate_limited',
+        retryAfterSeconds,
+        rateLimitScope: 'process-memory-only',
       },
     };
   }
@@ -856,7 +885,7 @@ export async function handleAskReligionRequest(
 
     return {
       status: 200,
-      headers: { ...JSON_CONTENT_HEADER },
+      headers: { ...JSON_CONTENT_HEADER, 'X-RateLimit-Scope': 'process-memory-only' },
       body: payload,
     };
   } catch (err: unknown) {
@@ -885,8 +914,12 @@ export async function handleAskReligionRequest(
     return {
       status: classified.status,
       headers: classified.retryAfterSeconds
-        ? { ...JSON_CONTENT_HEADER, 'Retry-After': String(classified.retryAfterSeconds) }
-        : { ...JSON_CONTENT_HEADER },
+        ? {
+            ...JSON_CONTENT_HEADER,
+            'X-RateLimit-Scope': 'process-memory-only',
+            'Retry-After': String(classified.retryAfterSeconds),
+          }
+        : { ...JSON_CONTENT_HEADER, 'X-RateLimit-Scope': 'process-memory-only' },
       body: {
         error: classified.userMessage,
         code: classified.code,

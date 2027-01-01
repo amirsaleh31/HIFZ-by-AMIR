@@ -7,6 +7,48 @@ import {
   type MushafMeta,
 } from '../src/lib/mushaf-meta';
 import type { QuranBundle } from '../src/lib/quran-loader';
+import { normalizeAccessibilityPrefs } from '../src/lib/accessibility-prefs';
+import {
+  buildBackupPayloadFromEntries,
+  isAllowedBackupKey,
+  previewBackupDiff,
+  verifyAndParseBackupJson,
+} from '../src/lib/data-freedom';
+import {
+  buildHifzRescuePlan,
+  buildMemorizationFingerprint,
+  buildQuranMasteryMap,
+  buildQuranQuizQuestions,
+} from '../src/lib/hifz-intelligence';
+import {
+  BACKUP_ALLOWED_KEY_PREFIXES,
+  BACKUP_EXACT_KEYS,
+  clearUserLocalData,
+  getActiveLocalScope,
+  getScopedNotifiedDateKey,
+  getScopedStorageKey,
+  isKeyOwnedByScope,
+  setActiveLocalScope,
+} from '../src/lib/local-data-isolation';
+import {
+  STUDY_GROUP_LIMITS,
+  lookupPrivateGroupByIdAndCode,
+} from '../src/lib/study-groups';
+import {
+  clearPinLockoutState,
+  getPinLockoutRemainingSeconds,
+  isLegacyParentPinHash,
+  MAX_PIN_ATTEMPTS,
+  recordPinFailure,
+} from '../src/lib/kids-progress';
+import { validateContentReviewDecision } from '../src/lib/content-governance';
+import { isTrustedOwnerIdentity } from '../src/lib/rbac';
+import { parseTrustProxyHops, resolveTrustedClientIp } from '../src/server/client-ip';
+import {
+  handleAskReligionRequest,
+  resetAskServerStateForTests,
+} from '../src/server/ask-religion-core';
+import { resetAssistantServerStateForTests } from '../src/server/assistant-core';
 import {
   classifySpeechRecognitionError,
   getAsrRestartDelayMs,
@@ -761,10 +803,14 @@ async function main() {
   assert.equal(fullCatalog.filter((x) => x.category === 'games').length, 20);
 
   // ── Stage 16: Unified Default Reciter (Single Source of Truth) ──────────
-  const makeMemStorage = (): StorageLike & { data: Map<string, string> } => {
+  const makeMemStorage = (): StorageLike & { data: Map<string, string>; readonly length: number; key: (i: number) => string | null } => {
     const data = new Map<string, string>();
     return {
       data,
+      get length() {
+        return data.size;
+      },
+      key: (i: number) => Array.from(data.keys())[i] ?? null,
       getItem: (k: string) => (data.has(k) ? data.get(k)! : null),
       setItem: (k: string, v: string) => {
         data.set(k, v);
@@ -1825,7 +1871,535 @@ async function main() {
   assert.equal(kidsVisible.some((x) => x.id === 'dh-m1'), false);
   assert.equal(kidsVisible.some((x) => x.id === 'dh-d3'), false);
 
-  console.log('✓ All HIFZ integrated platform tests (Stages 1–22: including Verified Adhkar Auto-Publishing, Source/Grade/Narrator/URL Enforcement, Zero Duplication, and Tanzil v1.1 Cross-Check) passed.');
+  // =========================================================================
+  // STAGE 23: HIFZ Intelligence, Rescue Plan, Data Freedom, Accessibility,
+  //           CSPRNG Invite Codes, Local Isolation & /api/assistant Hardening
+  // =========================================================================
+  const intelStore = {
+    sessions: [
+      {
+        id: 's1',
+        surahNumber: 1,
+        startAyah: 1,
+        endAyah: 7,
+        memorizedCount: 7,
+        mistakeCount: 0,
+        masteryLevel: 5,
+        status: 'memorized' as const,
+        createdAtIso: new Date().toISOString(),
+      },
+    ],
+    revisions: [
+      {
+        id: 'r1',
+        surahNumber: 2,
+        startAyah: 1,
+        endAyah: 5,
+        intervalDays: 1,
+        easeFactor: 2.3,
+        qualityScore: 2,
+        dueDateIso: new Date(Date.now() - 86_400_000).toISOString(),
+        needsHardReview: true,
+        consecutiveClean: 0,
+        updatedAtIso: new Date().toISOString(),
+      },
+      {
+        id: 'r2',
+        surahNumber: 112,
+        startAyah: 1,
+        endAyah: 4,
+        intervalDays: 1,
+        easeFactor: 2.5,
+        qualityScore: 3,
+        dueDateIso: new Date(Date.now() - 3_600_000).toISOString(),
+        needsHardReview: false,
+        consecutiveClean: 1,
+        updatedAtIso: new Date().toISOString(),
+      },
+    ],
+    recitationSessions: [
+      {
+        id: 'rec1',
+        surahNumber: 1,
+        startAyah: 1,
+        endAyah: 7,
+        matchRatio: 0.94,
+        wordsToReviewCount: 1,
+        promptedCount: 0,
+        durationSec: 120,
+        transcriptPreview: 'الحمد لله رب العالمين',
+        matchedCount: 28,
+        totalWords: 29,
+        mastered: true,
+        createdAtIso: new Date().toISOString(),
+      },
+    ],
+    difficultWords: [
+      {
+        id: 'dw1',
+        surahNumber: 2,
+        ayahNumber: 3,
+        wordIndex: 2,
+        wordText: 'يُنفِقُونَ',
+        errorCount: 2,
+        sessionCount: 1,
+        lastErrorType: 'substitution' as const,
+        resolved: false,
+        updatedAtIso: new Date().toISOString(),
+      },
+    ],
+    dailyActivity: {
+      [new Date().toISOString().slice(0, 10)]: 7,
+    },
+    listeningSeconds: 300,
+    achievements: [],
+    errorLogs: [],
+    promptedWords: [],
+    syncedIds: { sessions: [], revisions: [], recitationSessions: [], difficultWords: [] },
+    lastSyncedAtIso: null,
+    plan: { dailyAyahGoal: 5, daysPerWeek: 5, targetAyahs: 100, startDateIso: new Date().toISOString().slice(0, 10) },
+  };
+
+  const fullQuranBundle = dhikrQuranBundle as unknown as QuranBundle;
+  const masteryMap = buildQuranMasteryMap(intelStore, undefined, fullQuranBundle);
+  assert.equal(masteryMap.totalSurahs, 114);
+  assert.equal(masteryMap.totalJuz, 30);
+  assert.equal(masteryMap.surahs[0].state, 'self_tracked_strong');
+  assert.equal(masteryMap.surahs[1].state, 'needs_review');
+  assert.ok(masteryMap.disclaimerAr.includes('ليست شهادة إتقان'));
+
+  const fp = buildMemorizationFingerprint(intelStore, undefined, fullQuranBundle);
+  assert.equal(fp.hasEnoughData, true);
+  assert.equal(fp.avgRecitationAccuracyPct, 94);
+  assert.ok(fp.strongSurahs.some((s) => s.surahNumber === 1));
+  assert.ok(fp.focusSurahs.some((s) => s.surahNumber === 2));
+
+  const calmRescue = buildHifzRescuePlan({ overdueCount: 0, hardReviewCount: 0, availableDailyMinutes: 15 });
+  assert.equal(calmRescue.severity, 'calm');
+  assert.equal(calmRescue.estimatedDaysToCatchUp, 0);
+
+  const gentleRescue = buildHifzRescuePlan({ overdueCount: 12, hardReviewCount: 4, availableDailyMinutes: 10 });
+  assert.equal(gentleRescue.severity, 'gentle_restart');
+  assert.ok(gentleRescue.pauseNewMemorizationDays >= 1);
+  assert.ok(gentleRescue.schedule.length >= 2);
+  const scheduledHard = gentleRescue.schedule.reduce((s, d) => s + d.hardReviews, 0);
+  assert.equal(scheduledHard, 4);
+
+  // All 4 verbatim Tanzil quiz modes produce valid questions with exact bundle text
+  for (const mode of ['ayah_start', 'ayah_middle', 'ayah_transition', 'mutashabihat'] as const) {
+    const qs = buildQuranQuizQuestions({ bundle: fullQuranBundle, mode, limit: 3, seed: 42 });
+    assert.ok(qs.length >= 1, `Expected quiz questions for mode=${mode}`);
+    for (const q of qs) {
+      assert.ok(q.options.some((o) => o.id === q.correctOptionId));
+      assert.ok(q.surahNumber >= 1 && q.surahNumber <= 114);
+    }
+  }
+
+  // Data Freedom: SHA-256 export using REAL runtime keys, cross-user scope isolation, tampered checksum rejection
+  assert.equal(BACKUP_ALLOWED_KEY_PREFIXES.includes('hifz_dhikr_journey_v1:'), true);
+  assert.equal(BACKUP_EXACT_KEYS.includes('hifz-guest-store-v1'), true);
+  assert.equal(isAllowedBackupKey('hifz_dhikr_journey_v1:guest'), true);
+  assert.equal(isAllowedBackupKey('hifz_dhikr_progress_v1:guest'), false, 'Old mismatched prefix must be rejected');
+  assert.equal(isAllowedBackupKey('hifz-guest-store-v1'), true);
+  assert.equal(isAllowedBackupKey('hifz_guest_store_v1'), false, 'Old mismatched underscore exact key must be rejected');
+  assert.equal(isAllowedBackupKey('__proto__'), false);
+  assert.equal(isAllowedBackupKey('constructor'), false);
+  assert.equal(isAllowedBackupKey('evil_external_key'), false);
+
+  // Cross-user isolation on export & preview
+  assert.equal(isKeyOwnedByScope('hifz_rewards_v1:uid-a', 'uid-a'), true);
+  assert.equal(isKeyOwnedByScope('hifz_rewards_v1:uid-b', 'uid-a'), false);
+  assert.equal(isKeyOwnedByScope('hifz_rewards_v1:uid-b', null), false);
+
+  const backup = await buildBackupPayloadFromEntries(
+    {
+      'hifz_dhikr_journey_v1:guest': '{"version":1}',
+      'hifz_rewards_v1:other-user': '{"motivationalPoints":999}',
+      'ignored_secret_key': 'nope',
+    },
+    'guest',
+    null,
+  );
+  assert.equal(backup.entryCount, 1, 'Foreign user keys must be excluded from backup export');
+  assert.match(backup.sha256, /^[a-f0-9]{64}$/);
+  const validParsed = await verifyAndParseBackupJson(JSON.stringify(backup));
+  assert.equal(validParsed.ok, true);
+  assert.equal(validParsed.checksumVerified, true);
+
+  const tampered = { ...backup, data: { 'hifz_dhikr_journey_v1:guest': '{"version":999}' } };
+  const tamperedRes = await verifyAndParseBackupJson(JSON.stringify(tampered));
+  assert.equal(tamperedRes.ok, false);
+  assert.equal(tamperedRes.checksumVerified, false);
+
+  const diff = previewBackupDiff(backup, ['hifz-guest-store-v1'], null);
+  assert.equal(diff.incomingKeysCount, 1);
+  assert.equal(diff.newKeysCount, 1);
+  assert.equal(diff.overlappingKeysCount, 0);
+  assert.equal(diff.skippedForeignKeysCount, 0);
+
+  const mixedBackup = await buildBackupPayloadFromEntries(
+    {
+      'hifz_dhikr_journey_v1:uid-a': '{"version":1}',
+      'hifz_dhikr_journey_v1:uid-b': '{"version":2}',
+    },
+    'mixed',
+  );
+  const diffForA = previewBackupDiff(mixedBackup, [], 'uid-a');
+  assert.equal(diffForA.incomingKeysCount, 1);
+  assert.equal(diffForA.skippedForeignKeysCount, 1, 'Foreign user key must be counted as skipped in preview');
+
+  // Sign-out local cleanup removes ONLY target user keys, NEVER guest or other user keys
+  const prevWinCleanup = (globalThis as { window?: unknown }).window;
+  const cleanupMem = makeMemStorage();
+  cleanupMem.setItem('hifz_dhikr_journey_v1:uid-a', '{"a":1}');
+  cleanupMem.setItem('hifz_rewards_v1:uid-a', '{"pts":10}');
+  cleanupMem.setItem('hifz_cloud_prompted_words_v1_uid-a', '{}');
+  cleanupMem.setItem('hifz_dhikr_journey_v1:uid-b', '{"b":2}');
+  cleanupMem.setItem('hifz_dhikr_journey_v1:guest', '{"g":3}');
+  cleanupMem.setItem('hifz-guest-store-v1', '{"sessions":[]}');
+  (globalThis as { window?: unknown }).window = { localStorage: cleanupMem };
+  try {
+    const guestAttempt = clearUserLocalData('guest');
+    assert.equal(guestAttempt.removedKeys.length, 0, 'clearUserLocalData must never wipe guest scope');
+    const cleared = clearUserLocalData('uid-a');
+    assert.equal(cleared.removedKeys.length, 3);
+    assert.equal(cleanupMem.getItem('hifz_dhikr_journey_v1:uid-a'), null);
+    assert.equal(cleanupMem.getItem('hifz_rewards_v1:uid-a'), null);
+    assert.equal(cleanupMem.getItem('hifz_cloud_prompted_words_v1_uid-a'), null);
+    assert.ok(cleanupMem.getItem('hifz_dhikr_journey_v1:uid-b'));
+    assert.ok(cleanupMem.getItem('hifz_dhikr_journey_v1:guest'));
+    assert.ok(cleanupMem.getItem('hifz-guest-store-v1'));
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWinCleanup;
+  }
+
+  // PBKDF2 random-salted parent PIN hash, legacy compatibility & 6-digit support
+  const pinHashA = await hashParentPin('246810');
+  const pinHashB = await hashParentPin('246810');
+  assert.match(pinHashA, /^pbkdf2\$100000\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  assert.notEqual(pinHashA, pinHashB, 'Salted PBKDF2 hashes must differ for the same PIN');
+  assert.equal(isLegacyParentPinHash(pinHashA), false);
+  assert.equal(await verifyParentPin('246810', pinHashA), true);
+  assert.equal(await verifyParentPin('246811', pinHashA), false);
+  const legacyDigestBuf = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode('hifz-parent-pin:1234'),
+  );
+  const legacyHex = Array.from(new Uint8Array(legacyDigestBuf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  assert.equal(isLegacyParentPinHash(legacyHex), true);
+  assert.equal(await verifyParentPin('1234', legacyHex), true);
+  assert.equal(await verifyParentPin('9999', legacyHex), false);
+
+  // Adhkar editorial separation & scholarly transparency assertions
+  const tasbih99 = resolvedAllDhikr.find((x) => x.id === 'dh-v-tasbih-99-full')!;
+  assert.equal(tasbih99.textAr.includes('ثلاثًا وثلاثين'), false, 'Counting instructions must be separated from dhikr text');
+  const foodBefore = resolvedAllDhikr.find((x) => x.id === 'dh-v-food-before')!;
+  assert.equal(foodBefore.textAr.includes('فإن نسي'), false, 'Editorial note must be separated from primary dhikr text');
+  const kursisalah = resolvedAllDhikr.find((x) => x.id === 'dh-v-ayat-kursi-salah')!;
+  assert.ok(kursisalah.verification?.textIntegrityNoteAr?.includes('ابن الجوزي'), 'Scholarly disagreement must be disclosed transparently');
+  const dhM3 = resolvedAllDhikr.find((x) => x.id === 'dh-m3')!;
+  assert.ok(dhM3.titleAr.includes('صلاة الصبح'), 'dh-m3 must clarify its narrated time after Fajr prayer');
+
+  // Accessibility prefs normalization & scoped notification keys
+  const normA11y = normalizeAccessibilityPrefs({ fontScale: 'xlarge', highContrast: true, elderFriendlyMode: true });
+  assert.equal(normA11y.fontScale, 'xlarge');
+  assert.equal(normA11y.highContrast, true);
+  assert.equal(normA11y.elderFriendlyMode, true);
+  assert.equal(normA11y.calmFocusMode, false);
+  assert.notEqual(getScopedNotifiedDateKey('uid-a'), getScopedNotifiedDateKey('uid-b'));
+
+  // CSPRNG invite codes preserve exact length & alphabet with high uniqueness
+  const inviteSet = new Set<string>();
+  for (let i = 0; i < 40; i++) {
+    const code = generateInviteCode('seed-ignored');
+    assert.equal(code.length, STUDY_GROUP_LIMITS.inviteCodeLen);
+    assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/);
+    inviteSet.add(code);
+  }
+  assert.equal(inviteSet.size, 40);
+
+  // /api/assistant hardening: nosniff, X-RateLimit-Scope disclosure, min-length validation & 12 req/min IP limit
+  resetAssistantServerStateForTests();
+  const shortRes = await handleAssistantRequest(
+    { method: 'POST', body: { prompt: 'أ' }, clientIp: 'test-ip-short' },
+    { createReply: async () => 'رد تجريبي' },
+  );
+  assert.equal(shortRes.status, 400);
+  assert.equal(shortRes.headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(shortRes.headers['X-RateLimit-Scope'], 'process-memory-only');
+
+  let lastStatus = 0;
+  let lastCode: unknown = null;
+  for (let i = 1; i <= 13; i++) {
+    const res = await handleAssistantRequest(
+      { method: 'POST', body: { prompt: 'كيف أنظم مراجعة جزء عم؟' }, clientIp: 'rate-limit-ip' },
+      { createReply: async () => 'خطة هادئة' },
+    );
+    lastStatus = res.status;
+    lastCode = res.body.code;
+    if (i <= 12) assert.equal(res.status, 200);
+  }
+  assert.equal(lastStatus, 429);
+  assert.equal(lastCode, 'client_rate_limited');
+  resetAssistantServerStateForTests();
+
+  // /api/ask-religion rate-limit scope disclosure & per-minute limit (10 req/min)
+  resetAskServerStateForTests();
+  let askLastStatus = 0;
+  let askLastScope: string | undefined;
+  for (let i = 1; i <= 11; i++) {
+    const res = await handleAskReligionRequest(
+      { method: 'POST', body: { question: `ما حكم سؤال اختبار رقم ${i}؟` }, clientIp: 'ask-rl-ip' },
+      {
+        isConfigured: () => true,
+        createInteraction: async () => ({
+          output_text: JSON.stringify({
+            confidence: 'insufficient',
+            shortAnswer: 'يحتاج إلى دليل موثق.',
+            simpleExplanation: 'اختبار محلي.',
+            fiqhNote: '',
+            quranRefs: [],
+            hadithEvidence: [],
+            scholarViews: [],
+            sources: [],
+            youtubeUrls: [],
+          }),
+        }),
+      },
+    );
+    askLastStatus = res.status;
+    askLastScope = res.headers['X-RateLimit-Scope'];
+  }
+  assert.equal(askLastStatus, 429);
+  assert.equal(askLastScope, 'process-memory-only');
+  resetAskServerStateForTests();
+
+  // --- SECURITY REMEDIATION SUITE (HIGH + MEDIUM verification) ---
+
+  // 1. Self-approval ban & zero synthetic authorUid rewrite
+  const govSelfApprove = validateContentReviewDecision({
+    reviewerUid: 'reviewer-1',
+    authorUid: 'reviewer-1',
+    status: 'approved',
+    reviewedByAi: false,
+  });
+  assert.equal(govSelfApprove.ok, false, 'Self-approval must be blocked');
+  const govAiApprove = validateContentReviewDecision({
+    reviewerUid: 'reviewer-1',
+    authorUid: 'editorial_catalog_source',
+    status: 'approved',
+    reviewedByAi: true,
+  });
+  assert.equal(govAiApprove.ok, false, 'AI approval must be blocked');
+  const missingAuthor = validateContentReviewDecision({
+    reviewerUid: 'reviewer-1',
+    authorUid: '   ',
+    status: 'approved',
+    reviewedByAi: false,
+  });
+  assert.equal(missingAuthor.ok, false, 'Missing authorUid must fail closed');
+  const validPeerReview = validateContentReviewDecision({
+    reviewerUid: 'reviewer-1',
+    authorUid: 'author-2',
+    status: 'approved',
+    reviewedByAi: false,
+  });
+  assert.equal(validPeerReview.ok, true);
+
+  const govSrc = fs.readFileSync(path.resolve('src/lib/content-governance.ts'), 'utf8');
+  assert.equal(
+    govSrc.includes("safeAuthor === params.reviewerUid ? 'editorial_catalog_source'"),
+    false,
+    'content-governance.ts must never rewrite a matching reviewer UID to a synthetic author',
+  );
+  assert.ok(govSrc.includes('writeBatch(db)'), 'content review + audit + history must commit atomically');
+
+  // 2. Client IP trust & X-Forwarded-For spoofing resistance
+  assert.equal(parseTrustProxyHops(undefined), 0);
+  assert.equal(parseTrustProxyHops('0'), 0);
+  assert.equal(parseTrustProxyHops('false'), 0);
+  assert.equal(parseTrustProxyHops('1'), 1);
+  assert.equal(parseTrustProxyHops('2'), 2);
+  assert.equal(parseTrustProxyHops('999'), 0);
+
+  const untrustedSocket = resolveTrustedClientIp({
+    forwardedForHeader: '1.2.3.4, 5.6.7.8',
+    remoteAddress: '10.0.0.9',
+    trustProxyHops: 0,
+  });
+  assert.equal(untrustedSocket.ip, '10.0.0.9');
+  assert.equal(untrustedSocket.trustMode, 'socket-only');
+
+  const spoofedLeftHop = resolveTrustedClientIp({
+    forwardedForHeader: '9.9.9.9, 203.0.113.42',
+    remoteAddress: '10.0.0.9',
+    trustProxyHops: 1,
+  });
+  assert.equal(spoofedLeftHop.ip, '203.0.113.42', 'Must ignore client-prepended spoofed IP on the left');
+  assert.equal(spoofedLeftHop.trustMode, 'proxy-hops');
+
+  const twoHops = resolveTrustedClientIp({
+    forwardedForHeader: '8.8.8.8, 198.51.100.7, 172.16.0.1',
+    remoteAddress: '10.0.0.9',
+    trustProxyHops: 2,
+  });
+  assert.equal(twoHops.ip, '198.51.100.7');
+
+  const malformedHeader = resolveTrustedClientIp({
+    forwardedForHeader: 'not-an-ip;drop, <script>',
+    remoteAddress: '10.0.0.9',
+    trustProxyHops: 1,
+  });
+  assert.equal(malformedHeader.ip, '10.0.0.9');
+
+  // 3. Persistent parent PIN lockout across simulated page reload (excluded from backups)
+  assert.equal(
+    BACKUP_ALLOWED_KEY_PREFIXES.some((p) => p.includes('pin-lockout')),
+    false,
+    'PIN lockout state must never be exportable/resettable via backup restore',
+  );
+  const prevGlobalLS = (globalThis as { localStorage?: unknown }).localStorage;
+  const prevSecWindow = (globalThis as { window?: { localStorage?: unknown } }).window;
+  const secMemLS = makeMemStorage();
+  (globalThis as { localStorage?: unknown }).localStorage = secMemLS;
+  (globalThis as { window?: { localStorage?: unknown } }).window = {
+    ...(prevSecWindow ?? {}),
+    localStorage: secMemLS,
+  };
+  try {
+    const lockoutUid = 'pin-test-user';
+    clearPinLockoutState(lockoutUid);
+    const t0 = 1_700_000_000_000;
+    for (let i = 1; i <= MAX_PIN_ATTEMPTS - 1; i++) {
+      const r = recordPinFailure(lockoutUid, t0);
+      assert.equal(r.justLocked, false);
+      assert.equal(r.state.failedAttempts, i);
+    }
+    const locked = recordPinFailure(lockoutUid, t0);
+    assert.equal(locked.justLocked, true);
+    assert.equal(locked.lockDurationSeconds, 60);
+    // Simulate reload: read remaining seconds purely from storage
+    assert.equal(getPinLockoutRemainingSeconds(lockoutUid, t0 + 10_000), 50);
+    // After first lock expires, repeated failures escalate to 300s
+    for (let i = 1; i <= MAX_PIN_ATTEMPTS - 1; i++) {
+      recordPinFailure(lockoutUid, t0 + 61_000);
+    }
+    const locked2 = recordPinFailure(lockoutUid, t0 + 61_000);
+    assert.equal(locked2.justLocked, true);
+    assert.equal(locked2.lockDurationSeconds, 300);
+    clearPinLockoutState(lockoutUid);
+    assert.equal(getPinLockoutRemainingSeconds(lockoutUid, t0 + 61_000), 0);
+
+    // 4. Shared-device isolation for study groups, ask history, and mushaf progress
+    setActiveLocalScope('user-alpha');
+    assert.equal(getActiveLocalScope(), 'user-alpha');
+    assert.equal(getScopedStorageKey('hifz_study_groups_v1'), 'hifz_study_groups_v1:user-alpha');
+    assert.equal(getScopedStorageKey('hifz-ask-religion-history-v1'), 'hifz-ask-religion-history-v1:user-alpha');
+    assert.equal(getScopedStorageKey('hifz-mushaf-progress-v1'), 'hifz-mushaf-progress-v1:user-alpha');
+    setActiveLocalScope('user-beta');
+    assert.notEqual(
+      getScopedStorageKey('hifz_study_groups_v1'),
+      getScopedStorageKey('hifz_study_groups_v1', 'user-alpha'),
+    );
+    assert.equal(getScopedStorageKey('hifz-mushaf-progress-v1', 'guest'), 'hifz-mushaf-progress-v1');
+    assert.equal(isKeyOwnedByScope('hifz_study_groups_v1:user-alpha', 'user-beta'), false);
+    assert.equal(isKeyOwnedByScope('hifz-ask-religion-history-v1:user-alpha', 'user-alpha'), true);
+    secMemLS.setItem('hifz_study_groups_v1:user-alpha', '{"groups":[]}');
+    secMemLS.setItem('hifz-ask-religion-history-v1:user-alpha', '[]');
+    secMemLS.setItem('hifz-mushaf-progress-v1:user-alpha', '{}');
+    secMemLS.setItem('hifz_study_groups_v1:user-beta', '{"groups":[{"id":"b"}]}');
+    const clearedAlpha = clearUserLocalData('user-alpha');
+    assert.ok(clearedAlpha.removedKeys.includes('hifz_study_groups_v1:user-alpha'));
+    assert.ok(clearedAlpha.removedKeys.includes('hifz-ask-religion-history-v1:user-alpha'));
+    assert.ok(clearedAlpha.removedKeys.includes('hifz-mushaf-progress-v1:user-alpha'));
+    assert.ok(secMemLS.getItem('hifz_study_groups_v1:user-beta'), 'User B data must stay intact');
+    setActiveLocalScope(null);
+  } finally {
+    (globalThis as { localStorage?: unknown }).localStorage = prevGlobalLS;
+    if (prevSecWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevSecWindow;
+    }
+  }
+
+  // 5. lookupPrivateGroupByIdAndCode never reads public inviteCode on cloud groups
+  const cloudLookup = await lookupPrivateGroupByIdAndCode({
+    user: { uid: 'u1', emailVerified: true } as any,
+    groupId: 'grp-cloud-1',
+    inviteCode: 'ABCD1234',
+  });
+  assert.equal(cloudLookup.ok, false);
+  assert.equal(cloudLookup.requiresDirectCloudJoin, true);
+
+  // 6. RBAC custom claim priority & emailVerified enforcement
+  assert.equal(
+    isTrustedOwnerIdentity({ email: 'other@example.com', emailVerified: true, hasAdminClaim: true }),
+    true,
+  );
+  assert.equal(
+    isTrustedOwnerIdentity({ email: 'other@example.com', emailVerified: false, hasAdminClaim: true }),
+    false,
+  );
+  assert.equal(
+    isTrustedOwnerIdentity({ email: 'student@example.com', emailVerified: true, hasAdminClaim: false }),
+    false,
+  );
+
+  // 7. Static security contract checks on firestore.rules & study-groups.ts
+  const rulesSrc = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+  assert.ok(
+    rulesSrc.includes("incoming().status != 'approved' || incoming().authorUid != request.auth.uid"),
+    'firestore.rules must block self-approval on content_reviews',
+  );
+  assert.ok(
+    rulesSrc.includes('existsAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId))'),
+    'firestore.rules must enforce companion audit record on content_reviews',
+  );
+  assert.ok(
+    rulesSrc.includes('getAfter(/databases/$(database)/documents/study_groups/$(groupId)/join_proofs/$(memberUid)).data.createdAt == request.time'),
+    'firestore.rules must reject stale join_proofs reuse',
+  );
+  assert.ok(
+    rulesSrc.includes('allow create: if isAdmin() && isValidId(achievementId)'),
+    'firestore.rules must block client-forged cloud achievements',
+  );
+  assert.ok(
+    rulesSrc.includes('incoming().progressCount <= existing().progressCount + 1'),
+    'firestore.rules must bound challenge progress step increments',
+  );
+  assert.ok(
+    rulesSrc.includes("affectedKeys().hasOnly(['nameAr', 'descriptionAr', 'rulesAr', 'visibility', 'maxMembers', 'active', 'updatedAt'])"),
+    'teacher settings update must not allow direct memberCount tampering',
+  );
+
+  // 8. Thrown Firestore errors omit PII (no raw JSON.stringify(errInfo))
+  const fsErrSrc = fs.readFileSync(path.resolve('src/lib/firestore-errors.ts'), 'utf8');
+  assert.ok(
+    !fsErrSrc.includes('throw new Error(JSON.stringify(errInfo))'),
+    'handleFirestoreError must not throw raw errInfo JSON containing userId/email',
+  );
+
+  // 9. Serverless Vercel handlers share safe client-ip resolver & 64KB body cap
+  const askApiSrc = fs.readFileSync(path.resolve('api/ask-religion.ts'), 'utf8');
+  const astApiSrc = fs.readFileSync(path.resolve('api/assistant.ts'), 'utf8');
+  assert.ok(askApiSrc.includes('resolveTrustedClientIp'), 'api/ask-religion.ts must use resolveTrustedClientIp');
+  assert.ok(askApiSrc.includes('maxBytes = 64 * 1024'), 'api/ask-religion.ts must cap JSON body size');
+  assert.ok(astApiSrc.includes('resolveTrustedClientIp'), 'api/assistant.ts must use resolveTrustedClientIp');
+
+  // 10. Teacher UI exposes invite code rotation & full 136-item human review register exists
+  const challengesSrc = fs.readFileSync(path.resolve('src/pages/ChallengesPage.tsx'), 'utf8');
+  assert.ok(
+    challengesSrc.includes('rotateGroupInviteCode'),
+    'ChallengesPage must wire rotateGroupInviteCode for private group teachers',
+  );
+  const reg136 = fs.readFileSync(path.resolve('docs/HUMAN_REVIEW_REGISTER_136.md'), 'utf8');
+  const pendingRows = (reg136.match(/\| `pending_review` \|/g) ?? []).length;
+  assert.equal(pendingRows, 136, 'HUMAN_REVIEW_REGISTER_136.md must list all 136 pending_review items');
+
+  console.log('✓ All HIFZ integrated platform tests (Stages 1–23 + Security Remediation & Launch Readiness Suite) passed.');
 }
 
 main().catch((err) => {

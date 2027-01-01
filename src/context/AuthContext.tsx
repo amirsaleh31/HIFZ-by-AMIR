@@ -20,6 +20,15 @@ import {
   isOfflineOrUnavailableError,
 } from '../lib/firestore-errors';
 import {
+  clearUserIndexedDbStores,
+  clearUserLocalData,
+  setActiveLocalScope,
+} from '../lib/local-data-isolation';
+import {
+  cleanupStudentGroupRecords,
+  deleteStudyGroupWithChildren,
+} from '../lib/study-groups';
+import {
   DEFAULT_RECITER_FOLDER,
   findValidReciter,
   loadPreferredReciter,
@@ -114,11 +123,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfileDoc | null>(null);
   const [settings, setSettings] = useState<UserSettingsDoc | null>(null);
   const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
+  const [hasAdminClaim, setHasAdminClaim] = useState(false);
   const [dbOffline, setDbOffline] = useState(false);
   const lastLoginSyncedUidRef = useRef<string | null>(null);
   const authSeqRef = useRef<number>(0);
 
-  const isAdmin = Boolean(user && user.email === ADMIN_EMAIL && user.emailVerified);
+  const isAdmin = Boolean(
+    user &&
+      user.emailVerified &&
+      (hasAdminClaim || user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()),
+  );
 
   useEffect(() => {
     void testConnection().then((res) => {
@@ -292,9 +306,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSettings(initialSettings);
       }
 
-      // Resolve elevated staff role fail-closed from staff_roles/{uid} (never from user-writable profile)
+      // Resolve elevated staff role fail-closed from Custom Claim (`admin == true`), verified owner bootstrap email, or `staff_roles/{uid}`
       if (isStale()) return;
-      if (u.email === ADMIN_EMAIL && u.emailVerified) {
+      let tokenHasAdmin = false;
+      try {
+        const tokenResult = await u.getIdTokenResult();
+        if (isStale()) return;
+        tokenHasAdmin = tokenResult.claims?.admin === true;
+      } catch {
+        tokenHasAdmin = false;
+      }
+      setHasAdminClaim(tokenHasAdmin);
+      const isOwnerOrClaimAdmin = Boolean(
+        u.emailVerified &&
+          (tokenHasAdmin || u.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()),
+      );
+      if (isOwnerOrClaimAdmin) {
         setStaffRole('super_admin');
       } else if (u.emailVerified) {
         try {
@@ -352,6 +379,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       const seq = ++authSeqRef.current;
+      // Immediately isolate local storage namespaces before any state/read runs
+      setActiveLocalScope(nextUser?.uid ?? null);
       setUser(nextUser);
       if (nextUser) {
         try {
@@ -364,6 +393,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(null);
         setSettings(null);
         setStaffRole(null);
+        setHasAdminClaim(false);
       }
       if (authSeqRef.current === seq) {
         setAuthReady(true);
@@ -551,26 +581,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ['library_bookmarks', 'ownerId'],
       ['challenge_participations', 'ownerId'],
     ];
-    for (const [colName, ownerField] of ownedCollections) {
-      try {
+
+    const deleteQueryPaginated = async (colName: string, ownerField: string) => {
+      const MAX_PAGES = 20;
+      for (let page = 0; page < MAX_PAGES; page++) {
         const q = query(collection(db, colName), where(ownerField, '==', user.uid), limit(100));
         const snap = await getDocs(q);
+        if (snap.empty) break;
         for (const d of snap.docs) {
           await deleteDoc(doc(db, colName, d.id));
         }
+        if (snap.size < 100) break;
+      }
+    };
+
+    for (const [colName, ownerField] of ownedCollections) {
+      try {
+        await deleteQueryPaginated(colName, ownerField);
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, colName);
       }
     }
+
+    // Attempt cleanup of teacher-owned study groups (child-first cascade) and student memberships/submissions
+    try {
+      const teacherGroupsSnap = await getDocs(
+        query(collection(db, 'study_groups'), where('teacherUid', '==', user.uid), limit(50)),
+      );
+      for (const g of teacherGroupsSnap.docs) {
+        await deleteStudyGroupWithChildren(g.id).catch(() => {});
+      }
+    } catch {
+      // Non-teacher accounts cannot query/delete study_groups owned by others; ignore cleanly
+    }
+
+    try {
+      await cleanupStudentGroupRecords(user.uid);
+    } catch {
+      // Best-effort cleanup of local-known student memberships and submissions
+    }
+
     try {
       await deleteDoc(doc(db, 'mushaf_progress', user.uid)).catch(() => {});
       await deleteDoc(doc(db, 'user_settings', user.uid));
       await deleteDoc(doc(db, 'users', user.uid));
+      clearUserLocalData(user.uid);
+      await clearUserIndexedDbStores();
       lastLoginSyncedUidRef.current = null;
       setProfile(null);
       setSettings(null);
       setStaffRole(null);
+      setHasAdminClaim(false);
     } catch (error) {
+      clearUserLocalData(user.uid);
+      await clearUserIndexedDbStores();
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}`);
     }
   }, [user]);

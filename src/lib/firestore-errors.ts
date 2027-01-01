@@ -72,5 +72,6 @@ export function handleFirestoreError(
     error: errInfo.error,
   };
   console.error('Firestore Error:', JSON.stringify(safeLog));
-  throw new Error(JSON.stringify(errInfo));
+  const safeErrorText = `${operationType}${path ? ` (${path})` : ''}: ${errInfo.error}`.slice(0, 320);
+  throw new Error(safeErrorText);
 }

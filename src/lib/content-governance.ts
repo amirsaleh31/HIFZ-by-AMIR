@@ -5,7 +5,7 @@ import {
   limit,
   query,
   serverTimestamp,
-  setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   AQIDAH_LESSONS,
@@ -262,8 +262,7 @@ export async function fetchContentReviewDecisions(
           category: data.category as GovernedCategory,
           status,
           sourceRef: String(data.sourceRef || ''),
-          reviewerNote: typeof data.reviewerNote === 'string' ? data.reviewerNote : undefined,
-          reviewedByUid: typeof data.reviewedByUid === 'string' ? data.reviewedByUid : undefined,
+          // Reviewer UID and internal notes live ONLY in staff-only `content_reviews_audit`.
           reviewedByAi: false,
           updatedAtIso: typeof ts?.toDate === 'function' ? ts.toDate().toISOString() : undefined,
         };
@@ -327,6 +326,32 @@ export async function fetchContentReviewHistory(maxItems = 40): Promise<ReviewHi
   }
 }
 
+export function validateContentReviewDecision(params: {
+  reviewerUid: string;
+  authorUid: string;
+  status: ReviewStatus;
+  reviewedByAi: boolean;
+}): { ok: true } | { ok: false; reasonAr: string } {
+  if (params.reviewedByAi) {
+    return { ok: false, reasonAr: 'ممنوع اعتماد أي محتوى ديني بواسطة الذكاء الاصطناعي.' };
+  }
+  const cleanReviewer = params.reviewerUid.trim();
+  const cleanAuthor = params.authorUid.trim();
+  if (!cleanReviewer) {
+    return { ok: false, reasonAr: 'معرّف المراجع غير صالح.' };
+  }
+  if (!cleanAuthor) {
+    return { ok: false, reasonAr: 'معرّف مؤلف المحتوى مفقود؛ لا يمكن التحقق من فصل الصلاحيات.' };
+  }
+  if (params.status === 'approved' && cleanAuthor === cleanReviewer) {
+    return {
+      ok: false,
+      reasonAr: 'ممنوع اعتماد المحتوى ذاتيًا: لا يمكن للمؤلف اعتماد عنصره بنفسه.',
+    };
+  }
+  return { ok: true };
+}
+
 export async function saveContentReviewDecision(params: {
   item: GovernedCatalogEntry;
   status: ReviewStatus;
@@ -335,8 +360,51 @@ export async function saveContentReviewDecision(params: {
   reviewerUid: string;
   authorUid?: string;
 }): Promise<void> {
-  const ref = doc(db, 'content_reviews', params.item.id);
-  const payload: Record<string, unknown> = {
+  // Never rewrite a matching reviewer's UID into a synthetic author placeholder.
+  // Static catalog items legitimately originate from 'editorial_catalog_source'.
+  const resolvedAuthorUid = (params.authorUid ?? 'editorial_catalog_source').trim().slice(0, 128);
+  const check = validateContentReviewDecision({
+    reviewerUid: params.reviewerUid,
+    authorUid: resolvedAuthorUid,
+    status: params.status,
+    reviewedByAi: false,
+  });
+  if (!check.ok) {
+    throw new Error(check.reasonAr);
+  }
+
+  const cleanNote = params.reviewerNote?.trim();
+  const historyId = `hist_${params.item.id}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const toStage =
+    params.status === 'approved'
+      ? 'approved'
+      : params.status === 'rejected'
+        ? 'rejected'
+        : 'sharia_review';
+  const fromStage =
+    params.previousStatus === 'approved'
+      ? 'approved'
+      : params.previousStatus === 'rejected'
+        ? 'rejected'
+        : 'sharia_review';
+
+  // Single atomic batch: if public status, staff audit, OR immutable history fails,
+  // the ENTIRE decision rolls back so no un-audited review state can ever persist.
+  const batch = writeBatch(db);
+
+  // Public publish status doc — intentionally excludes reviewer UID & internal Sharia notes
+  batch.set(doc(db, 'content_reviews', params.item.id), {
+    itemId: params.item.id,
+    category: params.item.category,
+    status: params.status,
+    sourceRef: params.item.sourceRef.slice(0, 600),
+    authorUid: resolvedAuthorUid,
+    reviewedByAi: false,
+    updatedAt: serverTimestamp(),
+  });
+
+  // Staff-only audit record holding reviewer UID and internal note
+  const privateAuditPayload: Record<string, unknown> = {
     itemId: params.item.id,
     category: params.item.category,
     status: params.status,
@@ -345,42 +413,25 @@ export async function saveContentReviewDecision(params: {
     reviewedByAi: false,
     updatedAt: serverTimestamp(),
   };
-  const cleanNote = params.reviewerNote?.trim();
   if (cleanNote) {
-    payload.reviewerNote = cleanNote.slice(0, 500);
+    privateAuditPayload.reviewerNote = cleanNote.slice(0, 500);
   }
-  await setDoc(ref, payload);
-  invalidateContentReviewCache();
+  batch.set(doc(db, 'content_reviews_audit', params.item.id), privateAuditPayload);
 
-  // Append-only audit trail (non-blocking if history rules are not deployed yet)
-  try {
-    const historyId = `hist_${params.item.id}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-    const toStage =
-      params.status === 'approved'
-        ? 'approved'
-        : params.status === 'rejected'
-          ? 'rejected'
-          : 'sharia_review';
-    const fromStage =
-      params.previousStatus === 'approved'
-        ? 'approved'
-        : params.previousStatus === 'rejected'
-          ? 'rejected'
-          : 'sharia_review';
-    const safeAuthor = (params.authorUid || 'editorial_catalog_source').slice(0, 128);
-    const auditPayload: Record<string, unknown> = {
-      itemId: params.item.id.slice(0, 128),
-      fromStage,
-      toStage,
-      actorUid: params.reviewerUid,
-      authorUid: safeAuthor === params.reviewerUid ? 'editorial_catalog_source' : safeAuthor,
-      sourceRef: params.item.sourceRef.slice(0, 600),
-      reviewedByAi: false,
-      createdAt: serverTimestamp(),
-    };
-    if (cleanNote) auditPayload.noteAr = cleanNote.slice(0, 500);
-    await setDoc(doc(db, 'content_review_history', historyId), auditPayload);
-  } catch {
-    // Non-fatal until updated rules are deployed
-  }
+  // Append-only immutable audit history
+  const auditPayload: Record<string, unknown> = {
+    itemId: params.item.id.slice(0, 128),
+    fromStage,
+    toStage,
+    actorUid: params.reviewerUid,
+    authorUid: resolvedAuthorUid,
+    sourceRef: params.item.sourceRef.slice(0, 600),
+    reviewedByAi: false,
+    createdAt: serverTimestamp(),
+  };
+  if (cleanNote) auditPayload.noteAr = cleanNote.slice(0, 500);
+  batch.set(doc(db, 'content_review_history', historyId), auditPayload);
+
+  await batch.commit();
+  invalidateContentReviewCache();
 }

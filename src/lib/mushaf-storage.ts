@@ -1,4 +1,5 @@
 import type { MushafPageAssetSpec, MushafPagesManifest } from './mushaf-meta';
+import { getScopedStorageKey } from './local-data-isolation';
 import { clampMushafPage, getMushafPageCandidateUrls } from './mushaf-meta';
 
 export type MushafReadingMode = 'image' | 'text';
@@ -465,10 +466,10 @@ export function createDefaultMushafProgress(): MushafProgressState {
   };
 }
 
-export function loadLocalMushafProgress(): MushafProgressState {
+export function loadLocalMushafProgress(uid?: string | null): MushafProgressState {
   const fallback = createDefaultMushafProgress();
   try {
-    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    const raw = window.localStorage.getItem(getScopedStorageKey(PROGRESS_KEY, uid));
     if (!raw) return fallback;
     const p = JSON.parse(raw) as Partial<MushafProgressState>;
     const bookmarks: MushafBookmark[] = Array.isArray(p.bookmarks)
@@ -529,9 +530,9 @@ export function loadLocalMushafProgress(): MushafProgressState {
   }
 }
 
-export function saveLocalMushafProgress(state: MushafProgressState): void {
+export function saveLocalMushafProgress(state: MushafProgressState, uid?: string | null): void {
   try {
-    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getScopedStorageKey(PROGRESS_KEY, uid), JSON.stringify(state));
   } catch {
     // Handle storage disabled / quota gracefully
   }

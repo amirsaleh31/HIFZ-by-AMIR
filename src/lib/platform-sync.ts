@@ -336,15 +336,25 @@ export async function syncChallengeParticipationsWithCloud(
       if (!entry) continue;
       const docId = safeDocId(user.uid, chId);
       const ref = doc(db, 'challenge_participations', docId);
+      const desiredCount = Math.max(0, Math.min(365, Math.floor(entry.progressCount)));
+      const existingRemote = remoteMap[chId];
+      const boundedCount = existingRemote
+        ? Math.min(desiredCount, existingRemote.progressCount + 1)
+        : Math.min(1, desiredCount);
       const payload = {
         ownerId: user.uid,
         challengeId: chId.slice(0, 80),
-        progressCount: Math.max(0, Math.min(365, Math.floor(entry.progressCount))),
+        progressCount: boundedCount,
         clientUpdatedAtMs: Math.max(1, Math.floor(entry.updatedAtMs || Date.now())),
         updatedAt: serverTimestamp(),
       };
-      if (remoteMap[chId]) await updateDoc(ref, payload);
-      else await setDoc(ref, payload);
+      if (existingRemote) {
+        if (boundedCount >= existingRemote.progressCount) {
+          await updateDoc(ref, payload);
+        }
+      } else {
+        await setDoc(ref, payload);
+      }
     }
 
     saveLocalChallengeParticipations(merged, user.uid);

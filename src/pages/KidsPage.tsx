@@ -1173,6 +1173,7 @@ export function KidsPage({ onNavigate }: { onNavigate: (route: AppRoute) => void
         {/* PARENT DASHBOARD */}
         {activeTab === 'parent' && (
           <KidsParentDashboard
+            key={user?.uid ?? 'guest'}
             progress={progress}
             onUpdateSettings={handleUpdateParentSettings}
             onOpenCertificate={() => openTab('rewards')}

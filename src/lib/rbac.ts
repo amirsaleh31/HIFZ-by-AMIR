@@ -124,15 +124,18 @@ export function getPermissionsForRole(role: PlatformRole): RolePermissionMatrix 
 }
 
 /**
- * Trusted owner check using ONLY verified Firebase Auth email — never a client-writable document.
+ * Trusted owner check preferring Firebase Custom Claim (`admin: true`), with verified
+ * bootstrap owner email fallback until Admin SDK claim provisioning is live.
  */
 export function isTrustedOwnerIdentity(params: {
   email?: string | null;
   emailVerified?: boolean;
+  hasAdminClaim?: boolean;
 }): boolean {
+  if (params.emailVerified !== true) return false;
+  if (params.hasAdminClaim === true) return true;
   return Boolean(
-    params.emailVerified === true &&
-      typeof params.email === 'string' &&
+    typeof params.email === 'string' &&
       params.email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase(),
   );
 }
@@ -143,11 +146,18 @@ export function isTrustedOwnerIdentity(params: {
 export function validateStaffRoleAssignment(params: {
   actorEmail?: string | null;
   actorEmailVerified?: boolean;
+  actorHasAdminClaim?: boolean;
   targetUid: string;
   actorUid: string;
   requestedRole: string;
 }): { allowed: boolean; reasonAr: string } {
-  if (!isTrustedOwnerIdentity({ email: params.actorEmail, emailVerified: params.actorEmailVerified })) {
+  if (
+    !isTrustedOwnerIdentity({
+      email: params.actorEmail,
+      emailVerified: params.actorEmailVerified,
+      hasAdminClaim: params.actorHasAdminClaim,
+    })
+  ) {
     return {
       allowed: false,
       reasonAr: 'تعيين أو تعديل الأدوار الوظيفية محصور بمالك المنصة الموثق فقط.',

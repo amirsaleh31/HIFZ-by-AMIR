@@ -1,4 +1,7 @@
 import { handleAskReligionRequest } from '../src/server/ask-religion-core.js';
+import { parseTrustProxyHops, resolveTrustedClientIp } from '../src/server/client-ip.js';
+
+const TRUST_PROXY_HOPS = parseTrustProxyHops(process.env.TRUST_PROXY);
 
 interface ServerlessReq {
   method?: string;
@@ -36,17 +39,21 @@ async function readJsonBody(req: ServerlessReq): Promise<unknown> {
   if (typeof req.on !== 'function') return {};
 
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  const maxBytes = 64 * 1024;
   await new Promise<void>((resolve) => {
     req.on!('data', (chunk) => {
       if (chunk !== undefined) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        totalBytes += buf.length;
+        if (totalBytes <= maxBytes) chunks.push(buf);
       }
     });
     req.on!('end', () => resolve());
     req.on!('error', () => resolve());
   });
 
-  if (chunks.length === 0) return {};
+  if (chunks.length === 0 || totalBytes > maxBytes) return {};
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
@@ -63,8 +70,11 @@ function getHeaderString(req: ServerlessReq, name: string): string {
 export default async function handler(req: ServerlessReq, res: ServerlessRes): Promise<void> {
   const method = (req.method || 'GET').toUpperCase();
   const body = method === 'POST' ? await readJsonBody(req) : undefined;
-  const forwarded = getHeaderString(req, 'x-forwarded-for');
-  const clientIp = (forwarded.split(',')[0] || req.socket?.remoteAddress || 'anon').trim();
+  const { ip: clientIp } = resolveTrustedClientIp({
+    forwardedForHeader: req.headers?.['x-forwarded-for'],
+    remoteAddress: req.socket?.remoteAddress,
+    trustProxyHops: TRUST_PROXY_HOPS,
+  });
   const requestId = (getHeaderString(req, 'x-vercel-id') || getHeaderString(req, 'x-request-id')).trim() || undefined;
 
   const result = await handleAskReligionRequest({

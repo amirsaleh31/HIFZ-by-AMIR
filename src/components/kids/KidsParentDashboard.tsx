@@ -11,7 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { Award, Clock, Lock, Plus, ShieldCheck, Trash2, Unlock } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
   buildGovernedCatalog,
@@ -25,9 +25,14 @@ import { handleFirestoreError, isOfflineOrUnavailableError, OperationType } from
 import { loadGuestStore } from '../../lib/guest-store';
 import {
   analyzeQuizPerformance,
+  clearPinLockoutState,
+  getPinLockoutRemainingSeconds,
   getTotalCompletedCount,
   getWeeklyTotalMinutes,
   hashParentPin,
+  isLegacyParentPinHash,
+  MAX_PIN_ATTEMPTS,
+  recordPinFailure,
   verifyParentPin,
 } from '../../lib/kids-progress';
 import { loadLocalRewardProfile } from '../../lib/rewards-system';
@@ -60,6 +65,31 @@ export function KidsParentDashboard({
   const [pinInput, setPinInput] = useState('');
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
+  const lockoutScopeUid = user?.uid ?? 'guest';
+  const [lockRemainingSec, setLockRemainingSec] = useState<number>(() =>
+    getPinLockoutRemainingSeconds(user?.uid ?? 'guest'),
+  );
+
+  const parentPinHashRef = useRef(progress.parentPinHash);
+  parentPinHashRef.current = progress.parentPinHash;
+
+  useEffect(() => {
+    setLockRemainingSec(getPinLockoutRemainingSeconds(lockoutScopeUid));
+    setUnlocked(!parentPinHashRef.current);
+    setPinInput('');
+    setNewPin('');
+    setPinMsg(null);
+  }, [lockoutScopeUid]);
+
+  useEffect(() => {
+    if (lockRemainingSec <= 0) return;
+    const timer = window.setInterval(() => {
+      const rem = getPinLockoutRemainingSeconds(lockoutScopeUid);
+      setLockRemainingSec(rem);
+      if (rem <= 0) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockRemainingSec, lockoutScopeUid]);
 
   // Preserved Firestore family_accounts state
   const [children, setChildren] = useState<FamilyChild[]>([]);
@@ -103,31 +133,52 @@ export function KidsParentDashboard({
 
   const handleUnlockPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4}$/.test(pinInput)) {
-      setPinMsg('يرجى إدخال رمز مكون من ٤ أرقام فقط.');
+    const nowMs = Date.now();
+    const remainingSec = getPinLockoutRemainingSeconds(lockoutScopeUid, nowMs);
+    if (remainingSec > 0) {
+      setLockRemainingSec(remainingSec);
+      setPinMsg(`تم إيقاف المحاولات مؤقتًا حمايةً للأطفال. أعد المحاولة بعد ${remainingSec} ثانية (قفل محفوظ محليًا حتى بعد تحديث الصفحة).`);
+      return;
+    }
+    if (!/^\d{4,6}$/.test(pinInput)) {
+      setPinMsg('يرجى إدخال رمز مكون من ٤ إلى ٦ أرقام فقط.');
       return;
     }
     const ok = await verifyParentPin(pinInput, progress.parentPinHash);
     if (ok) {
+      if (isLegacyParentPinHash(progress.parentPinHash)) {
+        const upgraded = await hashParentPin(pinInput);
+        onUpdateSettings({ parentPinHash: upgraded });
+      }
+      clearPinLockoutState(lockoutScopeUid);
+      setLockRemainingSec(0);
       setUnlocked(true);
       setPinInput('');
       setPinMsg(null);
     } else {
-      setPinMsg('رمز ولي الأمر غير صحيح، يرجى المحاولة مرة أخرى.');
+      const result = recordPinFailure(lockoutScopeUid, nowMs);
+      if (result.justLocked) {
+        setLockRemainingSec(result.lockDurationSeconds);
+        setPinMsg(
+          `تجاوزت الحد المسموح (${MAX_PIN_ATTEMPTS} محاولات). تم قفل الإدخال لمدة ${result.lockDurationSeconds} ثانية.`,
+        );
+      } else {
+        setPinMsg(`رمز ولي الأمر غير صحيح (المحاولة ${result.state.failedAttempts} من ${MAX_PIN_ATTEMPTS}).`);
+      }
     }
   };
 
   const handleSaveNewPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4}$/.test(newPin)) {
-      setPinMsg('يجب أن يتكون الرمز من ٤ أرقام (مثال: 2026).');
+    if (!/^\d{4,6}$/.test(newPin)) {
+      setPinMsg('يجب أن يتكون الرمز من ٤ إلى ٦ أرقام (يفضّل ٦ أرقام لحماية أقوى).');
       return;
     }
     const hashed = await hashParentPin(newPin);
     onUpdateSettings({ parentPinHash: hashed });
     setNewPin('');
     setUnlocked(true);
-    setPinMsg('تم حفظ رمز ولي الأمر مشفّرًا (SHA-256) محليًا دون تخزينه كنص واضح.');
+    setPinMsg('تم حفظ رمز ولي الأمر بتجزئة آمنة (PBKDF2 مع ملح عشوائي) محليًا دون تخزينه كنص واضح.');
   };
 
   const handleRemovePin = () => {
@@ -152,6 +203,8 @@ export function KidsParentDashboard({
         childNickname: nickname.trim().slice(0, 60),
         dailySmallGoal: Math.max(1, Math.min(30, goal)),
         parentalConsentConfirmed: true,
+        parentalConsentVersion: 'v1.0-local-notice',
+        parentalConsentAt: serverTimestamp(),
         privacyRestricted: true,
         memorizedAyahs: 0,
         badgesCount: 0,
@@ -160,7 +213,7 @@ export function KidsParentDashboard({
       });
       setNickname('');
       setConsent(false);
-      setMsg('تمت إضافة ملف الطفل بإعدادات خصوصية مشددة دون جمع أي بيانات شخصية غير ضرورية.');
+      setMsg('تمت إضافة ملف الطفل بإعدادات خصوصية مشددة وإشعار موافقة موثّق بالوقت (ملاحظة: التحقق القانوني من هوية ولي الأمر يتطلب مراجعة خارجية مستقلة).');
       await loadChildren();
     } catch (error) {
       if (isOfflineOrUnavailableError(error)) {
@@ -239,26 +292,36 @@ export function KidsParentDashboard({
         <Lock className="mx-auto h-9 w-9 text-[#12694D] dark:text-[#5CC4A0]" aria-hidden="true" />
         <h2 className="mt-3 font-editorial text-2xl font-bold text-[#0D1B2E] dark:text-[#F1F5FA]">لوحة ولي الأمر محمية</h2>
         <p className="mt-2 text-xs leading-6 text-[#52667D] dark:text-[#94A9C4]">
-          أدخل رمز ولي الأمر المكون من ٤ أرقام للوصول إلى الإعدادات وتقارير تقدم الطفل.
+          أدخل رمز ولي الأمر المكون من ٤ إلى ٦ أرقام للوصول إلى الإعدادات وتقارير تقدم الطفل.
         </p>
         <form onSubmit={(e) => void handleUnlockPin(e)} className="mt-4 space-y-3">
           <input
             type="password"
             inputMode="numeric"
-            maxLength={4}
+            maxLength={6}
             value={pinInput}
-            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            placeholder="••••"
-            className="h-11 w-full rounded-lg border border-[#C5D0E0] bg-transparent px-4 text-center text-lg tracking-[0.5em] tabular-nums dark:border-[#2B4469]"
+            disabled={lockRemainingSec > 0}
+            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="••••••"
+            className="h-11 w-full rounded-lg border border-[#C5D0E0] bg-transparent px-4 text-center text-lg tracking-[0.5em] tabular-nums disabled:opacity-50 dark:border-[#2B4469]"
           />
+          {lockRemainingSec > 0 && (
+            <p className="text-xs font-medium text-[#A34232] dark:text-[#F09A8E]">
+              الإدخال مقفول مؤقتًا ({lockRemainingSec} ثانية متبقية — محفوظ حتى بعد تحديث الصفحة).
+            </p>
+          )}
           {pinMsg && <p className="text-xs text-[#8C6D2F] dark:text-[#E9CD8C]">{pinMsg}</p>}
           <button
             type="submit"
-            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#12694D] px-4 text-sm font-medium text-white cursor-pointer dark:bg-[#1B7D5D]"
+            disabled={lockRemainingSec > 0}
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#12694D] px-4 text-sm font-medium text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed dark:bg-[#1B7D5D]"
           >
             <Unlock className="h-4 w-4" aria-hidden="true" />
-            <span>فتح لوحة ولي الأمر</span>
+            <span>{lockRemainingSec > 0 ? `مقفول (${lockRemainingSec}ث)` : 'فتح لوحة ولي الأمر'}</span>
           </button>
+          <p className="text-[11px] leading-5 text-[#66798F] dark:text-[#8DA2BA]">
+            ملاحظة: رمز ولي الأمر قفل راحة محلي لحماية الإعدادات على هذا المتصفح وليس تشفيرًا ضد مسح بيانات المتصفح.
+          </p>
         </form>
       </div>
     );
@@ -482,16 +545,16 @@ export function KidsParentDashboard({
             <h3 className="text-base font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">حماية لوحة ولي الأمر برمز PIN</h3>
           </div>
           <p className="mt-2 text-xs leading-6 text-[#52667D] dark:text-[#94A9C4]">
-            يُحفظ الرمز محليًا بعد تشفيره بتقنية SHA-256، ولا نرسل أو نخزن أي رمز صريح.
+            يُحفظ الرمز محليًا بعد اشتقاقه بخوارزمية PBKDF2-HMAC-SHA256 (١٠٠ ألف تكرار مع ملح عشوائي)، ولا نرسل أو نخزن أي رمز صريح.
           </p>
           <form onSubmit={(e) => void handleSaveNewPin(e)} className="mt-4 flex flex-wrap gap-2">
             <input
               type="password"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={6}
               value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-              placeholder="رمز من ٤ أرقام"
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="رمز من ٤ إلى ٦ أرقام"
               className="h-10 flex-1 min-w-[140px] rounded-lg border border-[#C5D0E0] bg-transparent px-3 text-sm tabular-nums dark:border-[#2B4469]"
             />
             <button

@@ -267,6 +267,25 @@ export function QuranHubPage({
             </span>
             <ArrowLeft className="h-4 w-4 shrink-0 text-[#5A6E85]" aria-hidden="true" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="flex min-h-[60px] items-center justify-between gap-3 rounded-2xl border border-[#DCE3EE] bg-white px-5 py-3 text-right cursor-pointer transition-colors hover:border-[#B4842A]/60 sm:col-span-2 dark:border-[#1F3350] dark:bg-[#0E1C31]"
+          >
+            <span className="flex items-center gap-3">
+              <NavIcon name="bar-chart" className="h-5 w-5 text-[#102A43] dark:text-[#E0BC6D]" />
+              <span>
+                <span className="block text-sm font-semibold text-[#0D1B2E] dark:text-[#F1F5FA]">
+                  ذكاء الحفظ، خريطة الـ 114 سورة، خطة الإنقاذ، واختبارات التثبيت
+                </span>
+                <span className="block text-xs text-[#5A6E85] dark:text-[#8DA3BF]">
+                  بصمة الحفظ الشخصية، العودة الهادئة بعد الانقطاع، وتمارين بداية/منتصف/ربط الآيات والمتشابهات
+                </span>
+              </span>
+            </span>
+            <ArrowLeft className="h-4 w-4 shrink-0 text-[#5A6E85]" aria-hidden="true" />
+          </button>
         </section>
       </div>
     </div>

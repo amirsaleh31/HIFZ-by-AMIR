@@ -341,7 +341,7 @@ export const LEGACY_ADHKAR_VERIFICATION: Record<string, DhikrVerificationMeta> =
     verificationSourceNameAr: 'Sunnah.com (موسوعة الحديث)',
     verificationMethod: 'documented_primary_source',
     eligibilityReasonAr: 'حديث صحيح كامل النص في صحيح البخاري برقم (٦٣٢٤) مطابق للفظ المعروض.',
-    textIntegrityNoteAr: 'ورد أيضًا بلفظ «اللَّهُمَّ بِاسْمِكَ أَمُوتُ وَأَحْيَا» في صحيح البخاري (٦٣١٤).',
+    textIntegrityNoteAr: 'اللفظ المعروض «بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا» يوافق صحيح البخاري (٦٣٢٤)؛ ويُشار إلى أن السجل القديم ذكر رقم (٦٣١٤) الذي ورد فيه بلفظ «اللَّهُمَّ بِاسْمِكَ أَمُوتُ وَأَحْيَا» بتقديم لفظ الجلالة.',
   },
   'dh-s2': {
     status: 'auto_published_hadith',

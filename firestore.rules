@@ -28,9 +28,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Supports Firebase Custom Claim (`admin == true`) first.
+    // The verified owner email fallback is a TEMPORARY bootstrap until an Admin SDK
+    // script provisions the `admin: true` custom claim on the live Firebase project.
+    // Do NOT remove this fallback until the custom claim is confirmed active on the owner token.
     function isAdmin() {
-      return isVerified() &&
-        request.auth.token.email == 'amirsaleh3174520@gmail.com';
+      return isVerified() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email == 'amirsaleh3174520@gmail.com' && request.auth.token.email_verified == true)
+      );
     }
 
     function hasActiveStaffRole(roleName) {
@@ -142,13 +148,17 @@ service cloud.firestore {
         data.unlockedAt is timestamp;
     }
 
+    // Note: Legal parental identity verification cannot be enforced client-side alone.
+    // `parentalConsentVersion` & `parentalConsentAt` provide an auditable client consent record.
     function isValidFamilyAccount(data, uid) {
       return data.keys().hasAll(['parentUid', 'childNickname', 'dailySmallGoal', 'parentalConsentConfirmed', 'privacyRestricted', 'memorizedAyahs', 'badgesCount', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['parentUid', 'childNickname', 'dailySmallGoal', 'parentalConsentConfirmed', 'privacyRestricted', 'memorizedAyahs', 'badgesCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['parentUid', 'childNickname', 'dailySmallGoal', 'parentalConsentConfirmed', 'parentalConsentVersion', 'parentalConsentAt', 'privacyRestricted', 'memorizedAyahs', 'badgesCount', 'createdAt', 'updatedAt']) &&
         data.parentUid is string && data.parentUid == uid && data.parentUid.size() <= 128 &&
         data.childNickname is string && data.childNickname.size() >= 1 && data.childNickname.size() <= 60 &&
         data.dailySmallGoal is int && data.dailySmallGoal >= 1 && data.dailySmallGoal <= 30 &&
         data.parentalConsentConfirmed is bool && data.parentalConsentConfirmed == true &&
+        isOptString(data, 'parentalConsentVersion', 24) &&
+        (!('parentalConsentAt' in data) || data.parentalConsentAt is timestamp) &&
         data.privacyRestricted is bool && data.privacyRestricted == true &&
         data.memorizedAyahs is int && data.memorizedAyahs >= 0 && data.memorizedAyahs <= 6236 &&
         data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 500 &&
@@ -258,7 +268,22 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidContentReview(data, uid) {
+    // Public content review status doc: strictly NO reviewer UID or internal Sharia notes.
+    // `authorUid` is required so the rules enforce that authors cannot approve their own content.
+    function isValidContentReview(data) {
+      return data.keys().hasAll(['itemId', 'category', 'status', 'sourceRef', 'authorUid', 'reviewedByAi', 'updatedAt']) &&
+        data.keys().hasOnly(['itemId', 'category', 'status', 'sourceRef', 'authorUid', 'reviewedByAi', 'updatedAt']) &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.category in ['aqidah', 'prophets', 'seerah_kids', 'manners', 'adhkar', 'worship', 'games'] &&
+        data.status in ['pending_review', 'approved', 'rejected'] &&
+        data.sourceRef is string && data.sourceRef.size() >= 5 && data.sourceRef.size() <= 600 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.reviewedByAi is bool && data.reviewedByAi == false &&
+        data.updatedAt is timestamp;
+    }
+
+    // Staff-only content review audit doc (holds reviewer UID & internal reviewerNote privately)
+    function isValidContentReviewAudit(data, uid) {
       return data.keys().hasAll(['itemId', 'category', 'status', 'sourceRef', 'reviewedByUid', 'reviewedByAi', 'updatedAt']) &&
         data.keys().hasOnly(['itemId', 'category', 'status', 'sourceRef', 'reviewerNote', 'reviewedByUid', 'reviewedByAi', 'updatedAt']) &&
         data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
@@ -396,23 +421,26 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(attemptId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
-    // ---- Achievements ----
+    // ---- Achievements (Server/Admin-issued only; clients CANNOT mint their own cloud badges) ----
+    // Owners keep read/delete access so previously earned badges remain visible and deletable.
     match /achievements/{achievementId} {
       allow get: if isValidId(achievementId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isVerified() && isValidId(achievementId) &&
-        isValidAchievement(incoming(), request.auth.uid) &&
+      allow create: if isAdmin() && isValidId(achievementId) &&
+        isValidAchievement(incoming(), incoming().ownerId) &&
         incoming().unlockedAt == request.time;
       allow update: if false;
       allow delete: if isVerified() && isValidId(achievementId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
-    // ---- Family Accounts (Guardian-managed children) ----
+    // ---- Family Accounts (Guardian-managed children; bounded monotonic self-tracked steps) ----
     match /family_accounts/{familyId} {
       allow get: if isValidId(familyId) && isSignedIn() && (existing().parentUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().parentUid == request.auth.uid || isAdmin());
       allow create: if isVerified() && isValidId(familyId) &&
         isValidFamilyAccount(incoming(), request.auth.uid) &&
+        incoming().memorizedAyahs == 0 &&
+        incoming().badgesCount == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(familyId) &&
@@ -421,6 +449,10 @@ service cloud.firestore {
         incoming().parentUid == existing().parentUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
+        incoming().memorizedAyahs >= existing().memorizedAyahs &&
+        incoming().memorizedAyahs <= existing().memorizedAyahs + existing().dailySmallGoal &&
+        incoming().badgesCount >= existing().badgesCount &&
+        incoming().badgesCount <= existing().badgesCount + 10 &&
         incoming().diff(existing()).affectedKeys().hasOnly(['childNickname', 'dailySmallGoal', 'memorizedAyahs', 'badgesCount', 'updatedAt']);
       allow delete: if isVerified() && isValidId(familyId) && (existing().parentUid == request.auth.uid || isAdmin());
     }
@@ -583,13 +615,35 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(wordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
-    // ---- Content Reviews (Public read for strict approved-only filtering; verified human admin or scholar_reviewer write only) ----
+    // ---- Content Reviews (Public read contains ONLY non-PII publish state; staff-only audit doc holds reviewer UID & notes) ----
+    // Enforces BOTH no self-approval AND atomic companion write to `content_reviews_audit`.
     match /content_reviews/{itemId} {
       allow get, list: if true;
-      allow create: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReview(incoming(), request.auth.uid) &&
+      allow create: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReview(incoming()) &&
+        incoming().itemId == itemId &&
+        (incoming().status != 'approved' || incoming().authorUid != request.auth.uid) &&
+        existsAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)) &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.reviewedByUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.status == incoming().status &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.updatedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReview(incoming()) &&
+        incoming().itemId == existing().itemId &&
+        (incoming().status != 'approved' || incoming().authorUid != request.auth.uid) &&
+        existsAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)) &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.reviewedByUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.status == incoming().status &&
+        getAfter(/databases/$(database)/documents/content_reviews_audit/$(itemId)).data.updatedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /content_reviews_audit/{itemId} {
+      allow get, list: if isAdmin() || hasActiveStaffRole('scholar_reviewer');
+      allow create: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReviewAudit(incoming(), request.auth.uid) &&
         incoming().itemId == itemId &&
         incoming().updatedAt == request.time;
-      allow update: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReview(incoming(), request.auth.uid) &&
+      allow update: if (isAdmin() || hasActiveStaffRole('scholar_reviewer')) && isValidId(itemId) && isValidContentReviewAudit(incoming(), request.auth.uid) &&
         incoming().itemId == existing().itemId &&
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(itemId);
@@ -755,44 +809,64 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow create: if isVerified() && isValidId(participationId) &&
         isValidChallengeParticipation(incoming(), request.auth.uid) &&
+        incoming().progressCount in [0, 1] &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(participationId) &&
         isValidChallengeParticipation(incoming(), existing().ownerId) &&
         (existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().ownerId == existing().ownerId &&
         incoming().challengeId == existing().challengeId &&
+        incoming().progressCount >= existing().progressCount &&
+        incoming().progressCount <= existing().progressCount + 1 &&
         incoming().clientUpdatedAtMs >= existing().clientUpdatedAtMs &&
+        request.time >= existing().updatedAt + duration.value(10, 's') &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['progressCount', 'clientUpdatedAtMs', 'updatedAt']);
       allow delete: if isVerified() && isValidId(participationId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
-    // ---- Study Groups (Teacher/Owner creation, privacy isolation, zero PII in member docs) ----
+    // ---- Study Groups (Secret inviteCode isolated in teacher-only `private/access`; atomic maxMembers via getAfter; zero PII/secret in member docs) ----
     function isValidStudyGroup(data, teacherUid) {
-      return data.keys().hasAll(['nameAr', 'descriptionAr', 'rulesAr', 'teacherUid', 'teacherDisplayName', 'visibility', 'inviteCode', 'maxMembers', 'memberCount', 'active', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nameAr', 'descriptionAr', 'rulesAr', 'teacherUid', 'teacherDisplayName', 'visibility', 'inviteCode', 'maxMembers', 'memberCount', 'active', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['nameAr', 'descriptionAr', 'rulesAr', 'teacherUid', 'teacherDisplayName', 'visibility', 'maxMembers', 'memberCount', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nameAr', 'descriptionAr', 'rulesAr', 'teacherUid', 'teacherDisplayName', 'visibility', 'maxMembers', 'memberCount', 'active', 'lastRemovedUid', 'createdAt', 'updatedAt']) &&
         data.nameAr is string && data.nameAr.size() >= 3 && data.nameAr.size() <= 100 &&
         data.descriptionAr is string && data.descriptionAr.size() >= 5 && data.descriptionAr.size() <= 400 &&
         data.rulesAr is string && data.rulesAr.size() <= 300 &&
         data.teacherUid is string && data.teacherUid == teacherUid &&
         data.teacherDisplayName is string && data.teacherDisplayName.size() >= 1 && data.teacherDisplayName.size() <= 60 &&
         data.visibility in ['private_invite', 'moderated_open'] &&
-        data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
         data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 50 &&
-        data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 50 &&
+        data.memberCount is int && data.memberCount >= 1 && data.memberCount <= data.maxMembers &&
         data.active is bool &&
+        isOptString(data, 'lastRemovedUid', 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
+    function isValidStudyGroupPrivateAccess(data, teacherUid) {
+      return data.keys().hasAll(['teacherUid', 'inviteCode', 'updatedAt']) &&
+        data.keys().hasOnly(['teacherUid', 'inviteCode', 'updatedAt']) &&
+        data.teacherUid is string && data.teacherUid == teacherUid &&
+        data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyGroupJoinProof(data, groupId, memberUid) {
+      return data.keys().hasAll(['groupId', 'memberUid', 'inviteCode', 'createdAt']) &&
+        data.keys().hasOnly(['groupId', 'memberUid', 'inviteCode', 'createdAt']) &&
+        data.groupId is string && data.groupId == groupId &&
+        data.memberUid is string && data.memberUid == memberUid &&
+        data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
+        data.createdAt is timestamp;
+    }
+
     function isValidStudyGroupMember(data, groupId, memberUid) {
       return data.keys().hasAll(['groupId', 'memberUid', 'displayName', 'role', 'joinedAt']) &&
-        data.keys().hasOnly(['groupId', 'memberUid', 'displayName', 'role', 'inviteCode', 'joinedAt']) &&
+        data.keys().hasOnly(['groupId', 'memberUid', 'displayName', 'role', 'joinedAt']) &&
         data.groupId is string && data.groupId == groupId &&
         data.memberUid is string && data.memberUid == memberUid &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
         data.role in ['teacher', 'member'] &&
-        isOptString(data, 'inviteCode', 16) &&
         data.joinedAt is timestamp;
     }
 
@@ -840,14 +914,100 @@ service cloud.firestore {
         incoming().active == true &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(groupId) &&
-        (isAdmin() || existing().teacherUid == request.auth.uid) &&
-        isValidStudyGroup(incoming(), existing().teacherUid) &&
-        incoming().teacherUid == existing().teacherUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'descriptionAr', 'rulesAr', 'visibility', 'maxMembers', 'memberCount', 'active', 'updatedAt']);
+      allow update: if isVerified() && isValidId(groupId) && (
+        // Teacher or Admin managing group settings (NO direct memberCount mutation allowed)
+        (
+          (isAdmin() || existing().teacherUid == request.auth.uid) &&
+          isValidStudyGroup(incoming(), existing().teacherUid) &&
+          incoming().teacherUid == existing().teacherUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().maxMembers >= existing().memberCount &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'descriptionAr', 'rulesAr', 'visibility', 'maxMembers', 'active', 'updatedAt'])
+        ) ||
+        // Atomic +1 memberCount increment paired with a brand-new `members/{uid}` create
+        (
+          existing().active == true &&
+          !exists(/databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)) &&
+          incoming().memberCount == existing().memberCount + 1 &&
+          incoming().memberCount <= existing().maxMembers &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+        ) ||
+        // Atomic -1 memberCount decrement paired with voluntary self `members/{uid}` delete
+        (
+          exists(/databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)) &&
+          !existsAfter(/databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)) &&
+          incoming().memberCount == existing().memberCount - 1 &&
+          incoming().memberCount >= 1 &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+        ) ||
+        // Atomic -1 memberCount decrement paired with teacher/admin removal of `lastRemovedUid`
+        (
+          (isAdmin() || existing().teacherUid == request.auth.uid) &&
+          'lastRemovedUid' in incoming() &&
+          incoming().lastRemovedUid is string &&
+          incoming().lastRemovedUid != existing().teacherUid &&
+          exists(/databases/$(database)/documents/study_groups/$(groupId)/members/$(incoming().lastRemovedUid)) &&
+          !existsAfter(/databases/$(database)/documents/study_groups/$(groupId)/members/$(incoming().lastRemovedUid)) &&
+          incoming().memberCount == existing().memberCount - 1 &&
+          incoming().memberCount >= 1 &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'lastRemovedUid', 'updatedAt'])
+        )
+      );
       allow delete: if isVerified() && isValidId(groupId) && (isAdmin() || existing().teacherUid == request.auth.uid);
+
+      // Teacher/Admin-only secret invite code storage (never readable by members or open list)
+      match /private/{docId} {
+        allow get: if isValidId(groupId) && docId == 'access' && isVerified() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid
+        );
+        allow list: if false;
+        allow create: if isValidId(groupId) && docId == 'access' && isVerified() && (
+          isAdmin() ||
+          getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid
+        ) &&
+          isValidStudyGroupPrivateAccess(incoming(), getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(groupId) && docId == 'access' && isVerified() && (
+          isAdmin() ||
+          existing().teacherUid == request.auth.uid
+        ) &&
+          isValidStudyGroupPrivateAccess(incoming(), existing().teacherUid) &&
+          incoming().teacherUid == existing().teacherUid &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(groupId) && docId == 'access' && isVerified() && (
+          isAdmin() ||
+          existing().teacherUid == request.auth.uid
+        );
+      }
+
+      // Per-member private invite proof doc (verified server-side against current inviteCode; never reusable)
+      match /join_proofs/{memberUid} {
+        allow get: if isValidId(groupId) && isValidId(memberUid) && isVerified() && (
+          isAdmin() ||
+          request.auth.uid == memberUid ||
+          get(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid
+        );
+        allow list: if false;
+        allow create: if isValidId(groupId) && isValidId(memberUid) && isVerified() &&
+          request.auth.uid == memberUid &&
+          isValidStudyGroupJoinProof(incoming(), groupId, memberUid) &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/study_groups/$(groupId)).data.active == true &&
+          get(/databases/$(database)/documents/study_groups/$(groupId)).data.visibility == 'private_invite' &&
+          incoming().inviteCode == get(/databases/$(database)/documents/study_groups/$(groupId)/private/access).data.inviteCode;
+        allow update: if false;
+        allow delete: if isValidId(groupId) && isValidId(memberUid) && isVerified() && (
+          isAdmin() ||
+          request.auth.uid == memberUid ||
+          get(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid
+        );
+      }
 
       match /members/{memberUid} {
         allow get: if isValidId(groupId) && isValidId(memberUid) && isSignedIn() && (
@@ -867,13 +1027,18 @@ service cloud.firestore {
           incoming().joinedAt == request.time &&
           (
             (incoming().role == 'teacher' &&
-              get(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid) ||
+              getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid) ||
             (incoming().role == 'member' &&
               get(/databases/$(database)/documents/study_groups/$(groupId)).data.active == true &&
+              get(/databases/$(database)/documents/study_groups/$(groupId)).data.memberCount < get(/databases/$(database)/documents/study_groups/$(groupId)).data.maxMembers &&
+              getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data.memberCount == get(/databases/$(database)/documents/study_groups/$(groupId)).data.memberCount + 1 &&
               (
                 get(/databases/$(database)/documents/study_groups/$(groupId)).data.visibility == 'moderated_open' ||
-                (('inviteCode' in incoming()) &&
-                  incoming().inviteCode == get(/databases/$(database)/documents/study_groups/$(groupId)).data.inviteCode)
+                (
+                  existsAfter(/databases/$(database)/documents/study_groups/$(groupId)/join_proofs/$(memberUid)) &&
+                  getAfter(/databases/$(database)/documents/study_groups/$(groupId)/join_proofs/$(memberUid)).data.inviteCode == get(/databases/$(database)/documents/study_groups/$(groupId)/private/access).data.inviteCode &&
+                  getAfter(/databases/$(database)/documents/study_groups/$(groupId)/join_proofs/$(memberUid)).data.createdAt == request.time
+                )
               ))
           );
         allow update: if false;
@@ -881,6 +1046,9 @@ service cloud.firestore {
           isAdmin() ||
           (request.auth.uid == memberUid && existing().role == 'member') ||
           get(/databases/$(database)/documents/study_groups/$(groupId)).data.teacherUid == request.auth.uid
+        ) && (
+          !existsAfter(/databases/$(database)/documents/study_groups/$(groupId)) ||
+          getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data.memberCount == get(/databases/$(database)/documents/study_groups/$(groupId)).data.memberCount - 1
         );
       }
 
@@ -937,6 +1105,12 @@ service cloud.firestore {
           );
         }
       }
+    }
+
+    // Collection-group list so an account deleting from a new device can discover and remove
+    // its own cloud study group memberships without exposing anyone else's records.
+    match /{path=**}/members/{memberUid} {
+      allow list: if isSignedIn() && (existing().memberUid == request.auth.uid || isAdmin());
     }
   }
 }

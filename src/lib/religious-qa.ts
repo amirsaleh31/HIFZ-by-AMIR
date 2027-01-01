@@ -1,3 +1,4 @@
+import { getScopedStorageKey } from './local-data-isolation';
 import {
   ISLAMIC_KNOWLEDGE_BASE,
   type IslamicKnowledgeEntry,
@@ -1382,11 +1383,11 @@ function isTrustworthyHistoryEntry(item: AskReligionHistoryItem, now = Date.now(
   return true;
 }
 
-export function loadAskHistory(): AskReligionHistoryItem[] {
+export function loadAskHistory(uid?: string | null): AskReligionHistoryItem[] {
   try {
     const storage = (globalThis as { localStorage?: Storage }).localStorage;
     if (!storage) return [];
-    const raw = storage.getItem(HISTORY_STORAGE_KEY);
+    const raw = storage.getItem(getScopedStorageKey(HISTORY_STORAGE_KEY, uid));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -1398,10 +1399,15 @@ export function loadAskHistory(): AskReligionHistoryItem[] {
   }
 }
 
-export function saveAskHistoryItem(question: string, answer: ReligiousQaAnswer): AskReligionHistoryItem[] {
-  const existing = loadAskHistory();
+export function saveAskHistoryItem(
+  question: string,
+  answer: ReligiousQaAnswer,
+  uid?: string | null,
+): AskReligionHistoryItem[] {
+  const existing = loadAskHistory(uid);
   const cleanQuestion = question.trim();
   const storage = (globalThis as { localStorage?: Storage }).localStorage;
+  const key = getScopedStorageKey(HISTORY_STORAGE_KEY, uid);
 
   // Never persist `insufficient` or failed/unverified answers into localStorage cache/history
   const item: AskReligionHistoryItem = {
@@ -1413,7 +1419,7 @@ export function saveAskHistoryItem(question: string, answer: ReligiousQaAnswer):
     const cleaned = existing.filter((x) => x.question !== cleanQuestion);
     if (cleaned.length !== existing.length) {
       try {
-        storage?.setItem(HISTORY_STORAGE_KEY, JSON.stringify(cleaned));
+        storage?.setItem(key, JSON.stringify(cleaned));
       } catch {
         // Ignore storage quota issues safely
       }
@@ -1424,16 +1430,16 @@ export function saveAskHistoryItem(question: string, answer: ReligiousQaAnswer):
   const deduped = existing.filter((x) => x.question !== cleanQuestion);
   const next = [item, ...deduped].slice(0, MAX_HISTORY_ITEMS);
   try {
-    storage?.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+    storage?.setItem(key, JSON.stringify(next));
   } catch {
     // Ignore storage quota issues safely
   }
   return next;
 }
 
-export function clearAskHistory(): void {
+export function clearAskHistory(uid?: string | null): void {
   try {
-    window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+    window.localStorage.removeItem(getScopedStorageKey(HISTORY_STORAGE_KEY, uid));
   } catch {
     // Ignore storage errors
   }
